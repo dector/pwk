@@ -67,6 +67,30 @@ type errorFrame struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 }
+type helpCommand struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+}
+type helpFrame struct {
+	Type      string        `json:"type"`
+	RequestID string        `json:"requestId"`
+	Lifecycle string        `json:"lifecycle"`
+	Commands  []helpCommand `json:"commands"`
+}
+
+func sessionHelp(requestID string, session Session) helpFrame {
+	commands := []helpCommand{
+		{Command: "/help", Description: "Show commands available in this session state"},
+		{Command: "/info", Description: "Show session configuration"},
+	}
+	if session.Lifecycle == "created" {
+		commands = append(commands,
+			helpCommand{Command: "/start", Description: "Freeze configuration and start the session"},
+			helpCommand{Command: "/+tool read", Description: "Enable the read tool"})
+	}
+	return helpFrame{Type: "help", RequestID: requestID, Lifecycle: session.Lifecycle, Commands: commands}
+}
+
 type sessionFrame struct {
 	Type    string  `json:"type"`
 	Session Session `json:"session"`
@@ -256,7 +280,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
 			continue
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool") || (cmd.Type == "submit" && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "help") || (cmd.Type == "submit" && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit requires content; add_tool requires tool"})
 			continue
 		}
@@ -280,6 +304,15 @@ func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan 
 			func() {
 				callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 				defer stop()
+				if cmd.Type == "help" {
+					session, err := h.store.Get(callCtx, uid)
+					if err != nil {
+						send(engineError(cmd.RequestID, err))
+						return
+					}
+					send(sessionHelp(cmd.RequestID, session))
+					return
+				}
 				session, err := h.configuredSession(callCtx, uid)
 				if err != nil {
 					send(engineError(cmd.RequestID, err))

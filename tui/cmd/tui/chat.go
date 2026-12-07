@@ -24,15 +24,21 @@ type chatState struct {
 	Status   string        `json:"status"`
 	Error    string        `json:"error"`
 }
+type helpCommand struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+}
 type serverEvent struct {
-	Type         string    `json:"type"`
-	Session      session   `json:"session"`
-	Revision     uint64    `json:"revision"`
-	State        chatState `json:"state"`
-	RequestID    string    `json:"requestId"`
-	SubmissionID string    `json:"submissionId"`
-	Code         string    `json:"code"`
-	Message      string    `json:"message"`
+	Lifecycle    string        `json:"lifecycle"`
+	Commands     []helpCommand `json:"commands"`
+	Type         string        `json:"type"`
+	Session      session       `json:"session"`
+	Revision     uint64        `json:"revision"`
+	State        chatState     `json:"state"`
+	RequestID    string        `json:"requestId"`
+	SubmissionID string        `json:"submissionId"`
+	Code         string        `json:"code"`
+	Message      string        `json:"message"`
 }
 type command struct {
 	Type      string `json:"type"`
@@ -46,6 +52,9 @@ type chatScreen struct {
 	cursor     int
 	scroll     int
 	showInfo   bool
+	showHelp   bool
+	helpState  string
+	help       []helpCommand
 	infoScroll int
 	state      chatState
 	revision   uint64
@@ -198,6 +207,16 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.state, c.revision, c.ready = e.State, e.Revision, true
 				c.notice = ""
 			}
+		case "help":
+			if c.pending != nil && c.pending.Type == "help" && e.RequestID == c.pending.RequestID {
+				if c.draft == c.pending.Content {
+					c.draft, c.cursor = "", 0
+				}
+				c.pending = nil
+				c.help, c.helpState = e.Commands, e.Lifecycle
+				c.showHelp, c.showInfo, c.infoScroll = true, false, 0
+				c.notice = ""
+			}
 		case "ack":
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				if c.draft == c.pending.Content {
@@ -251,12 +270,13 @@ func (c *chatScreen) insert(text string) {
 }
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if key.String() == "esc" && c.showInfo {
-		c.showInfo = false
+	if key.String() == "esc" && (c.showInfo || c.showHelp) {
+		c.showInfo, c.showHelp = false, false
 		return m, nil
 	}
 	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/info" {
 		c.showInfo = !c.showInfo
+		c.showHelp = false
 		c.infoScroll = 0
 		c.draft, c.cursor = "", 0
 		return m, nil
@@ -273,13 +293,13 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		return m.connectChat()
 	case "pgup":
-		if c.showInfo {
+		if c.showInfo || c.showHelp {
 			c.infoScroll = max(0, c.infoScroll-max(1, m.height/2))
 		} else {
 			c.scroll += max(1, m.height/2)
 		}
 	case "pgdown":
-		if c.showInfo {
+		if c.showInfo || c.showHelp {
 			c.infoScroll += max(1, m.height/2)
 		} else {
 			c.scroll = max(0, c.scroll-max(1, m.height/2))
@@ -337,7 +357,9 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		kind, tool := "submit", ""
 		parts := strings.Fields(text)
-		if parts[0] == "/+tool" {
+		if text == "/help" {
+			kind = "help"
+		} else if parts[0] == "/+tool" {
 			if len(parts) != 2 || parts[1] != "read" {
 				c.notice = "Usage: /+tool read"
 				return m, nil
@@ -359,7 +381,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		c.pending = &cmd
-		c.showInfo = false
+		c.showInfo, c.showHelp = false, false
 		c.notice, c.scroll = "Sending…", 0
 		return m, writeSocket(c, *c.pending)
 	default:
@@ -405,7 +427,7 @@ func (m model) chatView() tea.View {
 	s := newScreen(m.width)
 	// Reserve composer and status space even in a short terminal.
 	var lines []string
-	if c.session.Lifecycle == "created" && !c.showInfo {
+	if c.session.Lifecycle == "created" && !c.showInfo && !c.showHelp {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
 		preview = append(preview, "", "Type /+tool read to enable reading files; /start to freeze this configuration and start chatting.", "")
 		for _, line := range preview {
@@ -435,9 +457,15 @@ func (m model) chatView() tea.View {
 		}
 		lines = append(lines, "")
 	}
-	if c.showInfo {
+	if c.showInfo || c.showHelp {
 		lines = nil
 		info := append([]string{"Session info — Esc closes", ""}, c.configLines()...)
+		if c.showHelp {
+			info = []string{"Available commands — " + c.helpState + " — Esc closes", ""}
+			for _, command := range c.help {
+				info = append(info, command.Command+" — "+command.Description, "")
+			}
+		}
 		for _, line := range info {
 			for _, part := range strings.Split(line, "\n") {
 				lines = append(lines, strings.Split(ansi.Hardwrap(plain(part), max(1, m.width), true), "\n")...)
@@ -457,8 +485,8 @@ func (m model) chatView() tea.View {
 	scroll := min(c.scroll, max(0, len(lines)-room))
 	end := max(0, len(lines)-scroll)
 	start := max(0, end-room)
-	if c.showInfo {
-		// Info starts at the top; chat keeps its bottom-anchored scroll position.
+	if c.showInfo || c.showHelp {
+		// Panels start at the top; chat keeps its bottom-anchored scroll position.
 		start = min(c.infoScroll, max(0, len(lines)-room))
 		end = min(len(lines), start+room)
 	}
@@ -502,10 +530,10 @@ func (m model) chatView() tea.View {
 	s.line(prefix + before + s.accent("▏") + ansi.Truncate(after, max(0, available-ansi.StringWidth(before)-1), ""))
 	if m.height >= 4 {
 		escape := "interrupt"
-		if c.showInfo {
-			escape = "close info"
+		if c.showInfo || c.showHelp {
+			escape = "close panel"
 		}
-		s.help("Enter", "send", "/info", "session info", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn", "scroll", "Ctrl+C", "quit")
+		s.help("Enter", "send", "/help", "commands", "/info", "session info", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn", "scroll", "Ctrl+C", "quit")
 	}
 	return s.view()
 }
