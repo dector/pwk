@@ -44,6 +44,8 @@ type chatScreen struct {
 	draft      string
 	cursor     int
 	scroll     int
+	showInfo   bool
+	infoScroll int
 	state      chatState
 	revision   uint64
 	ready      bool
@@ -244,6 +246,16 @@ func (c *chatScreen) insert(text string) {
 }
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
+	if key.String() == "esc" && c.showInfo {
+		c.showInfo = false
+		return m, nil
+	}
+	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/info" {
+		c.showInfo = !c.showInfo
+		c.infoScroll = 0
+		c.draft, c.cursor = "", 0
+		return m, nil
+	}
 	r := []rune(c.draft)
 	switch key.String() {
 	case "ctrl+c":
@@ -256,9 +268,17 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		return m.connectChat()
 	case "pgup":
-		c.scroll += max(1, m.height/2)
+		if c.showInfo {
+			c.infoScroll = max(0, c.infoScroll-max(1, m.height/2))
+		} else {
+			c.scroll += max(1, m.height/2)
+		}
 	case "pgdown":
-		c.scroll = max(0, c.scroll-max(1, m.height/2))
+		if c.showInfo {
+			c.infoScroll += max(1, m.height/2)
+		} else {
+			c.scroll = max(0, c.scroll-max(1, m.height/2))
+		}
 	case "left":
 		c.cursor = max(0, c.cursor-1)
 	case "right":
@@ -327,6 +347,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		c.pending = &cmd
+		c.showInfo = false
 		c.notice, c.scroll = "Sending…", 0
 		return m, writeSocket(c, *c.pending)
 	default:
@@ -337,33 +358,43 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (c *chatScreen) configLines() []string {
+	mode := "preview"
+	if c.session.Lifecycle == "started" {
+		mode = "frozen"
+	}
+	lines := []string{"Lifecycle: " + c.session.Lifecycle, "Configuration: " + mode}
+	config := c.session.Config
+	if config == nil {
+		return append(lines, "Configuration unavailable")
+	}
+	names := func(values []string) string {
+		if len(values) == 0 {
+			return "none"
+		}
+		return strings.Join(values, ", ")
+	}
+	prompt := config.SystemPrompt
+	if prompt == "" {
+		prompt = "none (no custom prompt)"
+	}
+	return append(lines,
+		"Model: "+config.Provider+"/"+config.Model,
+		"Endpoint: "+config.BaseURL,
+		"Working directory: "+config.CWD,
+		"Tools: "+names(config.Tools),
+		"Skills: "+names(config.Skills),
+		"System prompt: "+prompt,
+		"Thinking: "+config.ThinkingLevel)
+}
+
 func (m model) chatView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
 	// Reserve composer and status space even in a short terminal.
 	var lines []string
-	if c.session.Lifecycle == "created" {
-		preview := []string{"Preview — durable conversation not started"}
-		if config := c.session.Config; config != nil {
-			names := func(values []string) string {
-				if len(values) == 0 {
-					return "none"
-				}
-				return strings.Join(values, ", ")
-			}
-			prompt := config.SystemPrompt
-			if prompt == "" {
-				prompt = "none (no custom prompt)"
-			}
-			preview = append(preview,
-				"Model: "+config.Provider+"/"+config.Model,
-				"Endpoint: "+config.BaseURL,
-				"Working directory: "+config.CWD,
-				"Tools: "+names(config.Tools),
-				"Skills: "+names(config.Skills),
-				"System prompt: "+prompt,
-				"Thinking: "+config.ThinkingLevel)
-		}
+	if c.session.Lifecycle == "created" && !c.showInfo {
+		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
 		preview = append(preview, "", "Type /start to freeze this configuration and start chatting.", "")
 		for _, line := range preview {
 			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
@@ -386,6 +417,15 @@ func (m model) chatView() tea.View {
 		}
 		lines = append(lines, "")
 	}
+	if c.showInfo {
+		lines = nil
+		info := append([]string{"Session info — Esc closes", ""}, c.configLines()...)
+		for _, line := range info {
+			for _, part := range strings.Split(line, "\n") {
+				lines = append(lines, strings.Split(ansi.Hardwrap(plain(part), max(1, m.width), true), "\n")...)
+			}
+		}
+	}
 	headerRows := 2
 	footerRows := 4
 	if m.height < 7 {
@@ -399,6 +439,11 @@ func (m model) chatView() tea.View {
 	scroll := min(c.scroll, max(0, len(lines)-room))
 	end := max(0, len(lines)-scroll)
 	start := max(0, end-room)
+	if c.showInfo {
+		// Info starts at the top; chat keeps its bottom-anchored scroll position.
+		start = min(c.infoScroll, max(0, len(lines)-room))
+		end = min(len(lines), start+room)
+	}
 	for _, line := range lines[start:end] {
 		s.line(line)
 	}
@@ -438,7 +483,11 @@ func (m model) chatView() tea.View {
 	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-max(0, available-1)), "")
 	s.line(prefix + before + s.accent("▏") + ansi.Truncate(after, max(0, available-ansi.StringWidth(before)-1), ""))
 	if m.height >= 4 {
-		s.help("Enter", "send", "Esc", "interrupt", "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn", "scroll", "Ctrl+C", "quit")
+		escape := "interrupt"
+		if c.showInfo {
+			escape = "close info"
+		}
+		s.help("Enter", "send", "/info", "session info", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn", "scroll", "Ctrl+C", "quit")
 	}
 	return s.view()
 }
