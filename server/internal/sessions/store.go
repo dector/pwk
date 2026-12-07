@@ -53,7 +53,37 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("initialize session database: %w", err)
 	}
+	if err := migrate(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate session database: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// Version zero is the original sessions schema without soft-delete support.
+func migrate(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var version int
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > 1 {
+		return fmt.Errorf("unsupported schema version %d", version)
+	}
+	if version == 0 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE sessions ADD COLUMN deleted_at TEXT;
+			PRAGMA user_version = 1;
+		`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Close() error {
@@ -86,12 +116,12 @@ func (s *Store) Create(ctx context.Context, title, cwd string) (Session, error) 
 
 func (s *Store) Get(ctx context.Context, uid string) (Session, error) {
 	return scanSession(s.db.QueryRowContext(ctx,
-		`SELECT uid, title, cwd, created_at, updated_at FROM sessions WHERE uid = ?`, uid))
+		`SELECT uid, title, cwd, created_at, updated_at FROM sessions WHERE uid = ? AND deleted_at IS NULL`, uid))
 }
 
 func (s *Store) List(ctx context.Context) ([]Session, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT uid, title, cwd, created_at, updated_at FROM sessions ORDER BY created_at DESC, uid`)
+		`SELECT uid, title, cwd, created_at, updated_at FROM sessions WHERE deleted_at IS NULL ORDER BY created_at DESC, uid`)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +136,32 @@ func (s *Store) List(ctx context.Context) ([]Session, error) {
 		sessions = append(sessions, session)
 	}
 	return sessions, rows.Err()
+}
+
+func (s *Store) Rename(ctx context.Context, uid, title string) (Session, error) {
+	now := time.Now().UTC().Format(timestampLayout)
+	return scanSession(s.db.QueryRowContext(ctx, `
+		UPDATE sessions SET title = ?, updated_at = ?
+		WHERE uid = ? AND deleted_at IS NULL
+		RETURNING uid, title, cwd, created_at, updated_at`, title, now, uid))
+}
+
+func (s *Store) Delete(ctx context.Context, uid string) error {
+	now := time.Now().UTC().Format(timestampLayout)
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE sessions SET deleted_at = ?, updated_at = ?
+		WHERE uid = ? AND deleted_at IS NULL`, now, now, uid)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func scanSession(row interface{ Scan(...any) error }) (Session, error) {

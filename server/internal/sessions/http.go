@@ -21,6 +21,8 @@ func Register(mux *http.ServeMux, store *Store) {
 	mux.HandleFunc("POST /sessions", h.create)
 	mux.HandleFunc("GET /sessions", h.list)
 	mux.HandleFunc("GET /sessions/{uid}", h.get)
+	mux.HandleFunc("PATCH /sessions/{uid}", h.rename)
+	mux.HandleFunc("DELETE /sessions/{uid}", h.delete)
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +88,50 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, session)
+}
+
+func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Title *string `json:"title"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, "body must be a JSON object with title only")
+		return
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "body must contain exactly one JSON object")
+		return
+	}
+	if input.Title == nil || strings.TrimSpace(*input.Title) == "" {
+		writeError(w, http.StatusBadRequest, "title must be a non-empty string")
+		return
+	}
+	session, err := h.store.Rename(r.Context(), r.PathValue("uid"), strings.TrimSpace(*input.Title))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, session)
+}
+
+func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
+	err := h.store.Delete(r.Context(), r.PathValue("uid"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func internalError(w http.ResponseWriter, err error) {
