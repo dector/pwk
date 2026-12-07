@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 type createForm struct {
@@ -119,37 +118,27 @@ func (m model) createSession(cwd, title string) tea.Cmd {
 
 func (m model) createFormView() tea.View {
 	f := m.form
-	var b strings.Builder
-	line := func(text string) {
-		b.WriteString(ansi.Truncate(plain(text), max(1, m.width), "…"))
-		b.WriteByte('\n')
-	}
-	line("New session")
-	line(m.serverURL)
-	line("")
+	s := newScreen(m.width)
+	s.header("New session", m.serverURL)
 	for i, field := range []struct{ label, value string }{
 		{"Working directory (on server)", f.cwd},
 		{"Title (optional)", f.title},
 	} {
-		prefix := "  "
+		before, after := field.value, ""
 		if f.field == i {
-			prefix = "> "
 			runes := []rune(field.value)
-			field.value = string(runes[:f.cursor]) + "▏" + string(runes[f.cursor:])
+			before, after = string(runes[:f.cursor]), string(runes[f.cursor:])
 		}
-		line(prefix + field.label + ":")
-		line("  " + field.value)
-		line("")
+		s.field(field.label, before, after, f.field == i)
+		s.line("")
 	}
 	if f.submitting {
-		line("Creating session…")
+		s.line(s.accent("◌ Creating session…"))
 	} else {
 		if f.err != nil {
-			line("Error: " + f.err.Error())
+			s.line(s.failure(f.err))
 		}
-		line("Tab switch field · Enter create · Esc cancel")
+		s.help("Tab", "switch field", "Enter", "create", "Esc", "cancel")
 	}
-	view := tea.NewView(b.String())
-	view.AltScreen = true
-	return view
+	return s.view()
 }

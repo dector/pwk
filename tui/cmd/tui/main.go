@@ -70,7 +70,7 @@ func (m model) fetchSessions() tea.Cmd {
 }
 
 func (m model) pageSize() int {
-	return max(1, (m.height-7)/3)
+	return max(1, (m.height-8)/3)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -141,35 +141,28 @@ func (m model) View() tea.View {
 	if m.form != nil {
 		return m.createFormView()
 	}
-	var b strings.Builder
-	line := func(text string) {
-		b.WriteString(ansi.Truncate(plain(text), max(1, m.width), "…"))
-		b.WriteByte('\n')
-	}
-	line("Sessions")
-	line(m.serverURL)
-	line("")
+	s := newScreen(m.width)
+	s.header("Sessions", m.serverURL)
 	switch {
 	case m.loading:
-		line("Loading sessions…")
+		s.line(s.accent("◌ Loading sessions…"))
 	case m.err != nil:
-		line("Error: " + m.err.Error())
+		s.line(s.failure(m.err))
 	case len(m.sessions) == 0:
-		line("No sessions yet.")
+		s.line(s.bold("No sessions yet."))
+		s.line(s.muted("Press ") + s.accent("N") + s.muted(" to create your first session."))
 	default:
 		end := min(len(m.sessions), m.offset+m.pageSize())
 		for _, session := range m.sessions[m.offset:end] {
-			line(session.Title + "  [" + session.UID + "]")
-			line("  " + session.CWD)
-			line("")
+			s.line(s.accent("│ ") + s.bold(plain(session.Title)) + s.muted("  ["+plain(session.UID)+"]"))
+			s.line(s.muted("│ " + plain(session.CWD)))
+			s.line("")
 		}
-		line(fmt.Sprintf("%d–%d of %d", m.offset+1, end, len(m.sessions)))
+		s.line(s.muted(fmt.Sprintf("%d–%d of %d sessions", m.offset+1, end, len(m.sessions))))
 	}
-	line("")
-	line("↑/↓ scroll · N new session · r refresh · q quit")
-	view := tea.NewView(b.String())
-	view.AltScreen = true
-	return view
+	s.line("")
+	s.help("↑/↓", "scroll", "N", "new session", "r", "refresh", "q", "quit")
+	return s.view()
 }
 
 func run() error {
