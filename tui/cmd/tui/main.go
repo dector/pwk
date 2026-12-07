@@ -27,15 +27,20 @@ type sessionsLoaded struct {
 }
 
 type model struct {
-	serverURL string
-	client    *http.Client
-	sessions  []session
-	loading   bool
-	err       error
-	width     int
-	height    int
-	offset    int
-	form      *createForm
+	serverURL  string
+	client     *http.Client
+	sessions   []session
+	loading    bool
+	err        error
+	width      int
+	height     int
+	offset     int
+	form       *createForm
+	selected   int
+	selectUID  string
+	chat       *chatScreen
+	drafts     map[string]*chatScreen
+	generation uint64
 }
 
 func (m model) Init() tea.Cmd {
@@ -75,9 +80,11 @@ func (m model) pageSize() int {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case dialResult, socketEvent, writeResult:
+		return m.updateSocket(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.offset = min(m.offset, max(0, len(m.sessions)-m.pageSize()))
+		m.keepSelectionVisible()
 	case sessionCreated:
 		if m.form == nil {
 			return m, nil
@@ -86,21 +93,38 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.err = msg.err
 		if msg.err == nil {
 			m.form = nil
-			m.loading, m.err, m.offset = true, nil, 0
+			m.loading, m.err = true, nil
+			m.selectUID = msg.uid
 			return m, m.fetchSessions()
 		}
 	case tea.PasteMsg:
-		if m.form != nil && !m.form.submitting {
+		if m.chat != nil {
+			m.chat.insert(msg.Content)
+		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)
 		}
 	case sessionsLoaded:
 		m.loading = false
 		m.err = msg.err
 		if msg.err == nil {
+			uid := m.selectUID
+			if uid == "" && m.selected < len(m.sessions) {
+				uid = m.sessions[m.selected].UID
+			}
 			m.sessions = msg.sessions
-			m.offset = min(m.offset, max(0, len(m.sessions)-m.pageSize()))
+			for i, session := range m.sessions {
+				if session.UID == uid {
+					m.selected = i
+					break
+				}
+			}
+			m.selectUID = ""
+			m.keepSelectionVisible()
 		}
 	case tea.KeyPressMsg:
+		if m.chat != nil {
+			return m.updateChatKey(msg)
+		}
 		if m.form != nil {
 			return m.updateCreateForm(msg)
 		}
@@ -118,10 +142,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.loading, m.err = true, nil
 				return m, m.fetchSessions()
 			}
+		case "enter":
+			if !m.loading && len(m.sessions) > 0 {
+				return m.openSession(m.sessions[m.selected])
+			}
 		case "down", "j":
-			m.offset = min(m.offset+1, max(0, len(m.sessions)-m.pageSize()))
+			m.selected++
+			m.keepSelectionVisible()
 		case "up", "k":
-			m.offset = max(0, m.offset-1)
+			m.selected--
+			m.keepSelectionVisible()
 		}
 	}
 	return m, nil
@@ -137,7 +167,16 @@ func plain(text string) string {
 	}, ansi.Strip(text))
 }
 
+func (m *model) keepSelectionVisible() {
+	m.selected = max(0, min(m.selected, len(m.sessions)-1))
+	m.offset = min(m.offset, m.selected)
+	m.offset = max(m.offset, m.selected-m.pageSize()+1)
+}
+
 func (m model) View() tea.View {
+	if m.chat != nil {
+		return m.chatView()
+	}
 	if m.form != nil {
 		return m.createFormView()
 	}
@@ -153,15 +192,19 @@ func (m model) View() tea.View {
 		s.line(s.muted("Press ") + s.accent("N") + s.muted(" to create your first session."))
 	default:
 		end := min(len(m.sessions), m.offset+m.pageSize())
-		for _, session := range m.sessions[m.offset:end] {
-			s.line(s.accent("│ ") + s.bold(plain(session.Title)) + s.muted("  ["+plain(session.UID)+"]"))
+		for i, session := range m.sessions[m.offset:end] {
+			title := s.muted("│ ") + s.bold(plain(session.Title))
+			if m.offset+i == m.selected {
+				title = s.accent("› " + plain(session.Title))
+			}
+			s.line(title + s.muted("  ["+plain(session.UID)+"]"))
 			s.line(s.muted("│ " + plain(session.CWD)))
 			s.line("")
 		}
 		s.line(s.muted(fmt.Sprintf("%d–%d of %d sessions", m.offset+1, end, len(m.sessions))))
 	}
 	s.line("")
-	s.help("↑/↓", "scroll", "N", "new session", "r", "refresh", "q", "quit")
+	s.help("↑/↓ jk", "select", "Enter", "open", "N", "new session", "r", "refresh", "q", "quit")
 	return s.view()
 }
 
@@ -181,7 +224,10 @@ func run() error {
 		width:     80,
 		height:    24,
 	}
-	_, err = tea.NewProgram(m).Run()
+	result, err := tea.NewProgram(m).Run()
+	if final, ok := result.(model); ok && final.chat != nil {
+		final.chat.disconnect()
+	}
 	return err
 }
 

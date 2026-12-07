@@ -3,6 +3,7 @@ module pwk/server
 go 1.27.1
 
 require (
+	github.com/coder/websocket v1.8.15
 	github.com/matoous/go-nanoid/v2 v2.1.0
 	modernc.org/sqlite v1.63.0
 )

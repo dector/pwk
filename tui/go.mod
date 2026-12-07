@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	charm.land/bubbletea/v2 v2.2.0
 	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/coder/websocket v1.8.15
 )
 
 require (

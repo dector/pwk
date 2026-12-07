@@ -1,0 +1,390 @@
+package engine
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+)
+
+type command struct {
+	ID        string `json:"id"`
+	Method    string `json:"method"`
+	SessionID string `json:"sessionId"`
+	CWD       string `json:"cwd,omitempty"`
+	Content   string `json:"content,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+}
+type reply struct {
+	ID           string `json:"id"`
+	OK           bool   `json:"ok"`
+	SubmissionID string `json:"submissionId"`
+	Code         string `json:"code"`
+	Error        string `json:"error"`
+	Event        string `json:"event"`
+	SessionID    string `json:"sessionId"`
+	State        State  `json:"state"`
+}
+type process struct {
+	cmd     *exec.Cmd
+	input   io.WriteCloser
+	writes  chan []byte
+	done    chan struct{}
+	pending map[string]chan reply
+	active  map[string]*activation
+}
+type activation struct {
+	done chan struct{}
+	err  error
+}
+type listener struct {
+	frames chan Frame
+	done   chan struct{}
+}
+type sessionState struct {
+	state     State
+	revision  uint64
+	listeners map[*listener]bool
+}
+
+// Worker owns one lazy, multiplexed Bun child. All locks protect memory only.
+type Worker struct {
+	mu            sync.Mutex
+	ctx           context.Context
+	cancel        context.CancelFunc
+	path, dataDir string
+	process       *process
+	sessions      map[string]*sessionState
+	next          uint64
+	closed        bool
+}
+
+func NewWorker(ctx context.Context, path, dataDir string) (*Worker, error) {
+	if path == "" {
+		var candidates []string
+		cwd, _ := os.Getwd()
+		for dir := cwd; dir != ""; dir = filepath.Dir(dir) {
+			candidates = append(candidates, filepath.Join(dir, "worker", "index.ts"))
+			if filepath.Dir(dir) == dir {
+				break
+			}
+		}
+		if exe, err := os.Executable(); err == nil {
+			dir := filepath.Dir(exe)
+			candidates = append(candidates, filepath.Join(dir, "worker", "index.ts"), filepath.Join(dir, "..", "worker", "index.ts"))
+		}
+		for _, candidate := range candidates {
+			if info, err := os.Stat(filepath.Dir(candidate)); err == nil && info.IsDir() {
+				path = candidate
+				break
+			}
+		}
+		// Discovery may precede worker installation; startup stays lazy.
+		if path == "" {
+			path = filepath.Join(cwd, "worker", "index.ts")
+		}
+	}
+	var err error
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	if dataDir == "" {
+		dataDir = ".pwk/engine"
+	}
+	dataDir, err = filepath.Abs(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		return nil, err
+	}
+	childCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	w := &Worker{ctx: childCtx, cancel: cancel, path: path, dataDir: dataDir, sessions: make(map[string]*sessionState)}
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-childCtx.Done():
+		}
+		_ = w.Close()
+	}()
+	return w, nil
+}
+
+// Called with mu held; exec.Start does no protocol or network IO.
+func (w *Worker) startLocked() (*process, error) {
+	if w.closed || w.ctx.Err() != nil {
+		return nil, errors.New("engine is closed")
+	}
+	if w.process != nil {
+		return w.process, nil
+	}
+	cmd := exec.CommandContext(w.ctx, "bun", "run", w.path)
+	cmd.Dir = filepath.Dir(w.path)
+	cmd.Env = append(os.Environ(), "ENGINE_DATA_DIR="+w.dataDir)
+	cmd.Stderr = os.Stderr
+	cmd.WaitDelay = 2 * time.Second
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		input.Close()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		input.Close()
+		output.Close()
+		return nil, err
+	}
+	p := &process{cmd: cmd, input: input, writes: make(chan []byte, 128), done: make(chan struct{}), pending: make(map[string]chan reply), active: make(map[string]*activation)}
+	w.process = p
+	go w.writeLoop(p)
+	go func() {
+		scanner := bufio.NewScanner(output)
+		scanner.Buffer(make([]byte, 64<<10), 16<<20)
+		for scanner.Scan() {
+			var r reply
+			if err := json.Unmarshal(scanner.Bytes(), &r); err != nil {
+				w.fail(p, fmt.Errorf("invalid worker response: %w", err))
+				break
+			}
+			w.receive(p, r)
+		}
+		if err := scanner.Err(); err != nil {
+			w.fail(p, err)
+		} else {
+			w.fail(p, errors.New("worker exited"))
+		}
+		_ = cmd.Wait()
+	}()
+	return p, nil
+}
+func (w *Worker) writeLoop(p *process) {
+	for {
+		select {
+		case <-p.done:
+			return
+		case data := <-p.writes:
+			if _, err := p.input.Write(data); err != nil {
+				w.fail(p, err)
+				return
+			}
+		}
+	}
+}
+func (w *Worker) stateLocked(id string) *sessionState {
+	s := w.sessions[id]
+	if s == nil {
+		s = &sessionState{state: State{Messages: []Message{}, Status: "idle"}, listeners: make(map[*listener]bool)}
+		w.sessions[id] = s
+	}
+	return s
+}
+func (w *Worker) publishLocked(s *sessionState, state State) {
+	if state.Messages == nil {
+		state.Messages = []Message{}
+	}
+	s.state = state
+	s.revision++
+	f := Frame{Type: "update", Revision: s.revision, State: state}
+	for l := range s.listeners {
+		select {
+		case l.frames <- f:
+		default:
+			// These are full replacement states, not patches. Keep only the
+			// newest pending update instead of retaining many large transcripts.
+			select {
+			case <-l.frames:
+			default:
+			}
+			l.frames <- f // The lock serializes publishers; only a reader can race.
+		}
+	}
+}
+func (w *Worker) receive(p *process, r reply) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.process != p {
+		return
+	}
+	if r.Event == "state" {
+		if r.SessionID != "" {
+			w.publishLocked(w.stateLocked(r.SessionID), r.State)
+		}
+		return
+	}
+	if ch := p.pending[r.ID]; ch != nil {
+		delete(p.pending, r.ID)
+		ch <- r
+	}
+}
+func (w *Worker) fail(p *process, err error) {
+	w.mu.Lock()
+	if w.process != p {
+		w.mu.Unlock()
+		return
+	}
+	w.process = nil
+	close(p.done)
+	for _, ch := range p.pending {
+		ch <- reply{Code: "worker_unavailable", Error: err.Error()}
+	}
+	p.pending = make(map[string]chan reply)
+	for id := range p.active {
+		s := w.stateLocked(id)
+		state := s.state
+		state.Status = "failed"
+		state.Error = "worker unavailable"
+		w.publishLocked(s, state)
+	}
+	w.mu.Unlock()
+	_ = p.input.Close()
+	_ = p.cmd.Process.Kill()
+}
+func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error) {
+	w.mu.Lock()
+	if w.process != p {
+		w.mu.Unlock()
+		return reply{}, &Error{"worker_unavailable", "worker unavailable"}
+	}
+	w.next++
+	c.ID = strconv.FormatUint(w.next, 10)
+	ch := make(chan reply, 1)
+	p.pending[c.ID] = ch
+	w.mu.Unlock()
+	defer func() { w.mu.Lock(); delete(p.pending, c.ID); w.mu.Unlock() }()
+	data, err := json.Marshal(c)
+	if err != nil {
+		return reply{}, err
+	}
+	data = append(data, '\n')
+	select {
+	case p.writes <- data:
+	case <-p.done:
+		return reply{}, &Error{"worker_unavailable", "worker unavailable"}
+	case <-ctx.Done():
+		return reply{}, ctx.Err()
+	}
+	select {
+	case r := <-ch:
+		if !r.OK {
+			code := r.Code
+			if code == "" {
+				code = "engine_error"
+			}
+			return r, &Error{code, r.Error}
+		}
+		return r, nil
+	case <-ctx.Done():
+		return reply{}, ctx.Err()
+	}
+}
+func (w *Worker) activate(ctx context.Context, id, cwd string) (*process, error) {
+	w.mu.Lock()
+	p, err := w.startLocked()
+	if err != nil {
+		w.mu.Unlock()
+		return nil, err
+	}
+	a := p.active[id]
+	if a == nil {
+		a = &activation{done: make(chan struct{})}
+		p.active[id] = a
+		go func() {
+			activationCtx, cancel := context.WithTimeout(w.ctx, 60*time.Second)
+			defer cancel()
+			_, err := w.call(activationCtx, p, command{Method: "activate", SessionID: id, CWD: cwd})
+			w.mu.Lock()
+			a.err = err
+			if err != nil && p.active[id] == a {
+				delete(p.active, id)
+			}
+			close(a.done)
+			w.mu.Unlock()
+		}()
+	}
+	w.mu.Unlock()
+	select {
+	case <-a.done:
+		return p, a.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+func (w *Worker) Subscribe(ctx context.Context, id, cwd string) (*Subscription, error) {
+	p, err := w.activate(ctx, id, cwd)
+	if err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.process != p {
+		return nil, &Error{"worker_unavailable", "worker unavailable"}
+	}
+	s := w.stateLocked(id)
+	l := &listener{frames: make(chan Frame, 1), done: make(chan struct{})}
+	initial := Frame{Type: "snapshot", Revision: s.revision, State: s.state}
+	s.listeners[l] = true
+	cancel := func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if s.listeners[l] {
+			delete(s.listeners, l)
+			close(l.done)
+		}
+	}
+	return &Subscription{Snapshot: initial, Frames: l.frames, Done: l.done, Cancel: cancel}, nil
+}
+func (w *Worker) Submit(ctx context.Context, id, cwd, requestID, content string) (string, error) {
+	p, err := w.activate(ctx, id, cwd)
+	if err != nil {
+		return "", err
+	}
+	r, err := w.call(ctx, p, command{Method: "submit", SessionID: id, RequestID: requestID, Content: content})
+	return r.SubmissionID, err
+}
+func (w *Worker) Interrupt(ctx context.Context, id, cwd, requestID string) error {
+	p, err := w.activate(ctx, id, cwd)
+	if err != nil {
+		return err
+	}
+	_, err = w.call(ctx, p, command{Method: "interrupt", SessionID: id, RequestID: requestID})
+	return err
+}
+func (w *Worker) Close() error {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return nil
+	}
+	w.closed = true
+	p := w.process
+	for _, s := range w.sessions {
+		for l := range s.listeners {
+			close(l.done)
+			delete(s.listeners, l)
+		}
+	}
+	w.mu.Unlock()
+	// EOF lets the worker dispose sessions before the context kills it.
+	if p != nil {
+		_ = p.input.Close()
+		select {
+		case <-p.done:
+		case <-time.After(2 * time.Second):
+			w.fail(p, errors.New("engine shutdown"))
+		}
+	}
+	w.cancel()
+	return nil
+}

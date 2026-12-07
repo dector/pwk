@@ -1,3 +1,7 @@
 pwk.db
 pwk.db-shm
 pwk.db-wal
+node_modules/
+.pwk/
+.env
+.env.local

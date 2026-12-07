@@ -1,0 +1,396 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/coder/websocket"
+)
+
+type chatMessage struct {
+	ID      string `json:"id"`
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+type chatState struct {
+	Messages []chatMessage `json:"messages"`
+	Status   string        `json:"status"`
+	Error    string        `json:"error"`
+}
+type serverEvent struct {
+	Type         string    `json:"type"`
+	Revision     uint64    `json:"revision"`
+	State        chatState `json:"state"`
+	RequestID    string    `json:"requestId"`
+	SubmissionID string    `json:"submissionId"`
+	Code         string    `json:"code"`
+	Message      string    `json:"message"`
+}
+type command struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId"`
+	Content   string `json:"content,omitempty"`
+}
+type chatScreen struct {
+	session    session
+	draft      string
+	cursor     int
+	scroll     int
+	state      chatState
+	revision   uint64
+	ready      bool
+	connecting bool
+	conn       *websocket.Conn
+	ctx        context.Context
+	cancel     context.CancelFunc
+	generation uint64
+	writing    bool
+	pending    *command
+	notice     string
+}
+type dialResult struct {
+	generation uint64
+	conn       *websocket.Conn
+	err        error
+}
+type socketEvent struct {
+	generation uint64
+	event      serverEvent
+	err        error
+}
+type writeResult struct {
+	generation uint64
+	command    command
+	err        error
+}
+
+func (c *chatScreen) disconnect() {
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+	}
+	if c.conn != nil {
+		_ = c.conn.CloseNow()
+		c.conn = nil
+	}
+	c.ready, c.connecting, c.writing = false, false, false
+}
+func (m model) openSession(s session) (tea.Model, tea.Cmd) {
+	if m.drafts == nil {
+		m.drafts = make(map[string]*chatScreen)
+	}
+	c := m.drafts[s.UID]
+	if c == nil {
+		c = &chatScreen{}
+		m.drafts[s.UID] = c
+	}
+	c.session = s
+	m.chat = c
+	return m.connectChat()
+}
+func (m model) connectChat() (tea.Model, tea.Cmd) {
+	c := m.chat
+	c.disconnect()
+	m.generation++
+	c.generation = m.generation
+	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.connecting, c.notice = true, "Connecting…"
+	ctx, generation := c.ctx, c.generation
+	u, _ := url.Parse(m.serverURL)
+	if u.Scheme == "https" {
+		u.Scheme = "wss"
+	} else {
+		u.Scheme = "ws"
+	}
+	endpoint := u.String() + "/sessions/" + url.PathEscape(c.session.UID) + "/connect"
+	return m, func() tea.Msg {
+		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		conn, _, err := websocket.Dial(dialCtx, endpoint, nil)
+		if conn != nil {
+			conn.SetReadLimit(16 << 20)
+			// Also cover a successful dial whose result arrives after leaving
+			// the screen (or after the program has stopped processing messages).
+			go func() { <-ctx.Done(); _ = conn.CloseNow() }()
+		}
+		return dialResult{generation, conn, err}
+	}
+}
+func readSocket(c *chatScreen) tea.Cmd {
+	ctx, conn, generation := c.ctx, c.conn, c.generation
+	return func() tea.Msg {
+		_, data, err := conn.Read(ctx)
+		var event serverEvent
+		if err == nil {
+			err = json.Unmarshal(data, &event)
+		}
+		return socketEvent{generation, event, err}
+	}
+}
+func writeSocket(c *chatScreen, cmd command) tea.Cmd {
+	c.writing = true
+	ctx, conn, generation := c.ctx, c.conn, c.generation
+	return func() tea.Msg {
+		writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		data, err := json.Marshal(cmd)
+		if err == nil {
+			err = conn.Write(writeCtx, websocket.MessageText, data)
+		}
+		return writeResult{generation, cmd, err}
+	}
+}
+func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
+	c := m.chat
+	switch msg := msg.(type) {
+	case dialResult:
+		if c == nil || c.generation != msg.generation {
+			if msg.conn != nil {
+				_ = msg.conn.CloseNow()
+			}
+			return m, nil
+		}
+		c.connecting = false
+		if msg.err != nil {
+			c.disconnect()
+			c.notice = "Connect failed: " + msg.err.Error()
+			return m, nil
+		}
+		c.conn, c.notice = msg.conn, "Waiting for snapshot…"
+		return m, readSocket(c)
+	case socketEvent:
+		if c == nil || c.generation != msg.generation || c.conn == nil {
+			return m, nil
+		}
+		if msg.err != nil {
+			priorNotice := c.notice
+			wasReady := c.ready
+			c.disconnect()
+			c.notice = "Disconnected: " + msg.err.Error() + " · Ctrl+R reconnect"
+			if !wasReady && priorNotice != "" && priorNotice != "Waiting for snapshot…" {
+				c.notice = priorNotice + " · Ctrl+R reconnect"
+			}
+			return m, nil
+		}
+		e := msg.event
+		switch e.Type {
+		case "snapshot", "update":
+			if e.Type == "snapshot" && !c.ready || c.ready && e.Revision > c.revision {
+				c.state, c.revision, c.ready = e.State, e.Revision, true
+				c.notice = ""
+			}
+		case "ack":
+			if c.pending != nil && e.RequestID == c.pending.RequestID {
+				if c.draft == c.pending.Content {
+					c.draft, c.cursor = "", 0
+				}
+				c.pending = nil
+				c.notice = "Accepted"
+			}
+		case "error":
+			c.notice = e.Code + ": " + e.Message
+			if c.pending != nil && e.RequestID == c.pending.RequestID {
+				switch e.Code {
+				case "busy", "invalid_command", "invalid_request", "not_found":
+					c.pending = nil
+				default:
+					// A timeout or worker failure can follow a durable admission.
+					// Retrying must retain the original id, even after reconnect.
+					c.notice += " · Ctrl+T retry original request"
+				}
+			}
+		}
+		return m, readSocket(c)
+	case writeResult:
+		if c == nil || c.generation != msg.generation || c.conn == nil {
+			return m, nil
+		}
+		c.writing = false
+		if msg.err != nil {
+			c.disconnect()
+			c.notice = "Send uncertain: " + msg.err.Error() + " · reconnect then Ctrl+T to retry same request"
+		}
+	}
+	return m, nil
+}
+func newRequestID() string {
+	var b [16]byte
+	// crypto/rand.Read never returns an error on supported Go platforms.
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&15 | 64
+	b[8] = b[8]&63 | 128
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+func (c *chatScreen) insert(text string) {
+	r := []rune(c.draft)
+	text = plain(text)
+	c.draft = string(r[:c.cursor]) + text + string(r[c.cursor:])
+	c.cursor += len([]rune(text))
+}
+func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	c := m.chat
+	r := []rune(c.draft)
+	switch key.String() {
+	case "ctrl+c":
+		c.disconnect()
+		return m, tea.Quit
+	case "ctrl+q":
+		c.disconnect()
+		m.chat = nil
+		return m, nil
+	case "ctrl+r":
+		return m.connectChat()
+	case "pgup":
+		c.scroll += max(1, m.height/2)
+	case "pgdown":
+		c.scroll = max(0, c.scroll-max(1, m.height/2))
+	case "left":
+		c.cursor = max(0, c.cursor-1)
+	case "right":
+		c.cursor = min(len(r), c.cursor+1)
+	case "home", "ctrl+a":
+		c.cursor = 0
+	case "end", "ctrl+e":
+		c.cursor = len(r)
+	case "backspace":
+		if c.cursor > 0 {
+			c.draft = string(r[:c.cursor-1]) + string(r[c.cursor:])
+			c.cursor--
+		}
+	case "delete":
+		if c.cursor < len(r) {
+			c.draft = string(r[:c.cursor]) + string(r[c.cursor+1:])
+		}
+	case "ctrl+u":
+		c.draft, c.cursor = "", 0
+	case "enter", "ctrl+t", "esc":
+		if !c.ready || c.conn == nil {
+			c.notice = "Not connected; Ctrl+R reconnect"
+			return m, nil
+		}
+		if c.writing {
+			c.notice = "Write in progress; wait before sending"
+			return m, nil
+		}
+		if key.String() == "esc" {
+			return m, writeSocket(c, command{Type: "interrupt", RequestID: newRequestID()})
+		}
+		if key.String() == "ctrl+t" {
+			if c.pending == nil {
+				c.notice = "No uncertain request to retry"
+				return m, nil
+			}
+			// Replays are safe even while running: the server deduplicates requestId.
+			c.notice = "Retrying original request…"
+			return m, writeSocket(c, *c.pending)
+		}
+		if c.pending != nil {
+			c.notice = "Awaiting acknowledgement; Ctrl+T retries the same request"
+			return m, nil
+		}
+		if c.state.Status == "running" {
+			c.notice = "Session is running; Esc interrupts"
+			return m, nil
+		}
+		if strings.TrimSpace(c.draft) == "" {
+			return m, nil
+		}
+		cmd := command{Type: "submit", RequestID: newRequestID(), Content: c.draft}
+		encoded, err := json.Marshal(cmd)
+		if err != nil || len(encoded) > 64<<10 {
+			c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
+			return m, nil
+		}
+		c.pending = &cmd
+		c.notice, c.scroll = "Sending…", 0
+		return m, writeSocket(c, *c.pending)
+	default:
+		if key.Text != "" {
+			c.insert(key.Text)
+		}
+	}
+	return m, nil
+}
+
+func (m model) chatView() tea.View {
+	c := m.chat
+	s := newScreen(m.width)
+	// Reserve composer and status space even in a short terminal.
+	var lines []string
+	for _, message := range c.state.Messages {
+		label := "[" + plain(message.Role) + "]"
+		switch message.Role {
+		case "user":
+			label = s.bold(label)
+		case "assistant":
+			label = s.accent(label)
+		default:
+			label = s.muted(label)
+		}
+		lines = append(lines, label)
+		for _, line := range strings.Split(message.Content, "\n") {
+			wrapped := ansi.Hardwrap(plain(line), max(1, m.width), true)
+			lines = append(lines, strings.Split(wrapped, "\n")...)
+		}
+		lines = append(lines, "")
+	}
+	headerRows := 2
+	footerRows := 4
+	if m.height < 7 {
+		headerRows = 0
+	}
+	if headerRows > 0 {
+		s.line(s.accent(plain(c.session.Title) + " [" + plain(c.session.UID) + "]"))
+		s.line(s.muted(plain(c.session.CWD)))
+	}
+	room := max(0, m.height-headerRows-footerRows)
+	scroll := min(c.scroll, max(0, len(lines)-room))
+	end := max(0, len(lines)-scroll)
+	start := max(0, end-room)
+	for _, line := range lines[start:end] {
+		s.line(line)
+	}
+	for i := end - start; i < room; i++ {
+		s.line("")
+	}
+	status := c.state.Status
+	if !c.ready {
+		status = "offline"
+		if c.connecting {
+			status = "connecting"
+		}
+	}
+	if c.pending != nil {
+		status += " · unacknowledged submit (Ctrl+T retry)"
+	}
+	if c.state.Error != "" {
+		status += " · " + c.state.Error
+	}
+	if m.height >= 3 {
+		s.line(s.accent(plain(status)))
+	}
+	if m.height >= 2 {
+		s.line(s.muted(plain(c.notice)))
+	}
+	before := string([]rune(c.draft)[:c.cursor])
+	after := string([]rune(c.draft)[c.cursor:])
+	// Horizontal window keeps the editing cursor visible without wrapping.
+	prefix := "> "
+	if m.width <= 2 {
+		prefix = ""
+	}
+	available := max(1, m.width-len(prefix))
+	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-max(0, available-1)), "")
+	s.line(prefix + before + s.accent("▏") + ansi.Truncate(after, max(0, available-ansi.StringWidth(before)-1), ""))
+	if m.height >= 4 {
+		s.help("Enter", "send", "Esc", "interrupt", "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn", "scroll", "Ctrl+C", "quit")
+	}
+	return s.view()
+}

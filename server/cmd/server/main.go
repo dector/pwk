@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"pwk/server/internal/engine"
 	"pwk/server/internal/sessions"
 )
 
@@ -45,15 +47,26 @@ func run() error {
 	}
 	defer store.Close()
 
+	worker, err := engine.NewWorker(ctx, os.Getenv("WORKER_PATH"), os.Getenv("ENGINE_DATA_DIR"))
+	if err != nil {
+		return err
+	}
+	defer worker.Close()
 	mux := http.NewServeMux()
 	sessions.Register(mux, store)
+	chat := sessions.RegisterChat(mux, store, worker)
+	defer chat.Close()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
 	})
 
+	host := os.Getenv("HOST")
+	if host == "" {
+		host = "127.0.0.1"
+	}
 	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", portNumber),
+		Addr:              net.JoinHostPort(host, strconv.Itoa(portNumber)),
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
@@ -76,6 +89,8 @@ func run() error {
 	}
 
 	slog.Info("shutting down server")
+	chat.Close()
+	_ = worker.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {

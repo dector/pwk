@@ -1,0 +1,232 @@
+import { mkdir } from "node:fs/promises";
+import { resolve, join, isAbsolute } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { Harness, createRegistry, ConversationBusy, type Conversation, type ConversationWatch } from "@earendil-works/pi-durable";
+import { openSqliteStorage } from "./sqlite.ts";
+import { createWorkerModels, modelId, providerId } from "./provider.ts";
+import { snapshot, type State } from "./state.ts";
+
+// stdout belongs exclusively to the private protocol, including dependency console calls.
+console.log = console.info = console.debug = (...args: unknown[]) => console.error(...args);
+const context = BACKGROUND_CONTEXT;
+const MAX_FRAME = 8 * 1024 * 1024;
+const dataDir = process.env.ENGINE_DATA_DIR ? resolve(process.env.ENGINE_DATA_DIR) : undefined;
+const sessions = new Map<string, Session>();
+const lanes = new Map<string, Promise<unknown>>();
+const pending = new Set<Promise<void>>();
+let closing = false;
+let outputBytes = 0;
+let outputTail: Promise<void> = Promise.resolve();
+let shutdownPromise: Promise<void> | undefined;
+
+class CommandError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
+type Command = {
+  id: string;
+  method: "activate" | "submit" | "interrupt";
+  sessionId: string;
+  cwd?: string;
+  content?: string;
+  requestId?: string;
+};
+type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State };
+
+function safeError(error: unknown): string {
+  let message = error instanceof Error ? error.message : "Worker operation failed";
+  const key = process.env.PWK_PROVIDER_API_KEY;
+  if (key) message = message.replaceAll(key, "[redacted]");
+  return message.slice(0, 4096);
+}
+
+function emit(frame: unknown): Promise<void> {
+  const line = JSON.stringify(frame) + "\n";
+  const bytes = Buffer.byteLength(line);
+  if (bytes > MAX_FRAME || outputBytes + bytes > MAX_FRAME) {
+    console.error("Worker protocol output limit exceeded");
+    void shutdown(1);
+    return Promise.reject(new Error("Worker protocol output limit exceeded"));
+  }
+  outputBytes += bytes;
+  const result = outputTail.then(() => new Promise<void>((done, fail) => {
+    process.stdout.write(line, (error) => error ? fail(error) : done());
+  }));
+  outputTail = result.catch(() => { void shutdown(1); }).finally(() => { outputBytes -= bytes; });
+  return result;
+}
+
+async function publish(sessionId: string, session: Session): Promise<void> {
+  session.state = snapshot(session.watch.value);
+  if (session.state.error) session.state.error = safeError(new Error(session.state.error));
+  await emit({ event: "state", sessionId, state: session.state });
+}
+
+async function activate(command: Command): Promise<Session> {
+  const existing = sessions.get(command.sessionId);
+  if (existing) {
+    await publish(command.sessionId, existing);
+    return existing;
+  }
+  if (!dataDir) throw new CommandError("configuration", "ENGINE_DATA_DIR is required");
+  const directory = join(dataDir, command.sessionId);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const storage = await openSqliteStorage(join(directory, "agent.sqlite"));
+  let harness: Harness | undefined;
+  try {
+    harness = await Harness.open(storage, {
+      models: createWorkerModels(),
+      registry: createRegistry(),
+      onReport(report) {
+        // Reports can include prompts or credentials in provider errors. Only log fixed categories.
+        console.error(`Durable report: ${report.kind}`);
+      },
+    }, context);
+    const root = await harness.root(context, {
+      agent: { model: { provider: providerId, modelId }, thinkingLevel: "off", tools: [], cwd: command.cwd },
+    });
+    const watch = await root.watch(context, { min: 200, max: 200 });
+    const session: Session = { harness, root, watch, state: snapshot(watch.value) };
+    sessions.set(command.sessionId, session);
+    // Initial state must be delivered before the activate reply and before resuming lost work.
+    await publish(command.sessionId, session);
+    watch.start(async (call) => {
+      if (call.kind !== "value") return;
+      session.state = snapshot(call.value);
+      if (session.state.error) session.state.error = safeError(new Error(session.state.error));
+      await emit({ event: "state", sessionId: command.sessionId, state: session.state });
+    });
+    void watch.closed.then(async (end) => {
+      if (!closing && (end.kind === "failed" || end.kind === "listener_error")) {
+        session.state = { ...session.state, status: "failed", error: "Durable session watch failed" };
+        await emit({ event: "state", sessionId: command.sessionId, state: session.state });
+        // Go must invalidate its activation cache too. A clean worker restart
+        // lets the next activation rebuild every failed watch from storage.
+        void shutdown(1);
+      }
+    }).catch(() => { void shutdown(1); });
+    harness.resume();
+    return session;
+  } catch (error) {
+    sessions.delete(command.sessionId);
+    if (harness) await harness.close(context).catch(() => {});
+    else await storage.close(context).catch(() => {});
+    throw error;
+  }
+}
+
+function parse(input: unknown): Command {
+  if (!input || typeof input !== "object") throw new CommandError("invalid_request", "Expected a command object");
+  const value = input as Record<string, unknown>;
+  if (typeof value.id !== "string" || !value.id || value.id.length > 1024) throw new CommandError("invalid_request", "A bounded string id is required");
+  if (typeof value.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.sessionId)) {
+    throw new CommandError("invalid_request", "Invalid sessionId");
+  }
+  if (value.method !== "activate" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
+  for (const key of ["cwd", "content", "requestId"]) {
+    if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
+  }
+  if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
+  if (value.method === "submit" && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
+  if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
+  return value as Command;
+}
+
+async function execute(command: Command): Promise<void> {
+  try {
+    if (command.method === "activate") {
+      await activate(command);
+      await emit({ id: command.id, ok: true });
+      return;
+    }
+    const session = sessions.get(command.sessionId);
+    if (!session) throw new CommandError("not_active", "Activate the session first");
+    if (command.method === "interrupt") {
+      await session.root.abort(context);
+      await emit({ id: command.id, ok: true });
+      return;
+    }
+    // Durable checks submissionByRequest BEFORE its busy rejection, including settled receipts.
+    // Never pre-check pi.live: that would reject a retry of the currently running request.
+    const submission = await session.root.submit({
+      type: "input", content: command.content!, requestId: command.requestId, whenBusy: "reject",
+    }, context);
+    await emit({ id: command.id, ok: true, submissionId: String(submission.id) });
+  } catch (error) {
+    await emit({
+      id: command.id, ok: false,
+      code: error instanceof ConversationBusy ? "busy" : error instanceof CommandError ? error.code : "engine_error",
+      error: safeError(error),
+    });
+  }
+}
+
+function dispatch(line: string): void {
+  let raw: unknown;
+  let command: Command;
+  try { raw = JSON.parse(line); command = parse(raw); }
+  catch (error) {
+    const id = raw && typeof raw === "object" && "id" in raw && typeof raw.id === "string" ? raw.id.slice(0, 1024) : "";
+    track(emit({ id, ok: false, code: error instanceof CommandError ? error.code : "invalid_json", error: safeError(error) }));
+    return;
+  }
+  if (pending.size >= 1024) { void shutdown(1); return; }
+  const previous = lanes.get(command.sessionId) ?? Promise.resolve();
+  const operation = previous.catch(() => {}).then(() => execute(command));
+  lanes.set(command.sessionId, operation);
+  track(operation.finally(() => { if (lanes.get(command.sessionId) === operation) lanes.delete(command.sessionId); }));
+}
+
+function track(operation: Promise<void>): void {
+  const handled = operation.catch(() => { void shutdown(1); });
+  pending.add(handled);
+  void handled.finally(() => pending.delete(handled));
+}
+
+function shutdown(exitCode = 0): Promise<void> {
+  if (exitCode) process.exitCode = exitCode;
+  if (shutdownPromise) return shutdownPromise;
+  closing = true;
+  process.stdin.pause();
+  shutdownPromise = (async () => {
+    const deadline = setTimeout(() => { console.error("Worker shutdown timed out"); process.exit(1); }, 15000);
+    deadline.unref();
+    await Promise.allSettled([...pending]);
+    await Promise.allSettled([...sessions.values()].map(async ({ harness, watch }) => {
+      await harness.close(context);
+      await watch.stop();
+    }));
+    await outputTail;
+    clearTimeout(deadline);
+    process.exit(process.exitCode ?? 0);
+  })();
+  return shutdownPromise;
+}
+
+process.on("SIGINT", () => { void shutdown(); });
+process.on("SIGTERM", () => { void shutdown(); });
+process.stdout.on("error", () => { void shutdown(1); });
+
+// Do not use readline: a missing newline must not allocate an unbounded input buffer.
+try {
+  let buffer = Buffer.alloc(0);
+  for await (const chunk of process.stdin) {
+    if (closing) break;
+    let input = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    while (input.length) {
+      const newline = input.indexOf(10);
+      const part = newline < 0 ? input : input.subarray(0, newline);
+      if (buffer.length + part.length > MAX_FRAME) throw new Error("Worker command exceeds 8 MiB");
+      buffer = Buffer.concat([buffer, part]);
+      if (newline < 0) break;
+      if (buffer.length) dispatch(buffer.toString("utf8"));
+      buffer = Buffer.alloc(0);
+      input = input.subarray(newline + 1);
+    }
+  }
+  if (!closing && buffer.length) dispatch(buffer.toString("utf8"));
+  await shutdown();
+} catch (error) {
+  console.error(safeError(error));
+  await shutdown(1);
+}
