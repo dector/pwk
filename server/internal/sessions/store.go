@@ -164,6 +164,29 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Session, error) 
 		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, title, now, uid))
 }
 
+// AddTool atomically updates only created sessions, including when Start races it.
+func (s *Store) AddTool(ctx context.Context, uid, tool string) (Session, error) {
+	if tool != "read" {
+		return Session{}, &engine.Error{Code: "invalid_command", Message: "unsupported tool; available: read"}
+	}
+	now := time.Now().UTC().Format(timestampLayout)
+	session, err := scanSession(s.db.QueryRowContext(ctx, `
+		UPDATE sessions SET
+			config = CASE WHEN EXISTS (SELECT 1 FROM json_each(config, '$.tools') WHERE value = ?)
+				THEN config ELSE json_insert(config, '$.tools[#]', ?) END,
+			updated_at = CASE WHEN EXISTS (SELECT 1 FROM json_each(config, '$.tools') WHERE value = ?)
+				THEN updated_at ELSE ? END
+		WHERE uid = ? AND deleted_at IS NULL AND lifecycle = 'created' AND config IS NOT NULL
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, tool, tool, tool, now, uid))
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, lookupErr := s.Get(ctx, uid); lookupErr != nil {
+			return Session{}, lookupErr
+		}
+		return Session{}, &engine.Error{Code: "config_frozen", Message: "tools can only be added while the session is created"}
+	}
+	return session, err
+}
+
 // Start marks a configured session as started, preserving timestamps on retries.
 func (s *Store) Start(ctx context.Context, uid string) (Session, error) {
 	now := time.Now().UTC().Format(timestampLayout)

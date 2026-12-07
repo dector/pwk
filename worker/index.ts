@@ -2,6 +2,8 @@ import { mkdir } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Harness, createRegistry, ConversationBusy, type Conversation, type ConversationWatch } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { createReadTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage } from "./sqlite.ts";
 import { createWorkerModels, defaultModelConfig, providerId } from "./provider.ts";
 import { snapshot, type State } from "./state.ts";
@@ -87,9 +89,14 @@ async function activate(command: Command): Promise<Session> {
   const storage = await openSqliteStorage(join(directory, "agent.sqlite"));
   let harness: Harness | undefined;
   try {
+    const registry = createRegistry();
+    const readTool = createReadTool();
+    const workerTools = { name: "worker-tools", tools: [readTool] };
+    registry.install(workerTools);
     harness = await Harness.open(storage, {
       models: createWorkerModels(config),
-      registry: createRegistry(),
+      registry,
+      env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? config.cwd }),
       onReport(report) {
         // Reports can include prompts or credentials in provider errors. Only log fixed categories.
         console.error(`Durable report: ${report.kind}`);
@@ -97,7 +104,9 @@ async function activate(command: Command): Promise<Session> {
     }, context);
     const agent = {
       model: { provider: config.provider, modelId: config.model },
-      thinkingLevel: config.thinking_level, extensions: [], tools: [], cwd: config.cwd,
+      thinkingLevel: config.thinking_level,
+      extensions: config.tools.length ? [workerTools] : [],
+      tools: config.tools.includes("read") ? [readTool] : [], cwd: config.cwd,
       // pi-durable renders instructions as its tagged system-prompt section.
       // Empty means no custom prompt, not an empty tagged section.
       instructions: config.system_prompt || null,
@@ -147,9 +156,11 @@ function parseConfig(input: unknown): Config {
   let url: URL;
   try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new CommandError("configuration", "base_url must be an HTTP(S) URL without credentials, query, or fragment");
-  for (const key of ["tools", "skills"]) {
-    if (!Array.isArray(value[key]) || value[key].length !== 0) throw new CommandError("configuration", `Only empty ${key} are supported`);
+  if (!Array.isArray(value.tools) || value.tools.some((tool) => tool !== "read")) {
+    throw new CommandError("configuration", "tools must be an array containing only read");
   }
+  if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
+  if (!Array.isArray(value.skills) || value.skills.length !== 0) throw new CommandError("configuration", "Only empty skills are supported");
   return Object.fromEntries(keys.map((key) => [key, value[key]])) as Config;
 }
 

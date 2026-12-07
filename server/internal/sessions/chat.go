@@ -38,8 +38,8 @@ func (h *Chat) Close() {
 	}
 }
 
-// A start wakes every preview viewer, including clients that did not issue it.
-func (h *Chat) notifyStarted(uid string) {
+// Configuration changes and starts refresh every viewer, not just the sender.
+func (h *Chat) notifyChanged(uid string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for ch := range h.watchers[uid] {
@@ -54,6 +54,7 @@ type chatCommand struct {
 	Type      string `json:"type"`
 	RequestID string `json:"requestId"`
 	Content   string `json:"content"`
+	Tool      string `json:"tool,omitempty"`
 }
 type ackFrame struct {
 	Type         string `json:"type"`
@@ -255,8 +256,8 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
 			continue
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start") || (cmd.Type == "submit" && strings.TrimSpace(cmd.Content) == "") {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "submit requires requestId and content; start and interrupt require requestId"})
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool") || (cmd.Type == "submit" && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit requires content; add_tool requires tool"})
 			continue
 		}
 		select {
@@ -284,6 +285,15 @@ func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan 
 					send(engineError(cmd.RequestID, err))
 					return
 				}
+				if cmd.Type == "add_tool" {
+					if _, err := h.store.AddTool(callCtx, uid, strings.TrimSpace(cmd.Tool)); err != nil {
+						send(engineError(cmd.RequestID, err))
+						return
+					}
+					h.notifyChanged(uid)
+					send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
+					return
+				}
 				if cmd.Type == "start" {
 					session, err = h.store.Start(callCtx, uid)
 					if err != nil {
@@ -292,7 +302,7 @@ func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan 
 					}
 					// Persist the frozen configuration before any durable activation. A failed
 					// activation can be retried with /start without changing that configuration.
-					h.notifyStarted(uid)
+					h.notifyChanged(uid)
 					sub, err := h.engine.Subscribe(callCtx, uid, *session.Config)
 					if err != nil {
 						send(engineError(cmd.RequestID, err))

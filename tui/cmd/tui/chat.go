@@ -38,6 +38,7 @@ type command struct {
 	Type      string `json:"type"`
 	RequestID string `json:"requestId"`
 	Content   string `json:"content,omitempty"`
+	Tool      string `json:"tool,omitempty"`
 }
 type chatScreen struct {
 	session    session
@@ -202,14 +203,17 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if c.draft == c.pending.Content {
 					c.draft, c.cursor = "", 0
 				}
-				c.pending = nil
 				c.notice = "Accepted"
+				if c.pending.Type == "add_tool" {
+					c.notice = "Tool enabled: " + c.pending.Tool
+				}
+				c.pending = nil
 			}
 		case "error":
 			c.notice = e.Code + ": " + e.Message
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				switch e.Code {
-				case "busy", "invalid_command", "invalid_request", "not_found", "not_started":
+				case "busy", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen":
 					c.pending = nil
 				default:
 					// A timeout or worker failure can follow a durable admission.
@@ -331,8 +335,15 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if text == "" {
 			return m, nil
 		}
-		kind := "submit"
-		if text == "/start" {
+		kind, tool := "submit", ""
+		parts := strings.Fields(text)
+		if parts[0] == "/+tool" {
+			if len(parts) != 2 || parts[1] != "read" {
+				c.notice = "Usage: /+tool read"
+				return m, nil
+			}
+			kind, tool = "add_tool", parts[1]
+		} else if text == "/start" {
 			kind = "start"
 		} else if c.session.Lifecycle == "created" {
 			c.notice = "Preview only; type /start to start this session"
@@ -341,7 +352,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.notice = "Session is running; Esc interrupts"
 			return m, nil
 		}
-		cmd := command{Type: kind, RequestID: newRequestID(), Content: c.draft}
+		cmd := command{Type: kind, RequestID: newRequestID(), Content: c.draft, Tool: tool}
 		encoded, err := json.Marshal(cmd)
 		if err != nil || len(encoded) > 64<<10 {
 			c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
@@ -396,7 +407,7 @@ func (m model) chatView() tea.View {
 	var lines []string
 	if c.session.Lifecycle == "created" && !c.showInfo {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
-		preview = append(preview, "", "Type /start to freeze this configuration and start chatting.", "")
+		preview = append(preview, "", "Type /+tool read to enable reading files; /start to freeze this configuration and start chatting.", "")
 		for _, line := range preview {
 			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
 		}
