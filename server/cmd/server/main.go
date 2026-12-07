@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"pwk/server/internal/sessions"
 )
 
 func main() {
@@ -33,7 +35,18 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	databasePath := os.Getenv("DATABASE_PATH")
+	if databasePath == "" {
+		databasePath = "pwk.db"
+	}
+	store, err := sessions.Open(ctx, databasePath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
 	mux := http.NewServeMux()
+	sessions.Register(mux, store)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
