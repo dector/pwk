@@ -1,3 +1,8 @@
+task server {
+    description "Run the server"
+    cmd "cd server && go run ./cmd/server"
+}
+
 task ui {
     description "Run the terminal UI"
     cmd "cd tui && go run ./cmd/tui"
