@@ -35,6 +35,7 @@ type model struct {
 	width     int
 	height    int
 	offset    int
+	form      *createForm
 }
 
 func (m model) Init() tea.Cmd {
@@ -77,6 +78,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.offset = min(m.offset, max(0, len(m.sessions)-m.pageSize()))
+	case sessionCreated:
+		if m.form == nil {
+			return m, nil
+		}
+		m.form.submitting = false
+		m.form.err = msg.err
+		if msg.err == nil {
+			m.form = nil
+			m.loading, m.err, m.offset = true, nil, 0
+			return m, m.fetchSessions()
+		}
+	case tea.PasteMsg:
+		if m.form != nil && !m.form.submitting {
+			m.form.insertText(msg.Content)
+		}
 	case sessionsLoaded:
 		m.loading = false
 		m.err = msg.err
@@ -85,7 +101,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.offset = min(m.offset, max(0, len(m.sessions)-m.pageSize()))
 		}
 	case tea.KeyPressMsg:
+		if m.form != nil {
+			return m.updateCreateForm(msg)
+		}
 		switch msg.String() {
+		case "N":
+			if !m.loading {
+				cwd, err := os.Getwd()
+				m.form = &createForm{cwd: cwd, cursor: len([]rune(cwd)), err: err}
+			}
+
 		case "q", "ctrl+c":
 			return m, tea.Quit
 		case "r":
@@ -113,6 +138,9 @@ func plain(text string) string {
 }
 
 func (m model) View() tea.View {
+	if m.form != nil {
+		return m.createFormView()
+	}
 	var b strings.Builder
 	line := func(text string) {
 		b.WriteString(ansi.Truncate(plain(text), max(1, m.width), "…"))
@@ -138,7 +166,7 @@ func (m model) View() tea.View {
 		line(fmt.Sprintf("%d–%d of %d", m.offset+1, end, len(m.sessions)))
 	}
 	line("")
-	line("↑/↓ scroll · r refresh · q quit")
+	line("↑/↓ scroll · N new session · r refresh · q quit")
 	view := tea.NewView(b.String())
 	view.AltScreen = true
 	return view
