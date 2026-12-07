@@ -1,0 +1,172 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+type session struct {
+	UID   string `json:"uid"`
+	Title string `json:"title"`
+	CWD   string `json:"cwd"`
+}
+
+type sessionsLoaded struct {
+	sessions []session
+	err      error
+}
+
+type model struct {
+	serverURL string
+	client    *http.Client
+	sessions  []session
+	loading   bool
+	err       error
+	width     int
+	height    int
+	offset    int
+}
+
+func (m model) Init() tea.Cmd {
+	return m.fetchSessions()
+}
+
+func (m model) fetchSessions() tea.Cmd {
+	return func() tea.Msg {
+		response, err := m.client.Get(m.serverURL + "/sessions")
+		if err != nil {
+			return sessionsLoaded{err: err}
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return sessionsLoaded{err: fmt.Errorf("server returned %s", response.Status)}
+		}
+		// Bound memory use even if the server sends an unexpectedly large list.
+		const maxBody = 8 << 20
+		body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+		if err != nil {
+			return sessionsLoaded{err: err}
+		}
+		if len(body) > maxBody {
+			return sessionsLoaded{err: fmt.Errorf("session list exceeds 8 MiB")}
+		}
+		var sessions []session
+		if err := json.Unmarshal(body, &sessions); err != nil {
+			return sessionsLoaded{err: fmt.Errorf("invalid session response: %w", err)}
+		}
+		return sessionsLoaded{sessions: sessions}
+	}
+}
+
+func (m model) pageSize() int {
+	return max(1, (m.height-7)/3)
+}
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.offset = min(m.offset, max(0, len(m.sessions)-m.pageSize()))
+	case sessionsLoaded:
+		m.loading = false
+		m.err = msg.err
+		if msg.err == nil {
+			m.sessions = msg.sessions
+			m.offset = min(m.offset, max(0, len(m.sessions)-m.pageSize()))
+		}
+	case tea.KeyPressMsg:
+		switch msg.String() {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "r":
+			if !m.loading {
+				m.loading, m.err = true, nil
+				return m, m.fetchSessions()
+			}
+		case "down", "j":
+			m.offset = min(m.offset+1, max(0, len(m.sessions)-m.pageSize()))
+		case "up", "k":
+			m.offset = max(0, m.offset-1)
+		}
+	}
+	return m, nil
+}
+
+// Treat remote strings as text, never as terminal control sequences.
+func plain(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, ansi.Strip(text))
+}
+
+func (m model) View() tea.View {
+	var b strings.Builder
+	line := func(text string) {
+		b.WriteString(ansi.Truncate(plain(text), max(1, m.width), "…"))
+		b.WriteByte('\n')
+	}
+	line("Sessions")
+	line(m.serverURL)
+	line("")
+	switch {
+	case m.loading:
+		line("Loading sessions…")
+	case m.err != nil:
+		line("Error: " + m.err.Error())
+	case len(m.sessions) == 0:
+		line("No sessions yet.")
+	default:
+		end := min(len(m.sessions), m.offset+m.pageSize())
+		for _, session := range m.sessions[m.offset:end] {
+			line(session.Title + "  [" + session.UID + "]")
+			line("  " + session.CWD)
+			line("")
+		}
+		line(fmt.Sprintf("%d–%d of %d", m.offset+1, end, len(m.sessions)))
+	}
+	line("")
+	line("↑/↓ scroll · r refresh · q quit")
+	view := tea.NewView(b.String())
+	view.AltScreen = true
+	return view
+}
+
+func run() error {
+	serverURL := strings.TrimRight(os.Getenv("SERVER_URL"), "/")
+	if serverURL == "" {
+		serverURL = "http://localhost:10789"
+	}
+	u, err := url.Parse(serverURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("SERVER_URL must be an HTTP(S) URL without a query or fragment")
+	}
+	m := model{
+		serverURL: serverURL,
+		client:    &http.Client{Timeout: 10 * time.Second},
+		loading:   true,
+		width:     80,
+		height:    24,
+	}
+	_, err = tea.NewProgram(m).Run()
+	return err
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

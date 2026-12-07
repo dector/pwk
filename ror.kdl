@@ -1,0 +1,4 @@
+task ui {
+    description "Run the terminal UI"
+    cmd "cd tui && go run ./cmd/tui"
+}
