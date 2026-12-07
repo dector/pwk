@@ -19,22 +19,35 @@ type Chat struct {
 	engine         engine.Engine
 	mu             sync.Mutex
 	connections    map[uint64]context.CancelFunc
+	watchers       map[string]map[chan struct{}]bool
 	nextConnection uint64
 	closed         bool
 }
 
 func RegisterChat(mux *http.ServeMux, store *Store, e engine.Engine) *Chat {
-	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc)}
+	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool)}
 	mux.HandleFunc("GET /sessions/{uid}/connect", h.connect)
 	return h
 }
 func (h *Chat) Close() {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.closed = true
 	for _, cancel := range h.connections {
 		cancel()
 	}
-	h.mu.Unlock()
+}
+
+// A start wakes every preview viewer, including clients that did not issue it.
+func (h *Chat) notifyStarted(uid string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.watchers[uid] {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 type chatCommand struct {
@@ -45,7 +58,7 @@ type chatCommand struct {
 type ackFrame struct {
 	Type         string `json:"type"`
 	RequestID    string `json:"requestId"`
-	SubmissionID string `json:"submissionId"`
+	SubmissionID string `json:"submissionId,omitempty"`
 }
 type errorFrame struct {
 	Type      string `json:"type"`
@@ -53,9 +66,26 @@ type errorFrame struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 }
+type sessionFrame struct {
+	Type    string  `json:"type"`
+	Session Session `json:"session"`
+}
+
+func (h *Chat) configuredSession(ctx context.Context, uid string) (Session, error) {
+	s, err := h.store.Get(ctx, uid)
+	if err != nil || s.Config != nil {
+		return s, err
+	}
+	config, err := h.engine.Preview(ctx, s.CWD)
+	if err != nil {
+		return Session{}, err
+	}
+	return h.store.EnsureConfig(ctx, uid, config)
+}
 
 func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
-	session, err := h.store.Get(r.Context(), r.PathValue("uid"))
+	uid := r.PathValue("uid")
+	_, err := h.store.Get(r.Context(), uid)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return
@@ -66,6 +96,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	changed := make(chan struct{}, 1)
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -75,9 +106,20 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	h.nextConnection++
 	connectionID := h.nextConnection
 	h.connections[connectionID] = cancel
+	if h.watchers[uid] == nil {
+		h.watchers[uid] = make(map[chan struct{}]bool)
+	}
+	h.watchers[uid][changed] = true
 	h.mu.Unlock()
-	defer func() { h.mu.Lock(); delete(h.connections, connectionID); h.mu.Unlock() }()
-	// Default Accept options enforce same-origin for browser clients.
+	defer func() {
+		h.mu.Lock()
+		delete(h.connections, connectionID)
+		delete(h.watchers[uid], changed)
+		if len(h.watchers[uid]) == 0 {
+			delete(h.watchers, uid)
+		}
+		h.mu.Unlock()
+	}()
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -94,23 +136,44 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 	}
-	go h.readCommands(ctx, cancel, conn, session, send)
-	// The sole data writer sends the snapshot first, before command responses.
-	activationCtx, activationCancel := context.WithTimeout(ctx, 60*time.Second)
-	sub, err := h.engine.Subscribe(activationCtx, session.UID, session.CWD)
-	activationCancel()
-	if err != nil {
+	go h.readCommands(ctx, cancel, conn, uid, send)
+	var sub *engine.Subscription
+	defer func() {
+		if sub != nil {
+			sub.Cancel()
+		}
+	}()
+	// Only started sessions subscribe: subscribing activates the durable conversation.
+	refresh := func() error {
+		callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
+		defer stop()
+		session, err := h.configuredSession(callCtx, uid)
+		if err != nil {
+			return err
+		}
+		if err := writeFrame(ctx, conn, sessionFrame{Type: "session", Session: session}); err != nil {
+			return err
+		}
+		if session.Lifecycle == "created" {
+			return writeFrame(ctx, conn, engine.Frame{Type: "snapshot", State: engine.State{Messages: []engine.Message{}, Status: "created"}})
+		}
+		if sub != nil {
+			return nil
+		}
+		sub, err = h.engine.Subscribe(callCtx, uid, *session.Config)
+		if err != nil {
+			return err
+		}
+		err = writeFrame(ctx, conn, sub.Snapshot)
+		sub.Snapshot = engine.Frame{}
+		return err
+	}
+	if err := refresh(); err != nil {
 		_ = writeFrame(ctx, conn, engineError("", err))
 		return
 	}
-	defer sub.Cancel()
-	if writeFrame(ctx, conn, sub.Snapshot) != nil {
-		return
-	}
-	sub.Snapshot = engine.Frame{} // Do not retain an obsolete transcript per viewer.
 	heartbeat := time.NewTicker(20 * time.Second)
 	defer heartbeat.Stop()
-	// Ping runs separately because it waits for the reader to process the pong.
 	go func() {
 		for {
 			select {
@@ -128,13 +191,23 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	for {
+		var frames <-chan engine.Frame
+		var done <-chan struct{}
+		if sub != nil {
+			frames, done = sub.Frames, sub.Done
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-sub.Done:
+		case <-changed:
+			if err := refresh(); err != nil {
+				_ = writeFrame(ctx, conn, engineError("", err))
+				return
+			}
+		case <-done:
 			_ = conn.Close(websocket.StatusPolicyViolation, "subscription closed or client too slow")
 			return
-		case frame := <-sub.Frames:
+		case frame := <-frames:
 			if writeFrame(ctx, conn, frame) != nil {
 				return
 			}
@@ -163,12 +236,15 @@ func engineError(requestID string, err error) errorFrame {
 	if errors.Is(err, context.DeadlineExceeded) {
 		code, message = "timeout", "engine request timed out"
 	}
+	if errors.Is(err, sql.ErrNoRows) {
+		code, message = "not_found", "session not found"
+	}
 	return errorFrame{Type: "error", RequestID: requestID, Code: code, Message: message}
 }
-func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, session Session, send func(any)) {
+func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, uid string, send func(any)) {
 	defer cancel()
 	commands := make(chan chatCommand, 8)
-	go h.processCommands(ctx, session, commands, send)
+	go h.processCommands(ctx, uid, commands, send)
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil {
@@ -179,21 +255,19 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
 			continue
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt") || (cmd.Type == "submit" && strings.TrimSpace(cmd.Content) == "") {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "submit requires requestId and content; interrupt requires requestId"})
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start") || (cmd.Type == "submit" && strings.TrimSpace(cmd.Content) == "") {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "submit requires requestId and content; start and interrupt require requestId"})
 			continue
 		}
 		select {
 		case commands <- cmd:
 		default:
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "busy", Message: "too many pending commands"})
-			continue
 		}
 	}
 }
 
-// The read loop remains available for control frames while commands run in order.
-func (h *Chat) processCommands(ctx context.Context, session Session, commands <-chan chatCommand, send func(any)) {
+func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan chatCommand, send func(any)) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -205,12 +279,38 @@ func (h *Chat) processCommands(ctx context.Context, session Session, commands <-
 			func() {
 				callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 				defer stop()
+				session, err := h.configuredSession(callCtx, uid)
+				if err != nil {
+					send(engineError(cmd.RequestID, err))
+					return
+				}
+				if cmd.Type == "start" {
+					session, err = h.store.Start(callCtx, uid)
+					if err != nil {
+						send(engineError(cmd.RequestID, err))
+						return
+					}
+					// Persist the frozen configuration before any durable activation. A failed
+					// activation can be retried with /start without changing that configuration.
+					h.notifyStarted(uid)
+					sub, err := h.engine.Subscribe(callCtx, uid, *session.Config)
+					if err != nil {
+						send(engineError(cmd.RequestID, err))
+						return
+					}
+					sub.Cancel()
+					send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
+					return
+				}
+				if session.Lifecycle != "started" {
+					send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "session is in preview; use /start first"})
+					return
+				}
 				var submissionID string
-				var err error
 				if cmd.Type == "submit" {
-					submissionID, err = h.engine.Submit(callCtx, session.UID, session.CWD, cmd.RequestID, cmd.Content)
+					submissionID, err = h.engine.Submit(callCtx, uid, *session.Config, cmd.RequestID, cmd.Content)
 				} else {
-					err = h.engine.Interrupt(callCtx, session.UID, session.CWD, cmd.RequestID)
+					err = h.engine.Interrupt(callCtx, uid, *session.Config, cmd.RequestID)
 				}
 				if err != nil {
 					send(engineError(cmd.RequestID, err))

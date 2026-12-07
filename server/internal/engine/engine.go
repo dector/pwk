@@ -30,10 +30,22 @@ type Subscription struct {
 	Cancel   func()
 }
 
+type Config struct {
+	Provider      string   `json:"provider"`
+	Model         string   `json:"model"`
+	BaseURL       string   `json:"base_url"`
+	CWD           string   `json:"cwd"`
+	Tools         []string `json:"tools"`
+	Skills        []string `json:"skills"`
+	SystemPrompt  string   `json:"system_prompt"`
+	ThinkingLevel string   `json:"thinking_level"`
+}
+
 type Engine interface {
-	Subscribe(context.Context, string, string) (*Subscription, error)
-	Submit(context.Context, string, string, string, string) (string, error)
-	Interrupt(context.Context, string, string, string) error
+	Preview(context.Context, string) (Config, error)
+	Subscribe(context.Context, string, Config) (*Subscription, error)
+	Submit(context.Context, string, Config, string, string) (string, error)
+	Interrupt(context.Context, string, Config, string) error
 	Close() error
 }
 

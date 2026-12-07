@@ -3,7 +3,7 @@ import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Harness, createRegistry, ConversationBusy, type Conversation, type ConversationWatch } from "@earendil-works/pi-durable";
 import { openSqliteStorage } from "./sqlite.ts";
-import { createWorkerModels, modelId, providerId } from "./provider.ts";
+import { createWorkerModels, defaultModelConfig, providerId } from "./provider.ts";
 import { snapshot, type State } from "./state.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
@@ -23,15 +23,26 @@ class CommandError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
+type Config = {
+  provider: string;
+  model: string;
+  base_url: string;
+  cwd: string;
+  tools: string[];
+  skills: string[];
+  system_prompt: string;
+  thinking_level: "off";
+};
 type Command = {
   id: string;
-  method: "activate" | "submit" | "interrupt";
+  method: "preview" | "activate" | "submit" | "interrupt";
   sessionId: string;
   cwd?: string;
+  config?: Config;
   content?: string;
   requestId?: string;
 };
-type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State };
+type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State; config: Config };
 
 function safeError(error: unknown): string {
   let message = error instanceof Error ? error.message : "Worker operation failed";
@@ -63,8 +74,10 @@ async function publish(sessionId: string, session: Session): Promise<void> {
 }
 
 async function activate(command: Command): Promise<Session> {
+  const config = command.config!;
   const existing = sessions.get(command.sessionId);
   if (existing) {
+    requireSameConfig(existing, config);
     await publish(command.sessionId, existing);
     return existing;
   }
@@ -75,18 +88,24 @@ async function activate(command: Command): Promise<Session> {
   let harness: Harness | undefined;
   try {
     harness = await Harness.open(storage, {
-      models: createWorkerModels(),
+      models: createWorkerModels(config),
       registry: createRegistry(),
       onReport(report) {
         // Reports can include prompts or credentials in provider errors. Only log fixed categories.
         console.error(`Durable report: ${report.kind}`);
       },
     }, context);
-    const root = await harness.root(context, {
-      agent: { model: { provider: providerId, modelId }, thinkingLevel: "off", tools: [], cwd: command.cwd },
-    });
+    const agent = {
+      model: { provider: config.provider, modelId: config.model },
+      thinkingLevel: config.thinking_level, extensions: [], tools: [], cwd: config.cwd,
+      // pi-durable renders instructions as its tagged system-prompt section.
+      // Empty means no custom prompt, not an empty tagged section.
+      instructions: config.system_prompt || null,
+    };
+    const root = await harness.root(context, { agent });
+    // Existing roots retain their persisted agent configuration on resume.
     const watch = await root.watch(context, { min: 200, max: 200 });
-    const session: Session = { harness, root, watch, state: snapshot(watch.value) };
+    const session: Session = { harness, root, watch, state: snapshot(watch.value), config };
     sessions.set(command.sessionId, session);
     // Initial state must be delivered before the activate reply and before resuming lost work.
     await publish(command.sessionId, session);
@@ -115,18 +134,46 @@ async function activate(command: Command): Promise<Session> {
   }
 }
 
+function parseConfig(input: unknown): Config {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
+  const value = input as Record<string, unknown>;
+  const keys = ["provider", "model", "base_url", "cwd", "tools", "skills", "system_prompt", "thinking_level"];
+  if (Object.keys(value).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
+  for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
+    if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
+  }
+  if (value.provider !== providerId || value.thinking_level !== "off") throw new CommandError("configuration", "Unsupported provider or thinking level");
+  if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
+  let url: URL;
+  try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new CommandError("configuration", "base_url must be an HTTP(S) URL without credentials, query, or fragment");
+  for (const key of ["tools", "skills"]) {
+    if (!Array.isArray(value[key]) || value[key].length !== 0) throw new CommandError("configuration", `Only empty ${key} are supported`);
+  }
+  return Object.fromEntries(keys.map((key) => [key, value[key]])) as Config;
+}
+
+function requireSameConfig(session: Session, config: Config): void {
+  if (JSON.stringify(session.config) !== JSON.stringify(config)) throw new CommandError("configuration", "Session config differs from active config");
+}
+
 function parse(input: unknown): Command {
   if (!input || typeof input !== "object") throw new CommandError("invalid_request", "Expected a command object");
   const value = input as Record<string, unknown>;
   if (typeof value.id !== "string" || !value.id || value.id.length > 1024) throw new CommandError("invalid_request", "A bounded string id is required");
-  if (typeof value.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.sessionId)) {
+  if (value.method !== "preview" && (typeof value.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.sessionId))) {
     throw new CommandError("invalid_request", "Invalid sessionId");
   }
-  if (value.method !== "activate" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "activate" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
+  if (value.method === "preview") {
+    if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
+  } else {
+    value.config = parseConfig(value.config);
+  }
   if (value.method === "submit" && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
   return value as Command;
@@ -134,6 +181,11 @@ function parse(input: unknown): Command {
 
 async function execute(command: Command): Promise<void> {
   try {
+    if (command.method === "preview") {
+      const config = parseConfig({ ...defaultModelConfig(), cwd: command.cwd, tools: [], skills: [], system_prompt: "", thinking_level: "off" });
+      await emit({ id: command.id, ok: true, config });
+      return;
+    }
     if (command.method === "activate") {
       await activate(command);
       await emit({ id: command.id, ok: true });
@@ -141,6 +193,7 @@ async function execute(command: Command): Promise<void> {
     }
     const session = sessions.get(command.sessionId);
     if (!session) throw new CommandError("not_active", "Activate the session first");
+    requireSameConfig(session, command.config!);
     if (command.method === "interrupt") {
       await session.root.abort(context);
       await emit({ id: command.id, ok: true });

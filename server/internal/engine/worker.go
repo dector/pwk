@@ -10,28 +10,31 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 )
 
 type command struct {
-	ID        string `json:"id"`
-	Method    string `json:"method"`
-	SessionID string `json:"sessionId"`
-	CWD       string `json:"cwd,omitempty"`
-	Content   string `json:"content,omitempty"`
-	RequestID string `json:"requestId,omitempty"`
+	ID        string  `json:"id"`
+	Method    string  `json:"method"`
+	SessionID string  `json:"sessionId"`
+	CWD       string  `json:"cwd,omitempty"`
+	Config    *Config `json:"config,omitempty"`
+	Content   string  `json:"content,omitempty"`
+	RequestID string  `json:"requestId,omitempty"`
 }
 type reply struct {
-	ID           string `json:"id"`
-	OK           bool   `json:"ok"`
-	SubmissionID string `json:"submissionId"`
-	Code         string `json:"code"`
-	Error        string `json:"error"`
-	Event        string `json:"event"`
-	SessionID    string `json:"sessionId"`
-	State        State  `json:"state"`
+	ID           string  `json:"id"`
+	OK           bool    `json:"ok"`
+	SubmissionID string  `json:"submissionId"`
+	Code         string  `json:"code"`
+	Error        string  `json:"error"`
+	Event        string  `json:"event"`
+	SessionID    string  `json:"sessionId"`
+	State        State   `json:"state"`
+	Config       *Config `json:"config"`
 }
 type process struct {
 	cmd     *exec.Cmd
@@ -42,8 +45,9 @@ type process struct {
 	active  map[string]*activation
 }
 type activation struct {
-	done chan struct{}
-	err  error
+	done   chan struct{}
+	err    error
+	config Config
 }
 type listener struct {
 	frames chan Frame
@@ -289,7 +293,33 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 		return reply{}, ctx.Err()
 	}
 }
-func (w *Worker) activate(ctx context.Context, id, cwd string) (*process, error) {
+func (w *Worker) Preview(ctx context.Context, cwd string) (Config, error) {
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return Config{}, err
+	}
+	r, err := w.call(ctx, p, command{Method: "preview", CWD: cwd})
+	if err != nil {
+		return Config{}, err
+	}
+	if r.Config == nil {
+		return Config{}, &Error{"engine_error", "worker preview returned no config"}
+	}
+	return *r.Config, nil
+}
+
+func sameConfig(a, b Config) bool {
+	return a.Provider == b.Provider && a.Model == b.Model && a.BaseURL == b.BaseURL &&
+		a.CWD == b.CWD && a.SystemPrompt == b.SystemPrompt && a.ThinkingLevel == b.ThinkingLevel &&
+		slices.Equal(a.Tools, b.Tools) && slices.Equal(a.Skills, b.Skills)
+}
+
+func (w *Worker) activate(ctx context.Context, id string, config Config) (*process, error) {
+	// Own the slices across the asynchronous activation.
+	config.Tools = slices.Clone(config.Tools)
+	config.Skills = slices.Clone(config.Skills)
 	w.mu.Lock()
 	p, err := w.startLocked()
 	if err != nil {
@@ -297,13 +327,17 @@ func (w *Worker) activate(ctx context.Context, id, cwd string) (*process, error)
 		return nil, err
 	}
 	a := p.active[id]
+	if a != nil && !sameConfig(a.config, config) {
+		w.mu.Unlock()
+		return nil, &Error{"configuration", "session config differs from active config"}
+	}
 	if a == nil {
-		a = &activation{done: make(chan struct{})}
+		a = &activation{done: make(chan struct{}), config: config}
 		p.active[id] = a
 		go func() {
 			activationCtx, cancel := context.WithTimeout(w.ctx, 60*time.Second)
 			defer cancel()
-			_, err := w.call(activationCtx, p, command{Method: "activate", SessionID: id, CWD: cwd})
+			_, err := w.call(activationCtx, p, command{Method: "activate", SessionID: id, Config: &config})
 			w.mu.Lock()
 			a.err = err
 			if err != nil && p.active[id] == a {
@@ -321,8 +355,8 @@ func (w *Worker) activate(ctx context.Context, id, cwd string) (*process, error)
 		return nil, ctx.Err()
 	}
 }
-func (w *Worker) Subscribe(ctx context.Context, id, cwd string) (*Subscription, error) {
-	p, err := w.activate(ctx, id, cwd)
+func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subscription, error) {
+	p, err := w.activate(ctx, id, config)
 	if err != nil {
 		return nil, err
 	}
@@ -345,20 +379,20 @@ func (w *Worker) Subscribe(ctx context.Context, id, cwd string) (*Subscription, 
 	}
 	return &Subscription{Snapshot: initial, Frames: l.frames, Done: l.done, Cancel: cancel}, nil
 }
-func (w *Worker) Submit(ctx context.Context, id, cwd, requestID, content string) (string, error) {
-	p, err := w.activate(ctx, id, cwd)
+func (w *Worker) Submit(ctx context.Context, id string, config Config, requestID, content string) (string, error) {
+	p, err := w.activate(ctx, id, config)
 	if err != nil {
 		return "", err
 	}
-	r, err := w.call(ctx, p, command{Method: "submit", SessionID: id, RequestID: requestID, Content: content})
+	r, err := w.call(ctx, p, command{Method: "submit", SessionID: id, Config: &config, RequestID: requestID, Content: content})
 	return r.SubmissionID, err
 }
-func (w *Worker) Interrupt(ctx context.Context, id, cwd, requestID string) error {
-	p, err := w.activate(ctx, id, cwd)
+func (w *Worker) Interrupt(ctx context.Context, id string, config Config, requestID string) error {
+	p, err := w.activate(ctx, id, config)
 	if err != nil {
 		return err
 	}
-	_, err = w.call(ctx, p, command{Method: "interrupt", SessionID: id, RequestID: requestID})
+	_, err = w.call(ctx, p, command{Method: "interrupt", SessionID: id, Config: &config, RequestID: requestID})
 	return err
 }
 func (w *Worker) Close() error {

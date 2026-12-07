@@ -2,10 +2,16 @@ import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 
 export const providerId = "pwk";
-export const modelId = process.env.PWK_MODEL?.trim() || "cheff";
+export function defaultModelConfig() {
+  return {
+    provider: providerId,
+    model: process.env.PWK_MODEL?.trim() || "cheff",
+    base_url: (process.env.PWK_PROVIDER_BASE_URL?.trim() || "http://127.0.0.1:23162/v1").replace(/\/+$/, ""),
+  };
+}
 
-export function createWorkerModels() {
-  const baseUrl = (process.env.PWK_PROVIDER_BASE_URL?.trim() || "http://127.0.0.1:23162/v1").replace(/\/+$/, "");
+export function createWorkerModels(config: { provider: string; model: string; base_url: string }) {
+  const { provider: providerId, model: modelId, base_url: baseUrl } = config;
   const models = createModels();
   // pi-ai 1.8.0 has no openaiChatProvider factory. This is its compatible-chat equivalent.
   models.setProvider(createProvider({

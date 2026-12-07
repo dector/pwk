@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,14 +11,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"pwk/server/internal/engine"
 )
 
 type handler struct {
-	store *Store
+	store  *Store
+	engine engine.Engine
 }
 
-func Register(mux *http.ServeMux, store *Store) {
-	h := &handler{store: store}
+func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
+	h := &handler{store: store, engine: e}
 	mux.HandleFunc("POST /sessions", h.create)
 	mux.HandleFunc("GET /sessions", h.list)
 	mux.HandleFunc("GET /sessions/{uid}", h.get)
@@ -59,7 +63,12 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = filepath.Base(cwd)
 	}
-	session, err := h.store.Create(r.Context(), title, cwd)
+	config, err := h.engine.Preview(r.Context(), cwd)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	session, err := h.store.Create(r.Context(), title, cwd, config)
 	if err != nil {
 		internalError(w, err)
 		return
@@ -74,11 +83,21 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	for i, session := range sessions {
+		sessions[i], err = h.ensureConfig(r.Context(), session)
+		if err != nil {
+			internalError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, sessions)
 }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 	session, err := h.store.Get(r.Context(), r.PathValue("uid"))
+	if err == nil {
+		session, err = h.ensureConfig(r.Context(), session)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return
@@ -88,6 +107,17 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, session)
+}
+
+func (h *handler) ensureConfig(ctx context.Context, session Session) (Session, error) {
+	if session.Config != nil {
+		return session, nil
+	}
+	config, err := h.engine.Preview(ctx, session.CWD)
+	if err != nil {
+		return Session{}, err
+	}
+	return h.store.EnsureConfig(ctx, session.UID, config)
 }
 
 func (h *handler) rename(w http.ResponseWriter, r *http.Request) {

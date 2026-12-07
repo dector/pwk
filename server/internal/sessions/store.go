@@ -3,9 +3,12 @@ package sessions
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+
+	"pwk/server/internal/engine"
 
 	gonanoid "github.com/matoous/go-nanoid/v2"
 	"modernc.org/sqlite"
@@ -20,11 +23,13 @@ const (
 
 // Session is a conversation tied to a server-side working directory.
 type Session struct {
-	UID       string    `json:"uid"`
-	Title     string    `json:"title"`
-	CWD       string    `json:"cwd"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	UID       string         `json:"uid"`
+	Title     string         `json:"title"`
+	CWD       string         `json:"cwd"`
+	Lifecycle string         `json:"lifecycle"`
+	Config    *engine.Config `json:"config"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 }
 
 type Store struct {
@@ -72,13 +77,22 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
 		if _, err := tx.ExecContext(ctx, `
 			ALTER TABLE sessions ADD COLUMN deleted_at TEXT;
 			PRAGMA user_version = 1;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 2 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE sessions ADD COLUMN lifecycle TEXT NOT NULL DEFAULT 'started';
+			ALTER TABLE sessions ADD COLUMN config TEXT;
+			PRAGMA user_version = 2;
 		`); err != nil {
 			return err
 		}
@@ -90,9 +104,13 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-func (s *Store) Create(ctx context.Context, title, cwd string) (Session, error) {
+func (s *Store) Create(ctx context.Context, title, cwd string, config engine.Config) (Session, error) {
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return Session{}, fmt.Errorf("encode session config: %w", err)
+	}
 	now := time.Now().UTC()
-	session := Session{Title: title, CWD: cwd, CreatedAt: now, UpdatedAt: now}
+	session := Session{Title: title, CWD: cwd, Lifecycle: "created", Config: &config, CreatedAt: now, UpdatedAt: now}
 	for range 10 {
 		uid, err := gonanoid.Generate(uidAlphabet, uidLength)
 		if err != nil {
@@ -100,8 +118,8 @@ func (s *Store) Create(ctx context.Context, title, cwd string) (Session, error) 
 		}
 		session.UID = uid
 		_, err = s.db.ExecContext(ctx,
-			`INSERT INTO sessions (uid, title, cwd, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-			uid, title, cwd, now.Format(timestampLayout), now.Format(timestampLayout))
+			`INSERT INTO sessions (uid, title, cwd, lifecycle, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			uid, title, cwd, session.Lifecycle, string(configJSON), now.Format(timestampLayout), now.Format(timestampLayout))
 		if err == nil {
 			return session, nil
 		}
@@ -116,12 +134,12 @@ func (s *Store) Create(ctx context.Context, title, cwd string) (Session, error) 
 
 func (s *Store) Get(ctx context.Context, uid string) (Session, error) {
 	return scanSession(s.db.QueryRowContext(ctx,
-		`SELECT uid, title, cwd, created_at, updated_at FROM sessions WHERE uid = ? AND deleted_at IS NULL`, uid))
+		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at FROM sessions WHERE uid = ? AND deleted_at IS NULL`, uid))
 }
 
 func (s *Store) List(ctx context.Context) ([]Session, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT uid, title, cwd, created_at, updated_at FROM sessions WHERE deleted_at IS NULL ORDER BY created_at DESC, uid`)
+		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at FROM sessions WHERE deleted_at IS NULL ORDER BY created_at DESC, uid`)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +161,30 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Session, error) 
 	return scanSession(s.db.QueryRowContext(ctx, `
 		UPDATE sessions SET title = ?, updated_at = ?
 		WHERE uid = ? AND deleted_at IS NULL
-		RETURNING uid, title, cwd, created_at, updated_at`, title, now, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, title, now, uid))
+}
+
+// Start marks a configured session as started, preserving timestamps on retries.
+func (s *Store) Start(ctx context.Context, uid string) (Session, error) {
+	now := time.Now().UTC().Format(timestampLayout)
+	return scanSession(s.db.QueryRowContext(ctx, `
+		UPDATE sessions SET
+			updated_at = CASE WHEN lifecycle = 'started' THEN updated_at ELSE ? END,
+			lifecycle = 'started'
+		WHERE uid = ? AND deleted_at IS NULL AND config IS NOT NULL
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, now, uid))
+}
+
+// EnsureConfig freezes a legacy session's preview without overwriting an existing snapshot.
+func (s *Store) EnsureConfig(ctx context.Context, uid string, config engine.Config) (Session, error) {
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return Session{}, fmt.Errorf("encode session config: %w", err)
+	}
+	return scanSession(s.db.QueryRowContext(ctx, `
+		UPDATE sessions SET config = COALESCE(config, ?)
+		WHERE uid = ? AND deleted_at IS NULL
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, string(configJSON), uid))
 }
 
 func (s *Store) Delete(ctx context.Context, uid string) error {
@@ -167,8 +208,15 @@ func (s *Store) Delete(ctx context.Context, uid string) error {
 func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var session Session
 	var createdAt, updatedAt string
-	if err := row.Scan(&session.UID, &session.Title, &session.CWD, &createdAt, &updatedAt); err != nil {
+	var configJSON sql.NullString
+	if err := row.Scan(&session.UID, &session.Title, &session.CWD, &session.Lifecycle, &configJSON, &createdAt, &updatedAt); err != nil {
 		return Session{}, err
+	}
+	if configJSON.Valid {
+		session.Config = new(engine.Config)
+		if err := json.Unmarshal([]byte(configJSON.String), session.Config); err != nil {
+			return Session{}, fmt.Errorf("decode session config: %w", err)
+		}
 	}
 	var err error
 	session.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)

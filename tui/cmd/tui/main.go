@@ -15,10 +15,23 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+type sessionConfig struct {
+	Provider      string   `json:"provider"`
+	Model         string   `json:"model"`
+	BaseURL       string   `json:"base_url"`
+	CWD           string   `json:"cwd"`
+	Tools         []string `json:"tools"`
+	Skills        []string `json:"skills"`
+	SystemPrompt  string   `json:"system_prompt"`
+	ThinkingLevel string   `json:"thinking_level"`
+}
+
 type session struct {
-	UID   string `json:"uid"`
-	Title string `json:"title"`
-	CWD   string `json:"cwd"`
+	UID       string         `json:"uid"`
+	Title     string         `json:"title"`
+	CWD       string         `json:"cwd"`
+	Lifecycle string         `json:"lifecycle"`
+	Config    *sessionConfig `json:"config"`
 }
 
 type sessionsLoaded struct {
@@ -197,7 +210,7 @@ func (m model) View() tea.View {
 			if m.offset+i == m.selected {
 				title = s.accent("› " + plain(session.Title))
 			}
-			s.line(title + s.muted("  ["+plain(session.UID)+"]"))
+			s.line(title + s.muted("  ["+plain(session.UID)+"] · "+plain(session.Lifecycle)))
 			s.line(s.muted("│ " + plain(session.CWD)))
 			s.line("")
 		}

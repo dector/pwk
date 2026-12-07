@@ -53,7 +53,7 @@ func run() error {
 	}
 	defer worker.Close()
 	mux := http.NewServeMux()
-	sessions.Register(mux, store)
+	sessions.Register(mux, store, worker)
 	chat := sessions.RegisterChat(mux, store, worker)
 	defer chat.Close()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {

@@ -26,6 +26,7 @@ type chatState struct {
 }
 type serverEvent struct {
 	Type         string    `json:"type"`
+	Session      session   `json:"session"`
 	Revision     uint64    `json:"revision"`
 	State        chatState `json:"state"`
 	RequestID    string    `json:"requestId"`
@@ -181,8 +182,15 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		e := msg.event
 		switch e.Type {
+		case "session":
+			c.session = e.Session
+			for i := range m.sessions {
+				if m.sessions[i].UID == e.Session.UID {
+					m.sessions[i] = e.Session
+				}
+			}
 		case "snapshot", "update":
-			if e.Type == "snapshot" && !c.ready || c.ready && e.Revision > c.revision {
+			if e.Type == "snapshot" || c.ready && e.Revision > c.revision {
 				c.state, c.revision, c.ready = e.State, e.Revision, true
 				c.notice = ""
 			}
@@ -198,7 +206,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.notice = e.Code + ": " + e.Message
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				switch e.Code {
-				case "busy", "invalid_command", "invalid_request", "not_found":
+				case "busy", "invalid_command", "invalid_request", "not_found", "not_started":
 					c.pending = nil
 				default:
 					// A timeout or worker failure can follow a durable admission.
@@ -280,6 +288,9 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if key.String() == "esc" {
+			if c.session.Lifecycle == "created" {
+				return m, nil
+			}
 			return m, writeSocket(c, command{Type: "interrupt", RequestID: newRequestID()})
 		}
 		if key.String() == "ctrl+t" {
@@ -295,14 +306,21 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.notice = "Awaiting acknowledgement; Ctrl+T retries the same request"
 			return m, nil
 		}
-		if c.state.Status == "running" {
+		text := strings.TrimSpace(c.draft)
+		if text == "" {
+			return m, nil
+		}
+		kind := "submit"
+		if text == "/start" {
+			kind = "start"
+		} else if c.session.Lifecycle == "created" {
+			c.notice = "Preview only; type /start to start this session"
+			return m, nil
+		} else if c.state.Status == "running" {
 			c.notice = "Session is running; Esc interrupts"
 			return m, nil
 		}
-		if strings.TrimSpace(c.draft) == "" {
-			return m, nil
-		}
-		cmd := command{Type: "submit", RequestID: newRequestID(), Content: c.draft}
+		cmd := command{Type: kind, RequestID: newRequestID(), Content: c.draft}
 		encoded, err := json.Marshal(cmd)
 		if err != nil || len(encoded) > 64<<10 {
 			c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
@@ -324,6 +342,33 @@ func (m model) chatView() tea.View {
 	s := newScreen(m.width)
 	// Reserve composer and status space even in a short terminal.
 	var lines []string
+	if c.session.Lifecycle == "created" {
+		preview := []string{"Preview — durable conversation not started"}
+		if config := c.session.Config; config != nil {
+			names := func(values []string) string {
+				if len(values) == 0 {
+					return "none"
+				}
+				return strings.Join(values, ", ")
+			}
+			prompt := config.SystemPrompt
+			if prompt == "" {
+				prompt = "none (no custom prompt)"
+			}
+			preview = append(preview,
+				"Model: "+config.Provider+"/"+config.Model,
+				"Endpoint: "+config.BaseURL,
+				"Working directory: "+config.CWD,
+				"Tools: "+names(config.Tools),
+				"Skills: "+names(config.Skills),
+				"System prompt: "+prompt,
+				"Thinking: "+config.ThinkingLevel)
+		}
+		preview = append(preview, "", "Type /start to freeze this configuration and start chatting.", "")
+		for _, line := range preview {
+			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+		}
+	}
 	for _, message := range c.state.Messages {
 		label := "[" + plain(message.Role) + "]"
 		switch message.Role {
@@ -361,6 +406,9 @@ func (m model) chatView() tea.View {
 		s.line("")
 	}
 	status := c.state.Status
+	if c.session.Lifecycle == "created" {
+		status = "created · preview"
+	}
 	if !c.ready {
 		status = "offline"
 		if c.connecting {
@@ -368,7 +416,7 @@ func (m model) chatView() tea.View {
 		}
 	}
 	if c.pending != nil {
-		status += " · unacknowledged submit (Ctrl+T retry)"
+		status += " · unacknowledged request (Ctrl+T retry)"
 	}
 	if c.state.Error != "" {
 		status += " · " + c.state.Error
