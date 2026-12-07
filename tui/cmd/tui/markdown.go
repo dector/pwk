@@ -1,0 +1,75 @@
+package main
+
+import (
+	"strings"
+
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
+	"github.com/charmbracelet/x/ansi"
+)
+
+type markdownEntry struct {
+	content string
+	lines   []string
+}
+
+// Keep only the current rendering of each message, not every streaming revision.
+type markdownCache struct {
+	width    int
+	styled   bool
+	renderer *glamour.TermRenderer
+	entries  map[int]markdownEntry
+}
+
+func (c *markdownCache) prepare(width int, styled bool, messageCount int) {
+	width = max(1, width)
+	if c.entries == nil || c.width != width || c.styled != styled {
+		*c = markdownCache{width: width, styled: styled, entries: make(map[int]markdownEntry)}
+		style := styles.DarkStyleConfig
+		if !styled {
+			style = styles.ASCIIStyleConfig
+		}
+		// No terminal queries, outer padding, or syntax-highlighting work.
+		zero := uint(0)
+		style.Document.Margin = &zero
+		style.Document.BlockPrefix = ""
+		style.Document.BlockSuffix = ""
+		style.CodeBlock.Chroma = nil
+		style.CodeBlock.Theme = ""
+		c.renderer, _ = glamour.NewTermRenderer(
+			glamour.WithStyles(style),
+			glamour.WithWordWrap(width),
+		)
+	}
+	for index := range c.entries {
+		if index >= messageCount {
+			delete(c.entries, index)
+		}
+	}
+}
+
+func (c *markdownCache) render(index int, content string) []string {
+	if entry, ok := c.entries[index]; ok && entry.content == content {
+		return entry.lines
+	}
+	// Sanitize remote text before adding locally generated ANSI styling.
+	parts := strings.Split(content, "\n")
+	for i := range parts {
+		parts[i] = plain(parts[i])
+	}
+	text := strings.Join(parts, "\n")
+	if c.renderer != nil {
+		if rendered, err := c.renderer.Render(text); err == nil {
+			text = strings.Trim(rendered, "\n")
+		}
+	}
+	if !c.styled {
+		text = ansi.Strip(text)
+	}
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		lines = append(lines, strings.Split(ansi.Hardwrap(line, c.width, true), "\n")...)
+	}
+	c.entries[index] = markdownEntry{content: content, lines: lines}
+	return lines
+}

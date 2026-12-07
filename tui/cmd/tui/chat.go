@@ -57,6 +57,7 @@ type chatScreen struct {
 	writing    bool
 	pending    *command
 	notice     string
+	markdown   markdownCache
 }
 type dialResult struct {
 	generation uint64
@@ -400,7 +401,8 @@ func (m model) chatView() tea.View {
 			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
 		}
 	}
-	for _, message := range c.state.Messages {
+	c.markdown.prepare(m.width, s.styled, len(c.state.Messages))
+	for index, message := range c.state.Messages {
 		label := "[" + plain(message.Role) + "]"
 		switch message.Role {
 		case "user":
@@ -411,9 +413,14 @@ func (m model) chatView() tea.View {
 			label = s.muted(label)
 		}
 		lines = append(lines, label)
-		for _, line := range strings.Split(message.Content, "\n") {
-			wrapped := ansi.Hardwrap(plain(line), max(1, m.width), true)
-			lines = append(lines, strings.Split(wrapped, "\n")...)
+		if message.Role == "assistant" {
+			lines = append(lines, c.markdown.render(index, message.Content)...)
+		} else {
+			delete(c.markdown.entries, index)
+			for _, line := range strings.Split(message.Content, "\n") {
+				wrapped := ansi.Hardwrap(plain(line), max(1, m.width), true)
+				lines = append(lines, strings.Split(wrapped, "\n")...)
+			}
 		}
 		lines = append(lines, "")
 	}
