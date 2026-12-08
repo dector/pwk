@@ -79,6 +79,31 @@ func TestSidebarContextFollowsState(t *testing.T) {
 	}
 }
 
+func TestSidebarSkillsFollowSessionConfig(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := &chatScreen{conn: &websocket.Conn{}}
+	m := model{chat: c, width: 100, height: 24}
+	for _, tc := range []struct {
+		session string
+		want    string
+	}{
+		{`{"lifecycle":"created"}`, "—"},
+		{`{"lifecycle":"created","config":{"mode":"mini"}}`, "0"},
+		{`{"lifecycle":"created","config":{"mode":"normal","tools":["read"]}}`, "pending /start"},
+		{`{"lifecycle":"started","config":{"mode":"normal","tools":["read"],"skills":["notes","review"]}}`, "2"},
+		{`{"lifecycle":"started","config":{"mode":"normal","tools":["read"],"skills":[]}}`, "0"},
+	} {
+		var event serverEvent
+		if err := json.Unmarshal([]byte(`{"type":"session","session":`+tc.session+`}`), &event); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = m.updateSocket(socketEvent{event: event})
+		if view := m.chatView().Content; !strings.Contains(view, "│ Skills: "+tc.want+"\n") {
+			t.Errorf("after %s, expected skills %q in:\n%s", tc.session, tc.want, view)
+		}
+	}
+}
+
 func TestSessionInfoRemainsFullWidth(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	prompt := strings.Repeat("x", 55)

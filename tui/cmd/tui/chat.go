@@ -534,11 +534,15 @@ func (c *chatScreen) sessionSidebar(s *screen) []string {
 	if status == "created" {
 		status = "preview"
 	}
-	var model, reasoning string
+	var model, reasoning, skills string
 	if config := c.session.Config; config != nil {
 		model, reasoning = config.Model, config.ThinkingLevel
 		if config.Provider != "" && model != "" {
 			model = config.Provider + "/" + model
+		}
+		skills = fmt.Sprint(len(config.Skills))
+		if c.session.Lifecycle == "created" && config.Mode == "normal" && slices.Contains(config.Tools, "read") {
+			skills = "pending /start"
 		}
 	}
 	var usage string
@@ -553,6 +557,7 @@ func (c *chatScreen) sessionSidebar(s *screen) []string {
 		field("Reasoning", reasoning),
 		field("Context", usage),
 		field("Directory", directory),
+		field("Skills", skills),
 	}
 }
 
