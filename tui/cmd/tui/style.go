@@ -81,6 +81,43 @@ func (s *screen) field(label, before, after string, focused bool) {
 	s.line(border("╰" + strings.Repeat("─", inner+2) + "╯"))
 }
 
+func (s *screen) composer(before, after string, boxed bool) {
+	prefix := "> "
+	if boxed || s.width <= 2 {
+		prefix = ""
+	}
+	available := s.width - len(prefix)
+	if boxed {
+		available -= 4 // Two borders and one space on each side.
+	}
+	// Keep the cursor visible without wrapping.
+	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-(available-1)), "")
+	if ansi.StringWidth(before) > available-1 {
+		// The cut landed inside a wide grapheme. Drop it to make room for the cursor.
+		first, _ := ansi.FirstGraphemeCluster(before, ansi.GraphemeWidth)
+		before = before[len(first):]
+	}
+	remaining := available - ansi.StringWidth(before) - 1
+	after = ansi.Truncate(after, remaining, "")
+	if !boxed {
+		s.line(prefix + before + s.accent("▏") + after)
+		return
+	}
+
+	gold := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 217, G: 164, B: 65}) // #D9A441
+	paint := func(text string) string {
+		if !s.styled {
+			return text
+		}
+		return gold.Styled(text)
+	}
+	rule := strings.Repeat("━", s.width-2)
+	padding := strings.Repeat(" ", max(0, remaining-ansi.StringWidth(after)))
+	s.line(paint("╭" + rule + "╮"))
+	s.line(paint("┃ ") + before + paint("▏") + after + padding + paint(" ┃"))
+	s.line(paint("╰" + rule + "╯"))
+}
+
 func (s *screen) view() tea.View {
 	view := tea.NewView(s.String())
 	view.AltScreen = true

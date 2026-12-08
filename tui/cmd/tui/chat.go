@@ -566,7 +566,11 @@ func (m model) chatView() tea.View {
 	s := newScreen(m.width)
 	// Reserve composer and status space even in a short terminal.
 	headerRows, footerRows := 2, 4
-	if m.height < 7 {
+	boxedComposer := s.width >= 5 && m.height >= 7
+	if boxedComposer {
+		footerRows += 2
+	}
+	if m.height < headerRows+footerRows+1 {
 		headerRows = 0
 	}
 	room := max(0, m.height-headerRows-footerRows)
@@ -732,16 +736,8 @@ func (m model) chatView() tea.View {
 	if m.height >= 2 {
 		s.line(s.muted(plain(c.notice)))
 	}
-	before := string([]rune(c.draft)[:c.cursor])
-	after := string([]rune(c.draft)[c.cursor:])
-	// Horizontal window keeps the editing cursor visible without wrapping.
-	prefix := "> "
-	if m.width <= 2 {
-		prefix = ""
-	}
-	available := max(1, m.width-len(prefix))
-	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-max(0, available-1)), "")
-	s.line(prefix + before + s.accent("▏") + ansi.Truncate(after, max(0, available-ansi.StringWidth(before)-1), ""))
+	draft := []rune(c.draft)
+	s.composer(string(draft[:c.cursor]), string(draft[c.cursor:]), boxedComposer)
 	if m.height >= 4 {
 		escape := "interrupt"
 		if c.showInfo || c.showHelp || c.showTools {

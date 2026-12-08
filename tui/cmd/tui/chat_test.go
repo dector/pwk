@@ -10,6 +10,29 @@ import (
 	"github.com/coder/websocket"
 )
 
+func TestChatComposerBorder(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := &chatScreen{draft: "abcdef界gh", cursor: 7}
+	for _, tc := range []struct {
+		width, height int
+		want          string
+	}{
+		{10, 7, "╭━━━━━━━━╮\n┃ def界▏ ┃\n╰━━━━━━━━╯"},
+		{5, 7, "╭━━━╮\n┃ ▏ ┃\n╰━━━╯"},
+		{4, 7, "> ▏g"},
+		{10, 6, "> bcdef界▏"},
+	} {
+		m := model{chat: c, width: tc.width, height: tc.height}
+		view := m.chatView().Content
+		if !strings.Contains(view, tc.want) {
+			t.Errorf("at %dx%d: expected %q in:\n%s", tc.width, tc.height, tc.want, view)
+		}
+		if rows := strings.Count(view, "\n"); rows != tc.height {
+			t.Errorf("at %dx%d: got %d rows", tc.width, tc.height, rows)
+		}
+	}
+}
+
 func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	message := strings.Repeat("界", 30)
@@ -22,7 +45,7 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 			ContextUsage: &contextUsage{Tokens: 24_000, ContextWindow: 128_000},
 		},
 	}
-	m := model{chat: c, height: 12}
+	m := model{chat: c, height: 14}
 	for _, width := range []int{74, 75, 120, 74} {
 		m.width = width
 		view := m.chatView().Content
@@ -54,7 +77,7 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 func TestSidebarContextFollowsState(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	c := &chatScreen{session: session{Lifecycle: "started"}, conn: &websocket.Conn{}}
-	m := model{chat: c, width: 100, height: 12}
+	m := model{chat: c, width: 100, height: 14}
 	for _, tc := range []struct {
 		event string
 		want  string
