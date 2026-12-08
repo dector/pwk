@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -119,19 +120,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.submitting = false
 		m.form.err = msg.err
 		if msg.err == nil {
-			// Capture form values before clearing the form
-			title := m.form.title
-			cwd := m.form.cwd
-			m.form = nil
-			// Automatically open the newly created session
-			newSession := session{
-				UID:       msg.uid,
-				Title:     title,
-				CWD:       cwd,
-				Lifecycle: "created",
-			}
-			m, cmd := m.openSession(newSession)
-			return m, cmd
+			m.form, m.err = nil, nil
+			m.sessions = slices.Insert(m.sessions, 0, msg.session)
+			m.selected = 0
+			m.keepSelectionVisible()
+			return m.openSession(msg.session)
 		}
 	case tea.PasteMsg:
 		if m.chat != nil {

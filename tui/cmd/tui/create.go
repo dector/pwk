@@ -20,8 +20,8 @@ type createForm struct {
 }
 
 type sessionCreated struct {
-	uid string
-	err error
+	session session
+	err     error
 }
 
 func (f *createForm) value() *string {
@@ -117,7 +117,7 @@ func (m model) createSession(cwd, title string) tea.Cmd {
 		if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&created); err != nil {
 			return sessionCreated{err: fmt.Errorf("created, but response unreadable; cancel and refresh: %w", err)}
 		}
-		return sessionCreated{uid: created.UID}
+		return sessionCreated{session: created}
 	}
 }
 
