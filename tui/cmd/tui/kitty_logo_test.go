@@ -9,14 +9,16 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/kitty"
 )
 
 func TestKittyLogoUpload(t *testing.T) {
 	msg := uploadKittyLogo()().(tea.RawMsg)
 	seq := string(msg.Msg.(kittyLogoUpload))
 	header, payload, ok := strings.Cut(seq, ";")
-	if !ok || header != "\x1b_Ga=T,f=100,q=2,U=1,i=236,c=2,r=1" || !strings.HasSuffix(payload, "\x1b\\") {
+	if !ok || header != "\x1b_Ga=T,f=100,q=0,U=1,i=236,c=2,r=1" || !strings.HasSuffix(payload, "\x1b\\") {
 		t.Fatalf("unexpected Kitty graphics sequence header %q", header)
 	}
 	payload = strings.TrimSuffix(payload, "\x1b\\")
@@ -43,8 +45,7 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 	if view := ansi.Strip(m.chatView().Content); !strings.Contains(view, "  ✧ pwk") || strings.ContainsRune(view, '\U0010EEEE') {
 		t.Fatalf("expected text fallback before the upload:\n%s", view)
 	}
-	updated, _ := m.Update(uploadKittyLogo()())
-	m = updated.(model)
+	m.kittyLogoReady = true
 	view := m.chatView().Content
 	const cells = "\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030d"
 	const logo = "\x1b[38;5;236m" + cells + "\x1b[39m"
@@ -89,6 +90,7 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 		t.Fatal("should not queue another upload")
 	}
 	updated, _ = m.Update(upload())
+	updated, _ = updated.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: kittyLogoID}, Payload: []byte("OK")})
 	m = updated.(model)
 	const cells = "\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030d"
 	view := m.View().Content

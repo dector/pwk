@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -72,7 +73,7 @@ type model struct {
 	terminalBlurred bool
 	kittyLogo       bool
 	kittyLogoReady  bool
-	kittyLogoQueued bool
+	kittyLogoTries  uint8
 	drafts          map[string]*chatScreen
 	generation      uint64
 	menuUID         string
@@ -126,12 +127,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyboardEnhancementsMsg:
 		// The renderer queries this in its first frame, after entering the
 		// alternate screen. Upload here so the main screen can use the image.
-		cmd := m.queueKittyLogo()
-		return m, cmd
+		if m.kittyLogoTries == 0 {
+			cmd := m.queueKittyLogo()
+			return m, cmd
+		}
 	case tea.RawMsg:
-		if _, ok := msg.Msg.(kittyLogoUpload); ok {
-			// Bubble Tea queues the upload before drawing this updated view.
+		if _, ok := msg.Msg.(kittyLogoUpload); ok && m.kittyLogoTries == 1 {
+			// Start waiting once Bubble Tea has queued the bytes for output.
+			return m, tea.Tick(kittyLogoReplyTimeout, func(time.Time) tea.Msg { return kittyLogoTimeout{} })
+		}
+	case uv.KittyGraphicsEvent:
+		if m.kittyLogoTries > 0 && msg.Options.ID == kittyLogoID && string(msg.Payload) == "OK" {
 			m.kittyLogoReady = true
+		}
+	case kittyLogoTimeout:
+		if m.kittyLogoTries == 1 {
+			cmd := m.queueKittyLogo()
+			return m, cmd
 		}
 	case tea.ColorProfileMsg:
 		// The placeholders need their indexed foreground color intact.

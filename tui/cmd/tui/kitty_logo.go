@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -15,8 +16,10 @@ import (
 var galaxyPNG []byte
 
 const kittyLogoID = 236 // An indexed color encodes the image ID in each placeholder.
+const kittyLogoReplyTimeout = 500 * time.Millisecond
 
 type kittyLogoUpload string
+type kittyLogoTimeout struct{}
 
 func kittyLogoSupported() bool {
 	// Use terminals known to support Unicode image placeholders. Don't send
@@ -29,10 +32,10 @@ func kittyLogoSupported() bool {
 }
 
 func (m *model) queueKittyLogo() tea.Cmd {
-	if !m.kittyLogo || m.kittyLogoQueued {
+	if !m.kittyLogo || m.kittyLogoReady {
 		return nil
 	}
-	m.kittyLogoQueued = true
+	m.kittyLogoTries++
 	return uploadKittyLogo()
 }
 
@@ -40,7 +43,7 @@ func uploadKittyLogo() tea.Cmd {
 	// The embedded PNG fits in a single 4096-byte Base64 chunk. Transmit it
 	// and create a virtual placement two columns wide and one row high.
 	payload := base64.StdEncoding.EncodeToString(galaxyPNG)
-	seq := fmt.Sprintf("\x1b_Ga=T,f=100,q=2,U=1,i=%d,c=2,r=1;%s\x1b\\", kittyLogoID, payload)
+	seq := fmt.Sprintf("\x1b_Ga=T,f=100,q=0,U=1,i=%d,c=2,r=1;%s\x1b\\", kittyLogoID, payload)
 	return tea.Raw(kittyLogoUpload(seq))
 }
 
