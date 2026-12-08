@@ -28,6 +28,8 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	mux.HandleFunc("GET /huddles", h.list)
 	mux.HandleFunc("GET /huddles/working", h.workingHuddles)
 	mux.HandleFunc("GET /huddles/{uid}", h.get)
+	mux.HandleFunc("GET /huddles/{uid}/draft", h.getDraft)
+	mux.HandleFunc("PUT /huddles/{uid}/draft", h.putDraft)
 	mux.HandleFunc("GET /huddles/{uid}/history-preview", h.historyPreview)
 	mux.HandleFunc("GET /huddles/{uid}/git-stats", h.gitStats)
 	mux.HandleFunc("GET /huddles/{uid}/tool-results/{entryId}", h.toolResult)

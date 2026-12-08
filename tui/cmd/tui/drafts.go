@@ -11,14 +11,16 @@ import (
 	"time"
 )
 
-// One file per server URL and huddle. An empty composer has no file.
+// One file per server URL and huddle, including the base revision for offline edits.
 type draftStore string
 
 type localDraft struct {
-	UID   string `json:"uid"`
-	Title string `json:"title"`
-	CWD   string `json:"cwd"`
-	Text  string `json:"text"`
+	UID      string `json:"uid"`
+	Title    string `json:"title"`
+	CWD      string `json:"cwd"`
+	Text     string `json:"text"`
+	Revision int64  `json:"revision,omitempty"`
+	Pending  bool   `json:"pending,omitempty"`
 }
 
 func draftKey(value string) string {
@@ -41,22 +43,42 @@ func (s draftStore) filename(uid string) string {
 	return filepath.Join(string(s), draftFilename(uid))
 }
 
-// Index filenames without reading draft text into the history list.
-func (s draftStore) savedFiles() map[string]bool {
+// Index markers and recover queued edits, including clears made offline.
+func (s draftStore) index() (map[string]bool, []localDraft) {
 	if s == "" {
-		return nil
+		return nil, nil
 	}
 	entries, err := os.ReadDir(string(s))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	files := make(map[string]bool, len(entries))
+	var pending []localDraft
 	for _, entry := range entries {
-		if entry.Type().IsRegular() && filepath.Ext(entry.Name()) == ".json" {
-			files[entry.Name()] = true
+		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		draft, err := readLocalDraft(filepath.Join(string(s), entry.Name()))
+		if err == nil {
+			if draft.Text != "" {
+				files[entry.Name()] = true
+			}
+			if draft.needsSync() {
+				pending = append(pending, draft)
+			}
 		}
 	}
-	return files
+	return files, pending
+}
+
+func (d localDraft) needsSync() bool {
+	// Stage 1 drafts have no revision and have never been synced.
+	return d.Pending || d.Revision == 0 && d.Text != ""
+}
+
+func (d localDraft) restore(c *chatScreen) {
+	c.draft, c.cursor = d.Text, len([]rune(d.Text))
+	c.draftSync.revision, c.draftSync.pending = d.Revision, d.needsSync()
 }
 
 func readLocalDraft(path string) (localDraft, error) {
@@ -74,24 +96,24 @@ func readLocalDraft(path string) (localDraft, error) {
 	return draft, nil
 }
 
-func (s draftStore) load(uid string) (string, error) {
+func (s draftStore) load(uid string) (localDraft, error) {
 	draft, err := readLocalDraft(s.filename(uid))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return localDraft{}, nil
 	}
-	return draft.Text, err
+	return draft, err
 }
 
-func (s draftStore) save(h huddle, text string) error {
-	path := s.filename(h.UID)
-	if text == "" {
+func (s draftStore) save(draft localDraft) error {
+	path := s.filename(draft.UID)
+	if draft.Text == "" && draft.Revision == 0 && !draft.Pending {
 		err := os.Remove(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
-	data, err := json.Marshal(localDraft{UID: h.UID, Title: h.Title, CWD: h.CWD, Text: text})
+	data, err := json.Marshal(draft)
 	if err != nil {
 		return err
 	}
@@ -130,6 +152,9 @@ func (s draftStore) recoveryHuddles() ([]huddle, error) {
 			readErr = errors.Join(readErr, err)
 			continue
 		}
+		if draft.Text == "" {
+			continue
+		}
 		var savedAt time.Time
 		if info, err := entry.Info(); err == nil {
 			savedAt = info.ModTime()
@@ -140,11 +165,42 @@ func (s draftStore) recoveryHuddles() ([]huddle, error) {
 	return huddles, readErr
 }
 
+func (m model) loadDraft(c *chatScreen, uid string) {
+	draft, err := m.draftStore.load(uid)
+	if err != nil {
+		c.draftErr = fmt.Errorf("load local draft: %w", err)
+		return
+	}
+	draft.restore(c)
+}
+
+func (m *model) indexDrafts() {
+	files, pending := m.draftStore.index()
+	m.savedDraftFiles = files
+	for _, draft := range pending {
+		if m.drafts[draft.UID] != nil {
+			continue
+		}
+		if m.drafts == nil {
+			m.drafts = make(map[string]*chatScreen)
+		}
+		c := &chatScreen{
+			huddle: huddle{UID: draft.UID, Title: draft.Title, CWD: draft.CWD},
+			motto:  pickStartupMotto(),
+		}
+		draft.restore(c)
+		m.drafts[draft.UID] = c
+	}
+}
+
 func (m *model) saveDraft(c *chatScreen) {
 	if m.draftStore == "" || c.huddle.UID == "" {
 		return
 	}
-	c.draftErr = m.draftStore.save(c.huddle, c.draft)
+	c.draftErr = m.draftStore.save(localDraft{
+		UID: c.huddle.UID, Title: c.huddle.Title, CWD: c.huddle.CWD, Text: c.draft,
+		Revision: c.draftSync.revision, Pending: c.draftSync.pending,
+	})
 	c.draftDirty = c.draftErr != nil
 	if c.draftErr != nil {
 		c.draftErr = fmt.Errorf("save local draft: %w", c.draftErr)

@@ -100,7 +100,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 7 {
+	if version > 8 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
@@ -168,6 +168,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			ALTER TABLE huddles ADD COLUMN finished_reply_id INTEGER NOT NULL DEFAULT 0;
 			ALTER TABLE huddles ADD COLUMN seen_reply_id INTEGER NOT NULL DEFAULT 0;
 			PRAGMA user_version = 7;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 8 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE huddles ADD COLUMN draft_text TEXT NOT NULL DEFAULT '';
+			ALTER TABLE huddles ADD COLUMN draft_revision INTEGER NOT NULL DEFAULT 0;
+			PRAGMA user_version = 8;
 		`); err != nil {
 			return err
 		}

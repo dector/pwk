@@ -93,7 +93,11 @@ type model struct {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.fetchHuddles(), m.fetchWorkingHuddles())
+	var sync tea.Cmd
+	if m.draftStore != "" {
+		sync = nextDraftSyncTick()
+	}
+	return tea.Batch(m.fetchHuddles(), m.fetchWorkingHuddles(), sync)
 }
 
 func (m model) fetchHuddles() tea.Cmd {
@@ -130,6 +134,10 @@ func (m model) fetchHuddles() tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if result, ok := msg.(draftSyncResult); ok {
+		m.finishDraftSync(result)
+		return m, nil
+	}
 	c := m.chat
 	var before string
 	if c != nil {
@@ -139,7 +147,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if updated, ok := next.(model); ok {
 		// Compare around the whole update so paste, commands, and server
 		// acknowledgements are persisted just like keyboard edits.
-		if c != nil && c.draft != before {
+		if c != nil && c.draft != before && updated.draftStore != "" {
+			c.draftSync.pending = true
 			updated.saveDraft(c)
 		}
 		if seen := updated.markVisibleReplySeen(); seen != nil {
@@ -176,6 +185,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.ColorProfileMsg:
 		// The placeholders need their indexed foreground color intact.
 		m.kittyLogo = m.kittyLogo && msg.Profile.Convert(ansi.IndexedColor(kittyLogoID)) == ansi.IndexedColor(kittyLogoID)
+	case draftSyncTick:
+		cmds := []tea.Cmd{nextDraftSyncTick()}
+		for _, c := range m.drafts {
+			if cmd := m.startDraftSync(c, true); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		return m, tea.Batch(cmds...)
 	case historyWorkingTick:
 		if m.chat == nil && m.form == nil {
 			return m, m.fetchWorkingHuddles()
@@ -329,7 +346,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.refreshHistory()
 		}
 	case huddlesLoaded:
-		m.savedDraftFiles = m.draftStore.savedFiles()
+		m.indexDrafts()
 		m.loading = false
 		m.err = msg.err
 		m.draftRecovery = false
@@ -527,6 +544,7 @@ func run() error {
 		if final.chat != nil {
 			final.chat.disconnect()
 		}
+		final.flushDrafts()
 		for _, c := range final.drafts {
 			if c.draftDirty {
 				final.saveDraft(c)

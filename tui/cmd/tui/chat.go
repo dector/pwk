@@ -67,6 +67,7 @@ type chatScreen struct {
 	draft       string
 	draftErr    error
 	draftDirty  bool // The most recent edit has not been backed up.
+	draftSync   draftSyncState
 	cursor      int
 	scroll      int
 	showInfo    bool
@@ -244,11 +245,7 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	if c == nil {
 		c = &chatScreen{motto: pickStartupMotto()}
 		if m.draftStore != "" {
-			c.draft, c.draftErr = m.draftStore.load(s.UID)
-			c.cursor = len([]rune(c.draft))
-			if c.draftErr != nil {
-				c.draftErr = fmt.Errorf("load local draft: %w", c.draftErr)
-			}
+			m.loadDraft(c, s.UID)
 		}
 		m.drafts[s.UID] = c
 	}
@@ -275,7 +272,7 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 		u.Scheme = "ws"
 	}
 	endpoint := u.String() + "/huddles/" + url.PathEscape(c.huddle.UID) + "/connect"
-	return m, func() tea.Msg {
+	dial := func() tea.Msg {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		conn, _, err := websocket.Dial(dialCtx, endpoint, &websocket.DialOptions{HTTPClient: m.client})
@@ -287,6 +284,7 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 		}
 		return dialResult{generation, conn, err}
 	}
+	return m, tea.Batch(dial, m.startDraftSync(c, false))
 }
 func readSocket(c *chatScreen) tea.Cmd {
 	ctx, conn, generation := c.ctx, c.conn, c.generation
@@ -1055,6 +1053,13 @@ func (c *chatScreen) footerLines(s *screen) (string, string) {
 	}
 	status = plain(strings.Join(statusParts, " · "))
 	notice := plain(c.notice)
+	if syncStatus := c.draftSync.status(c.draft); syncStatus != "" {
+		if notice == "" {
+			notice = syncStatus
+		} else {
+			notice = syncStatus + " · " + notice
+		}
+	}
 	if c.draftErr != nil {
 		return s.accent(plain(c.draftErr.Error())), ""
 	}
