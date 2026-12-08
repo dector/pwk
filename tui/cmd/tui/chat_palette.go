@@ -13,33 +13,45 @@ const chatPaletteKey = "ctrl+,"
 
 type chatAction struct {
 	label, hotkey string
-	children      []chatAction
-	run           func(*chatScreen)
+	submenu       *chatPaletteLevel
+	run           func(model) tea.Cmd
 }
 
-var chatActions = []chatAction{
-	{label: "Stash", hotkey: "s", children: []chatAction{
-		{label: "Save draft", hotkey: "s", run: stashDraft},
-		{label: "Restore draft", hotkey: "r", run: restoreDraft},
-	}},
+type chatPaletteLevel struct {
+	prompt string
+	items  []chatAction
 }
 
-func (a chatAction) displayLabel() string {
-	if len(a.children) > 0 {
-		return a.label + " >"
-	}
-	return a.label + "..."
-}
+var chatActions = chatPaletteLevel{items: []chatAction{
+	{label: "Stash >", hotkey: "s", submenu: &chatPaletteLevel{items: []chatAction{
+		{label: "Save draft...", hotkey: "s", run: stashDraft},
+		{label: "Restore draft...", hotkey: "r", run: restoreDraft},
+	}}},
+	{label: "Chat...", hotkey: "c", submenu: &chatPaletteLevel{items: []chatAction{
+		{label: "Archive...", hotkey: "A", submenu: &chatPaletteLevel{
+			prompt: "Archive this chat?",
+			items: []chatAction{
+				{label: "Cancel", hotkey: "n"},
+				{label: "Archive...", hotkey: "y", run: archiveChat},
+			},
+		}},
+	}}},
+}}
 
 type chatPalette struct {
-	levels    [][]chatAction
+	levels    []*chatPaletteLevel
 	index     int
 	searching bool
 	query     string
+	archiving bool
+}
+
+func (p *chatPalette) level() *chatPaletteLevel {
+	return p.levels[len(p.levels)-1]
 }
 
 func (p *chatPalette) items() []chatAction {
-	items := p.levels[len(p.levels)-1]
+	items := p.level().items
 	query := strings.ToLower(strings.TrimSpace(p.query))
 	if query == "" {
 		return items
@@ -62,20 +74,21 @@ func (p *chatPalette) resetSelection() {
 	p.searching = false
 }
 
-func (c *chatScreen) handleChatPalette(key tea.KeyPressMsg) bool {
+func (m model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
+	c := m.chat
 	pressed := key.String()
 	p := c.palette
+	if p != nil && p.archiving {
+		return nil
+	}
 	if pressed == chatPaletteKey {
 		if p == nil {
 			c.showShortcuts = false
-			c.palette = &chatPalette{levels: [][]chatAction{chatActions}}
+			c.palette = &chatPalette{levels: []*chatPaletteLevel{&chatActions}}
 		} else {
 			c.palette = nil
 		}
-		return true
-	}
-	if p == nil {
-		return false
+		return nil
 	}
 	if pressed == "esc" {
 		switch {
@@ -87,29 +100,29 @@ func (c *chatScreen) handleChatPalette(key tea.KeyPressMsg) bool {
 		default:
 			c.palette = nil
 		}
-		return true
+		return nil
 	}
 	if p.searching {
 		switch pressed {
 		case "backspace":
 			_, n := utf8.DecodeLastRuneInString(p.query)
 			p.setQuery(p.query[:len(p.query)-n])
-			return true
+			return nil
 		case "up", "down", "enter":
 		default:
 			if key.Text != "" {
 				p.setQuery(p.query + plain(key.Text))
 			}
-			return true
+			return nil
 		}
-	} else if pressed == "/" {
+	} else if pressed == "/" && p.level().prompt == "" {
 		p.searching = true
-		return true
+		return nil
 	}
 
 	items := p.items()
 	if len(items) == 0 {
-		return true
+		return nil
 	}
 	switch pressed {
 	case "j", "down":
@@ -117,26 +130,38 @@ func (c *chatScreen) handleChatPalette(key tea.KeyPressMsg) bool {
 	case "k", "up":
 		p.index = (p.index + len(items) - 1) % len(items)
 	case "enter":
-		c.selectChatAction(items[p.index])
+		return m.selectChatAction(items[p.index])
 	default:
 		for _, item := range items {
-			if strings.EqualFold(pressed, item.hotkey) {
-				c.selectChatAction(item)
-				break
+			shifted := item.hotkey != strings.ToLower(item.hotkey) && strings.EqualFold(key.Keystroke(), "shift+"+item.hotkey)
+			if pressed == item.hotkey || shifted {
+				return m.selectChatAction(item)
 			}
 		}
 	}
-	return true
+	return nil
 }
 
-func (c *chatScreen) selectChatAction(item chatAction) {
-	if len(item.children) > 0 {
-		c.palette.levels = append(c.palette.levels, item.children)
+func (m model) selectChatAction(item chatAction) tea.Cmd {
+	c := m.chat
+	if item.submenu != nil {
+		c.palette.levels = append(c.palette.levels, item.submenu)
 		c.palette.resetSelection()
-		return
+		return nil
+	}
+	if item.run != nil {
+		return item.run(m)
 	}
 	c.palette = nil
-	item.run(c)
+	return nil
+}
+
+type chatArchived struct{ sessionArchived }
+
+func archiveChat(m model) tea.Cmd {
+	m.chat.palette.archiving = true
+	uid := m.chat.session.UID
+	return func() tea.Msg { return chatArchived{m.postArchive(uid)} }
 }
 
 type stashedDraft struct {
@@ -144,7 +169,9 @@ type stashedDraft struct {
 	cursor int
 }
 
-func stashDraft(c *chatScreen) {
+func stashDraft(m model) tea.Cmd {
+	c := m.chat
+	c.palette = nil
 	switch {
 	case c.stash.text != "":
 		c.notice = "A draft is already stashed"
@@ -156,9 +183,12 @@ func stashDraft(c *chatScreen) {
 		c.composerTop, c.composerManualScroll = 0, false
 		c.notice = "Draft stashed · Ctrl+, then s r to restore"
 	}
+	return nil
 }
 
-func restoreDraft(c *chatScreen) {
+func restoreDraft(m model) tea.Cmd {
+	c := m.chat
+	c.palette = nil
 	switch {
 	case c.stash.text == "":
 		c.notice = "No stashed draft"
@@ -172,6 +202,7 @@ func restoreDraft(c *chatScreen) {
 		c.composerTop, c.composerManualScroll = 0, false
 		c.notice = "Draft restored"
 	}
+	return nil
 }
 
 func (m model) renderChatPalette(s *screen, chat string) string {
@@ -211,27 +242,33 @@ func (m model) renderChatPalette(s *screen, chat string) string {
 		}
 		rows = append(rows, text)
 	}
-	if capacity > 1 && (p.searching || p.query != "") {
-		query := p.query
-		if p.searching && inner > 2 {
-			query, _ = composerCursorLine(query, "", inner-2)
-			query += "▏"
-		}
-		row(s.muted("/ ")+query, "", false)
-		capacity--
-	}
-	items := p.items()
-	showHint := !p.searching && p.query == "" && capacity > len(items)
-	if len(items) == 0 {
-		row(s.muted("No matching actions"), "", false)
+	if p.archiving {
+		row(s.muted("Archiving…"), "", false)
 	} else {
-		first := max(0, p.index-capacity+1)
-		for i := first; i < min(first+capacity, len(items)); i++ {
-			row(items[i].displayLabel(), items[i].hotkey, i == p.index)
+		if prompt := p.level().prompt; prompt != "" && capacity > 1 {
+			row(s.muted(prompt), "", false)
+			capacity--
+		} else if capacity > 1 && (p.searching || p.query != "") {
+			query := p.query
+			if p.searching && inner > 2 {
+				query, _ = composerCursorLine(query, "", inner-2)
+				query += "▏"
+			}
+			row(s.muted("/ ")+query, "", false)
+			capacity--
 		}
-	}
-	if showHint {
-		row(s.muted("/ Search · j/k Move"), "", false)
+		items := p.items()
+		if len(items) == 0 {
+			row(s.muted("No matching actions"), "", false)
+		} else {
+			first := max(0, p.index-capacity+1)
+			for i := first; i < min(first+capacity, len(items)); i++ {
+				row(items[i].label, items[i].hotkey, i == p.index)
+			}
+		}
+		if p.level().prompt == "" && !p.searching && p.query == "" && capacity > len(items) {
+			row(s.muted("/ Search · j/k Move"), "", false)
+		}
 	}
 	if boxed {
 		rows = append(rows, s.accent("╰"+strings.Repeat("─", width-2)+"╯"))

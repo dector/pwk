@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -82,6 +84,49 @@ func TestChatPaletteNavigationAndSearch(t *testing.T) {
 	pressChatKeys(t, m, esc)
 	if c.palette != nil || c.draft != "keep this" || c.cursor != 3 || m.View().Cursor == nil {
 		t.Fatal("palette input escaped into the composer or Esc did not restore focus")
+	}
+}
+
+func TestChatPaletteArchive(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/sessions/current/archive" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	c := &chatScreen{session: session{UID: "current"}, draft: "keep this", cursor: 3}
+	m := model{chat: c, client: server.Client(), serverURL: server.URL, width: 80, height: 24}
+	chatKey := tea.KeyPressMsg{Code: 'c', Text: "c"}
+	shiftA := tea.KeyPressMsg{Code: 'a', Mod: tea.ModShift}
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	yes := tea.KeyPressMsg{Code: 'y', Text: "y"}
+	pressChatKeys(t, m, toggleChatPalette)
+	if view := m.View().Content; !strings.Contains(view, "│ Chat...") || !strings.Contains(view, "c │") {
+		t.Fatalf("missing Chat submenu and hotkey:\n%s", view)
+	}
+	pressChatKeys(t, m, chatKey, tea.KeyPressMsg{Code: 'a', Text: "a"})
+	if view := m.View().Content; len(c.palette.items()) != 1 || !strings.Contains(view, "│ Archive...") || !strings.Contains(view, "A │") || strings.Contains(view, "Archive this chat?") {
+		t.Fatalf("expected the Archive submenu after lowercase a:\n%s", view)
+	}
+	pressChatKeys(t, m, shiftA)
+	if view := m.View().Content; !strings.Contains(view, "Archive this chat?") || !strings.Contains(view, "Cancel") {
+		t.Fatalf("Shift+A did not ask for confirmation:\n%s", view)
+	}
+	pressChatKeys(t, m, enter)
+	if c.palette != nil || c.draft != "keep this" {
+		t.Fatal("Enter should select Cancel by default without changing the draft")
+	}
+	pressChatKeys(t, m, toggleChatPalette, chatKey, tea.KeyPressMsg{Code: 'A', Text: "A"})
+	_, cmd := m.Update(yes)
+	if cmd == nil || !c.palette.archiving || !strings.Contains(m.View().Content, "Archiving…") {
+		t.Fatal("confirmed archive did not start")
+	}
+	pressChatKeys(t, m, yes) // Do not fire a duplicate request.
+	updated, refresh := m.Update(cmd())
+	if next := updated.(model); next.chat != nil || !next.loading || refresh == nil || c.palette != nil || c.draft != "keep this" {
+		t.Fatal("successful archive should return to history without discarding the draft")
 	}
 }
 

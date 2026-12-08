@@ -193,6 +193,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)
 		}
+	case chatArchived:
+		c := m.chat
+		if c == nil || c.session.UID != msg.uid || c.palette == nil || !c.palette.archiving {
+			return m, nil
+		}
+		c.palette = nil
+		if msg.err != nil {
+			c.notice = msg.err.Error()
+			return m, nil
+		}
+		c.disconnect()
+		m.chat = nil
+		return m.refreshHistory()
 	case sessionArchived:
 		m.archiving = false
 		m.closeSessionMenu()

@@ -25,6 +25,9 @@ To set a draft aside while you run `/start`, press **Ctrl+,**, then **s**, **s**
 **Ctrl+,**, then **s**, **r** to restore it. Each session has one stash in memory
 until you quit the TUI. Saving and restoring never overwrite existing text.
 
+To archive the current chat, press **Ctrl+,**, then **c** (**Chat...**) and
+**Shift+A** (**Archive...**). Confirm with **y** or cancel with **n**.
+
 ## Preview presets
 
 New TUI sessions start in **Bare**: the default model, reasoning off, no tools,

@@ -364,7 +364,10 @@ func (c *chatScreen) scrollBy(lines int) {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if c.handleChatPalette(key) || m.handleShortcutKey(key) {
+	if c.palette != nil || key.String() == chatPaletteKey {
+		return m, m.updateChatPalette(key)
+	}
+	if m.handleShortcutKey(key) {
 		return m, nil
 	}
 	draft, cursor := c.draft, c.cursor

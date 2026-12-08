@@ -19,17 +19,19 @@ type sessionArchived struct {
 }
 
 func (m model) archiveSession(uid string) tea.Cmd {
-	return func() tea.Msg {
-		response, err := m.client.Post(m.serverURL+"/sessions/"+url.PathEscape(uid)+"/archive", "application/json", nil)
-		if err != nil {
-			return sessionArchived{uid: uid, err: err}
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			return sessionArchived{uid: uid, err: fmt.Errorf("archive failed: server returned %s", response.Status)}
-		}
-		return sessionArchived{uid: uid}
+	return func() tea.Msg { return m.postArchive(uid) }
+}
+
+func (m model) postArchive(uid string) sessionArchived {
+	response, err := m.client.Post(m.serverURL+"/sessions/"+url.PathEscape(uid)+"/archive", "application/json", nil)
+	if err != nil {
+		return sessionArchived{uid: uid, err: err}
 	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return sessionArchived{uid: uid, err: fmt.Errorf("archive failed: server returned %s", response.Status)}
+	}
+	return sessionArchived{uid: uid}
 }
 
 type sessionMenuAction int
