@@ -41,7 +41,7 @@ func (h *Chat) Close() {
 	}
 }
 
-// Configuration changes and starts refresh every viewer, not just the sender.
+// Huddle metadata changes refresh every viewer, not just the sender.
 func (h *Chat) notifyChanged(uid string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -51,6 +51,23 @@ func (h *Chat) notifyChanged(uid string) {
 		default:
 		}
 	}
+}
+
+// RecordFinishedReply runs even when no chat is subscribed.
+func (h *Chat) RecordFinishedReply(ctx context.Context, uid string, id uint64) error {
+	changed, err := h.store.RecordFinishedReply(ctx, uid, id)
+	if changed {
+		h.notifyChanged(uid)
+	}
+	return err
+}
+
+func (h *Chat) markReplySeen(ctx context.Context, uid string, id uint64) error {
+	changed, err := h.store.MarkReplySeen(ctx, uid, id)
+	if changed {
+		h.notifyChanged(uid)
+	}
+	return err
 }
 
 type activityFrame struct {
@@ -80,6 +97,7 @@ func (h *Chat) setActivity(uid string, preparing bool) {
 }
 
 type chatCommand struct {
+	ReplyID   uint64 `json:"replyId,omitempty"`
 	Type      string `json:"type"`
 	RequestID string `json:"requestId"`
 	Content   string `json:"content"`
@@ -148,6 +166,12 @@ func (h *Chat) configuredHuddle(ctx context.Context, uid string) (Huddle, error)
 
 func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	uid := r.PathValue("uid")
+	peekValue := r.URL.Query().Get("peek")
+	if peekValue != "" && peekValue != "true" && peekValue != "false" {
+		writeError(w, http.StatusBadRequest, "peek must be true or false")
+		return
+	}
+	peek := peekValue == "true"
 	_, err := h.store.Get(r.Context(), uid)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "huddle not found")
@@ -207,19 +231,21 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 	}
-	// Fatal errors must finish their ordered write before connect closes the socket.
-	sendFinal := func(frame any) {
+	// Wait for the ordered write when opening a reply or closing with an error.
+	sendSync := func(frame any) error {
 		flushCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
 		written := make(chan struct{})
 		select {
 		case responses <- outboundFrame{frame: frame, written: written}:
 		case <-flushCtx.Done():
-			return
+			return flushCtx.Err()
 		}
 		select {
 		case <-written:
+			return nil
 		case <-flushCtx.Done():
+			return flushCtx.Err()
 		}
 	}
 	// Keep activity delivery independent of refresh's operation lock.
@@ -230,12 +256,11 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			case <-ctx.Done():
 				return
 			case frame := <-responses:
-				err := writeFrame(ctx, conn, frame.frame)
+				if err := writeFrame(ctx, conn, frame.frame); err != nil {
+					return
+				}
 				if frame.written != nil {
 					close(frame.written)
-				}
-				if err != nil {
-					return
 				}
 			}
 		}
@@ -251,7 +276,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	send(activityFrame{Type: "activity", Activity: activity})
 	h.mu.Unlock()
-	go h.readCommands(ctx, cancel, conn, uid, send)
+	go h.readCommands(ctx, cancel, conn, uid, peek, send)
 	var sub *engine.Subscription
 	defer func() {
 		if sub != nil {
@@ -288,12 +313,21 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		send(huddleFrame{Type: "huddle", Huddle: huddle, Preset: previewPreset(huddle)})
 		if snapshot != nil {
+			if id := snapshot.State.FinishedReplyID; !peek && id != 0 {
+				if err := sendSync(*snapshot); err != nil {
+					return err
+				}
+				// The snapshot was sent even if the viewer disconnects immediately.
+				seenCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+				return h.markReplySeen(seenCtx, uid, id)
+			}
 			send(*snapshot)
 		}
 		return nil
 	}
 	if err := refresh(); err != nil {
-		sendFinal(engineError("", err))
+		_ = sendSync(engineError("", err))
 		return
 	}
 	heartbeat := time.NewTicker(20 * time.Second)
@@ -325,7 +359,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-changed:
 			if err := refresh(); err != nil {
-				sendFinal(engineError("", err))
+				_ = sendSync(engineError("", err))
 				return
 			}
 		case <-done:
@@ -359,7 +393,7 @@ func engineError(requestID string, err error) errorFrame {
 	}
 	return errorFrame{Type: "error", RequestID: requestID, Code: code, Message: message}
 }
-func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, uid string, send func(any)) {
+func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, uid string, peek bool, send func(any)) {
 	defer cancel()
 	for {
 		kind, data, err := conn.Read(ctx)
@@ -369,6 +403,21 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 		var cmd chatCommand
 		if kind != websocket.MessageText || json.Unmarshal(data, &cmd) != nil {
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
+			continue
+		}
+		if cmd.Type == "mark_reply_seen" {
+			if peek || cmd.ReplyID == 0 || cmd.ReplyID >= 1<<53 {
+				send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "mark_reply_seen requires a valid replyId and a non-peek connection"})
+				continue
+			}
+			callCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+			err := h.markReplySeen(callCtx, uid, cmd.ReplyID)
+			stop()
+			if err != nil {
+				send(engineError(cmd.RequestID, err))
+			} else if cmd.RequestID != "" {
+				send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
+			}
 			continue
 		}
 		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set") || ((cmd.Type == "submit" || cmd.Type == "set") && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {

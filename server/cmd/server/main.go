@@ -55,6 +55,7 @@ func run() error {
 	api := http.NewServeMux()
 	huddles.Register(api, store, worker)
 	chat := huddles.RegisterChat(api, store, worker)
+	worker.ObserveFinishedReplies(chat.RecordFinishedReply)
 	defer chat.Close()
 
 	mux := http.NewServeMux()

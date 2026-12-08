@@ -10,7 +10,7 @@ export type ToolCall = {
 };
 export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
 export type ContextUsage = { tokens: number; contextWindow: number };
-export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; contextUsage?: ContextUsage };
+export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; contextUsage?: ContextUsage; finishedReplyId?: number };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
@@ -60,6 +60,7 @@ function latestActivity(content: unknown): Message["latestActivity"] {
 
 export function snapshot(view: ConversationView, contextUsage?: ContextUsage): State {
   const messages: Message[] = [];
+  let finishedReplyId: number | undefined;
   const results = new Map<string, { entryId: string; status: ToolCall["status"] }>();
   for (const entry of view.entries) {
     for (const [index, model] of (entry.model ?? []).entries()) {
@@ -77,6 +78,12 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
       }
       const role = model.role;
       if (role !== "user" && role !== "assistant") continue;
+      // Project only committed final replies, not streamed text, tool rounds, or errors.
+      if (entry.kind === "pi.assistant" && model.role === "assistant" &&
+          (model.stopReason === "stop" || model.stopReason === "length" ||
+           (model.stopReason === "toolUse" && !model.content.some((part) => part.type === "toolCall")))) {
+        finishedReplyId = entry.id;
+      }
       messages.push({
         id: `${entry.id}:${index}`, role, content: messageText(model.content),
         thinking: role === "assistant" ? thinking(model.content) : undefined,
@@ -130,6 +137,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
     messages: messages.slice(-MAX_MESSAGES),
     status: live?.run ? "running" : failed ? "failed" : "idle",
     contextUsage,
+    finishedReplyId,
   };
   if (state.status === "failed") state.error = `${failure!.reason}${failure!.detail ? `: ${failure!.detail}` : ""}`.slice(0, 4096);
   // Bound oversized snapshots without silently changing argument values or

@@ -29,10 +29,11 @@ type contextUsage struct {
 	ContextWindow int64 `json:"contextWindow"`
 }
 type chatState struct {
-	Messages     []chatMessage `json:"messages"`
-	Status       string        `json:"status"`
-	Error        string        `json:"error"`
-	ContextUsage *contextUsage `json:"contextUsage"`
+	FinishedReplyID uint64        `json:"finishedReplyId"`
+	Messages        []chatMessage `json:"messages"`
+	Status          string        `json:"status"`
+	Error           string        `json:"error"`
+	ContextUsage    *contextUsage `json:"contextUsage"`
 }
 type helpCommand struct {
 	Command     string `json:"command"`
@@ -54,40 +55,42 @@ type serverEvent struct {
 	Preset       string        `json:"preset"`
 }
 type command struct {
+	ReplyID   uint64 `json:"replyId,omitempty"`
 	Type      string `json:"type"`
 	RequestID string `json:"requestId"`
 	Content   string `json:"content,omitempty"`
 	Tool      string `json:"tool,omitempty"`
 }
 type chatScreen struct {
-	huddle     huddle
-	motto      string
-	draft      string
-	cursor     int
-	scroll     int
-	showInfo   bool
-	showHelp   bool
-	showTools  bool
-	tools      toolPanel
-	helpState  string
-	help       []helpCommand
-	infoScroll int
-	state      chatState
-	activity   string
-	preset     string
-	revision   uint64
-	ready      bool
-	connecting bool
-	conn       *websocket.Conn
-	ctx        context.Context
-	cancel     context.CancelFunc
-	generation uint64
-	writing    bool
-	completing bool
-	pending    *command
-	notice     string
-	ghost      string
-	markdown   markdownCache
+	huddle      huddle
+	motto       string
+	draft       string
+	cursor      int
+	scroll      int
+	showInfo    bool
+	showHelp    bool
+	showTools   bool
+	tools       toolPanel
+	helpState   string
+	help        []helpCommand
+	infoScroll  int
+	state       chatState
+	activity    string
+	preset      string
+	revision    uint64
+	ready       bool
+	seenReplyID uint64 // Highest reply acknowledged on this connection.
+	connecting  bool
+	conn        *websocket.Conn
+	ctx         context.Context
+	cancel      context.CancelFunc
+	generation  uint64
+	writing     bool
+	completing  bool
+	pending     *command
+	notice      string
+	ghost       string
+	markdown    markdownCache
 
 	composerTop          int
 	composerManualScroll bool
@@ -217,6 +220,7 @@ func (c *chatScreen) disconnect() {
 	c.tools.loading = nil
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
+	c.seenReplyID = 0
 	c.animationFrame, c.animationPending = 0, false
 	c.stopComposerBusyTimer()
 }
@@ -291,6 +295,20 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 		return writeResult{generation, cmd, err}
 	}
 }
+func (m model) markVisibleReplySeen() tea.Cmd {
+	c := m.chat
+	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred ||
+		c.scroll != 0 || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil {
+		return nil
+	}
+	id := c.state.FinishedReplyID
+	if id <= c.seenReplyID {
+		return nil
+	}
+	c.seenReplyID = id
+	return writeSocket(c, command{Type: "mark_reply_seen", RequestID: newRequestID(), ReplyID: id})
+}
+
 func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 	c := m.chat
 	switch msg := msg.(type) {
@@ -339,6 +357,10 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "snapshot", "update":
 			if e.Type == "snapshot" || c.ready && e.Revision > c.revision {
 				c.state, c.revision, c.ready = e.State, e.Revision, true
+				if e.Type == "snapshot" {
+					// Normal opens already acknowledge the snapshot on the server.
+					c.seenReplyID = max(c.seenReplyID, e.State.FinishedReplyID)
+				}
 				busyTimer = c.syncComposerBusyTimer()
 				c.notice = ""
 			}
@@ -519,6 +541,14 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.workingHuddles[c.huddle.UID] = true
 			} else {
 				delete(m.workingHuddles, c.huddle.UID)
+			}
+			if c.state.Status == "failed" {
+				if m.failedHuddles == nil {
+					m.failedHuddles = make(map[string]bool)
+				}
+				m.failedHuddles[c.huddle.UID] = true
+			} else {
+				delete(m.failedHuddles, c.huddle.UID)
 			}
 		}
 		c.disconnect()

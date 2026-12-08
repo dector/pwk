@@ -36,15 +36,16 @@ type systemNotice struct {
 }
 
 type huddle struct {
-	UID       string         `json:"uid"`
-	Title     string         `json:"title"`
-	CWD       string         `json:"cwd"`
-	Lifecycle string         `json:"lifecycle"`
-	Completed bool           `json:"completed"`
-	Config    *huddleConfig  `json:"config"`
-	Notices   []systemNotice `json:"notices"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	UID            string         `json:"uid"`
+	Title          string         `json:"title"`
+	CWD            string         `json:"cwd"`
+	Lifecycle      string         `json:"lifecycle"`
+	Completed      bool           `json:"completed"`
+	NeedsAttention bool           `json:"needs_attention"`
+	Config         *huddleConfig  `json:"config"`
+	Notices        []systemNotice `json:"notices"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
 }
 
 type huddlesLoaded struct {
@@ -84,6 +85,7 @@ type model struct {
 	preview         historySelection
 	git             gitStatsSelection
 	workingHuddles  map[string]bool
+	failedHuddles   map[string]bool
 }
 
 func (m model) Init() tea.Cmd {
@@ -124,6 +126,16 @@ func (m model) fetchHuddles() tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	if updated, ok := next.(model); ok {
+		if seen := updated.markVisibleReplySeen(); seen != nil {
+			return updated, tea.Batch(cmd, seen)
+		}
+	}
+	return next, cmd
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyboardEnhancementsMsg:
 		// The renderer queries this in its first frame, after entering the
@@ -156,9 +168,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nextHistoryWorkingTick()
 	case historyWorkingLoaded:
 		wasWorking := m.selectedHuddleWorking()
-		m.workingHuddles = msg.huddles
+		if msg.failed {
+			return m, nextHistoryWorkingTick()
+		}
+		m.workingHuddles, m.failedHuddles = msg.huddles, msg.failures
+		var newReply bool
+		if msg.attention != nil {
+			for i := range m.huddles {
+				h := &m.huddles[i]
+				needsAttention := msg.attention[h.UID]
+				newReply = newReply || i == m.selected && needsAttention && !h.NeedsAttention
+				h.NeedsAttention = needsAttention
+			}
+		}
 		var refresh tea.Cmd
-		if m.chat == nil && m.form == nil && !m.loading && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil) {
+		if m.chat == nil && m.form == nil && !m.loading && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil || newReply) {
 			refresh = m.requestHistoryPreview(true)
 		}
 		return m, tea.Batch(nextHistoryWorkingTick(), refresh)

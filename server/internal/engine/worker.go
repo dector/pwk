@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 type command struct {
 	ID        string  `json:"id"`
 	Method    string  `json:"method"`
-	HuddleID string  `json:"huddleId"`
+	HuddleID  string  `json:"huddleId"`
 	CWD       string  `json:"cwd,omitempty"`
 	Config    *Config `json:"config,omitempty"`
 	Content   string  `json:"content,omitempty"`
@@ -33,7 +34,7 @@ type reply struct {
 	Code           string          `json:"code"`
 	Error          string          `json:"error"`
 	Event          string          `json:"event"`
-	HuddleID      string          `json:"huddleId"`
+	HuddleID       string          `json:"huddleId"`
 	State          State           `json:"state"`
 	Config         *Config         `json:"config"`
 	ToolResult     *ToolResult     `json:"toolResult"`
@@ -57,21 +58,23 @@ type listener struct {
 	done   chan struct{}
 }
 type huddleState struct {
-	state     State
-	revision  uint64
-	listeners map[*listener]bool
+	recordedReply uint64
+	state         State
+	revision      uint64
+	listeners     map[*listener]bool
 }
 
 // Worker owns one lazy, multiplexed Bun child. All locks protect memory only.
 type Worker struct {
-	mu            sync.Mutex
-	ctx           context.Context
-	cancel        context.CancelFunc
-	path, dataDir string
-	process       *process
-	huddles      map[string]*huddleState
-	next          uint64
-	closed        bool
+	mu              sync.Mutex
+	ctx             context.Context
+	cancel          context.CancelFunc
+	path, dataDir   string
+	process         *process
+	huddles         map[string]*huddleState
+	next            uint64
+	closed          bool
+	onFinishedReply func(context.Context, string, uint64) error
 }
 
 func NewWorker(ctx context.Context, path, dataDir string) (*Worker, error) {
@@ -124,6 +127,13 @@ func NewWorker(ctx context.Context, path, dataDir string) (*Worker, error) {
 		_ = w.Close()
 	}()
 	return w, nil
+}
+
+// ObserveFinishedReplies registers the server's persistence callback before use.
+func (w *Worker) ObserveFinishedReplies(fn func(context.Context, string, uint64) error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.onFinishedReply = fn
 }
 
 // Called with mu held; exec.Start does no protocol or network IO.
@@ -226,7 +236,25 @@ func (w *Worker) receive(p *process, r reply) {
 	}
 	if r.Event == "state" {
 		if r.HuddleID != "" {
-			w.publishLocked(w.stateLocked(r.HuddleID), r.State)
+			s := w.stateLocked(r.HuddleID)
+			if id, record := r.State.FinishedReplyID, w.onFinishedReply; id > s.recordedReply && record != nil {
+				// Store the committed reply before any viewer can acknowledge it.
+				// The worker reader is ordered; do not hold its memory lock over SQL.
+				w.mu.Unlock()
+				ctx, cancel := context.WithTimeout(w.ctx, 5*time.Second)
+				err := record(ctx, r.HuddleID, id)
+				cancel()
+				w.mu.Lock()
+				if err != nil {
+					slog.Error("record finished huddle reply", "huddle", r.HuddleID, "error", err)
+				} else {
+					s.recordedReply = max(s.recordedReply, id)
+				}
+				if w.process != p {
+					return
+				}
+			}
+			w.publishLocked(s, r.State)
 		}
 		return
 	}
@@ -544,20 +572,30 @@ func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview,
 	return w.historyWithLiveActivity(id, *r.HistoryPreview), nil
 }
 
-// WorkingHuddles reads the live projection without activating any huddles.
 func (w *Worker) WorkingHuddles() []string {
-	ids := []string{}
+	return w.HuddleActivity().Working
+}
+
+// HuddleActivity reads live run states without activating any huddles.
+func (w *Worker) HuddleActivity() HuddleActivity {
+	activity := HuddleActivity{Working: []string{}, Failed: []string{}}
 	w.mu.Lock()
 	if w.process != nil && !w.closed {
 		for id := range w.process.active {
-			if s := w.huddles[id]; s != nil && s.state.Status == "running" {
-				ids = append(ids, id)
+			if s := w.huddles[id]; s != nil {
+				switch s.state.Status {
+				case "running":
+					activity.Working = append(activity.Working, id)
+				case "failed":
+					activity.Failed = append(activity.Failed, id)
+				}
 			}
 		}
 	}
 	w.mu.Unlock()
-	slices.Sort(ids)
-	return ids
+	slices.Sort(activity.Working)
+	slices.Sort(activity.Failed)
+	return activity
 }
 
 func (w *Worker) Close() error {

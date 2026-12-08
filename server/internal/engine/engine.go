@@ -62,10 +62,11 @@ type ContextUsage struct {
 }
 
 type State struct {
-	Messages     []Message     `json:"messages"`
-	Status       string        `json:"status"`
-	Error        string        `json:"error,omitempty"`
-	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
+	FinishedReplyID uint64        `json:"finishedReplyId,omitempty"`
+	Messages        []Message     `json:"messages"`
+	Status          string        `json:"status"`
+	Error           string        `json:"error,omitempty"`
+	ContextUsage    *ContextUsage `json:"contextUsage,omitempty"`
 }
 
 type Frame struct {
@@ -96,6 +97,12 @@ type Config struct {
 	ThinkingLevel string   `json:"thinking_level"`
 }
 
+// HuddleActivity is the worker's live list projection.
+type HuddleActivity struct {
+	Working []string `json:"working"`
+	Failed  []string `json:"failed"`
+}
+
 type Engine interface {
 	Preview(context.Context, string) (Config, error)
 	Prepare(context.Context, string, Config) error
@@ -107,6 +114,7 @@ type Engine interface {
 	ToolResult(context.Context, string, Config, string) (ToolResult, error)
 	HistoryPreview(context.Context, string) (HistoryPreview, error)
 	WorkingHuddles() []string
+	HuddleActivity() HuddleActivity
 	Close() error
 }
 

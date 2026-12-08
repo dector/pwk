@@ -111,7 +111,12 @@ func (m model) selectedHuddleWorking() bool {
 
 type historyWorkingTick struct{}
 
-type historyWorkingLoaded struct{ huddles map[string]bool }
+type historyWorkingLoaded struct {
+	huddles   map[string]bool
+	attention map[string]bool
+	failures  map[string]bool
+	failed    bool
+}
 
 func nextHistoryWorkingTick() tea.Cmd {
 	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return historyWorkingTick{} })
@@ -119,20 +124,38 @@ func nextHistoryWorkingTick() tea.Cmd {
 
 func (m model) fetchWorkingHuddles() tea.Cmd {
 	return func() tea.Msg {
-		res, err := m.client.Get(m.serverURL + "/huddles/working")
+		res, err := m.client.Get(m.serverURL + "/huddles/working?attention=true")
 		if err != nil {
-			return historyWorkingLoaded{}
+			return historyWorkingLoaded{failed: true}
 		}
 		defer res.Body.Close()
-		var ids []string
-		if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&ids) != nil {
-			return historyWorkingLoaded{}
+		var payload json.RawMessage
+		if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&payload) != nil {
+			return historyWorkingLoaded{failed: true}
 		}
-		working := make(map[string]bool, len(ids))
-		for _, id := range ids {
-			working[id] = true
+		asSet := func(ids []string) map[string]bool {
+			set := make(map[string]bool, len(ids))
+			for _, id := range ids {
+				set[id] = true
+			}
+			return set
 		}
-		return historyWorkingLoaded{huddles: working}
+		if payload[0] == '[' { // Older servers only return the working IDs.
+			var ids []string
+			if json.Unmarshal(payload, &ids) != nil {
+				return historyWorkingLoaded{failed: true}
+			}
+			return historyWorkingLoaded{huddles: asSet(ids)}
+		}
+		var status struct {
+			Working   []string `json:"working"`
+			Failed    []string `json:"failed"`
+			Attention []string `json:"needs_attention"`
+		}
+		if json.Unmarshal(payload, &status) != nil || status.Attention == nil {
+			return historyWorkingLoaded{failed: true}
+		}
+		return historyWorkingLoaded{huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed)}
 	}
 }
 
@@ -282,7 +305,15 @@ func (m model) historyView() tea.View {
 		s.line(line)
 	}
 	if hasSelection {
-		s.line(s.muted(fmt.Sprintf("%d of %d huddles", m.selected+1, len(m.huddles))))
+		position := fmt.Sprintf("%d of %d huddles", m.selected+1, len(m.huddles))
+		item := m.huddles[m.selected]
+		if m.failedHuddles[item.UID] {
+			position += " · " + historyFailedIcon + " Run failed"
+		}
+		if item.NeedsAttention {
+			position += " · " + historyAttentionIcon + " Reply ready"
+		}
+		s.line(s.muted(position))
 	} else {
 		s.line("")
 	}
@@ -375,20 +406,20 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			title = "Untitled huddle"
 		}
 		if item.Completed {
-			title = "✓ " + title
+			title += " [done]"
 		}
 		date := ""
 		if l.listWidth >= 28 && !item.CreatedAt.IsZero() {
 			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
-		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID]))
+		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention))
 		if l.entryRows > 1 {
 			clock := ""
 			if date != "" && !item.UpdatedAt.IsZero() {
 				clock = item.UpdatedAt.In(location).Format("15:04")
 			}
-			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false))
+			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false))
 		}
 	}
 	return lines
@@ -399,7 +430,7 @@ var (
 	historySelectionEdge       = ansi.NewStyle().ForegroundColor(historySelectionBackground)
 )
 
-func historyListRow(s *screen, width int, text, stamp string, selected, detail, working bool) string {
+func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention bool) string {
 	padding := ""
 	if width >= 4 {
 		padding = " "
@@ -416,19 +447,30 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 		}
 		textWidth -= ansi.StringWidth(marker)
 	}
-	indicator := ""
-	const workingIndicator = historyRunningIcon + " "
-	if indicatorWidth := ansi.StringWidth(workingIndicator); working && textWidth > indicatorWidth {
-		indicator = workingIndicator
-		textWidth -= indicatorWidth
+	badge, badgeColor := "", ansi.BrightBlue
+	switch {
+	case failed:
+		badge, badgeColor = historyFailedIcon+" ", ansi.BrightRed
+	case working:
+		badge = historyRunningIcon + " "
+	}
+	if badgeWidth := ansi.StringWidth(badge); textWidth > badgeWidth {
+		textWidth -= badgeWidth
+	} else {
+		badge = ""
+	}
+	ready := ""
+	if attention && textWidth > 2 {
+		ready = historyAttentionIcon + " "
+		textWidth -= 2
 	}
 	text = ansi.Truncate(text, textWidth, "…") + marker
 	gap := ""
 	if stamp != "" || (selected && s.styled) {
-		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(indicator+text)-len(stamp))
+		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+text)-len(stamp))
 	}
 	if !s.styled {
-		return padding + indicator + text + gap + stamp
+		return padding + badge + ready + text + gap + stamp
 	}
 
 	textStyle := ansi.NewStyle().ForegroundColor(composerGold)
@@ -457,14 +499,16 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 		}
 		return style.Styled(value)
 	}
-	return padding + paint(indicator, ansi.NewStyle(32)) + paint(text, textStyle) + paint(gap, nil) + paint(stamp, stampStyle)
+	return padding + paint(badge, ansi.NewStyle(1).ForegroundColor(badgeColor)) + paint(ready, ansi.NewStyle(1).ForegroundColor(ansi.BrightGreen)) + paint(text, textStyle) + paint(gap, nil) + paint(stamp, stampStyle)
 }
 
 const (
-	historyRunningIcon = "\ueba6"     // nf-cod-play_circle
-	historyRobotIcon   = "\U000f06a9" // nf-md-robot
-	previewUserLabel   = "\uf007 You"
-	previewBotLabel    = historyRobotIcon + " Assistant"
+	historyRunningIcon   = "\ueba6" // nf-cod-play_circle
+	historyFailedIcon    = "!"
+	historyAttentionIcon = "✓"
+	historyRobotIcon     = "\U000f06a9" // nf-md-robot
+	previewUserLabel     = "\uf007 You"
+	previewBotLabel      = historyRobotIcon + " Assistant"
 )
 
 func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []string {

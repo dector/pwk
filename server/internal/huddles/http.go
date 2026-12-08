@@ -132,9 +132,21 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, huddles)
 }
 
-func (h *handler) workingHuddles(w http.ResponseWriter, _ *http.Request) {
+func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, h.engine.WorkingHuddles())
+	if r.URL.Query().Get("attention") != "true" {
+		writeJSON(w, http.StatusOK, h.engine.WorkingHuddles())
+		return
+	}
+	attention, err := h.store.attentionHuddles(r.Context())
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		engine.HuddleActivity
+		Attention []string `json:"needs_attention"`
+	}{h.engine.HuddleActivity(), attention})
 }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request) {
