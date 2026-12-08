@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -38,6 +39,16 @@ func resolveStartConfig(config engine.Config) (engine.Config, error) {
 	config.SystemPrompt, err = discoverInstructions(config.CWD, home)
 	if err != nil {
 		return config, &engine.Error{Code: "configuration", Message: err.Error()}
+	}
+	if slices.Contains(config.Tools, "read") {
+		names, catalog, err := discoverUserSkills(home)
+		if err != nil {
+			return config, &engine.Error{Code: "configuration", Message: fmt.Sprintf("discovering ~/.agents/skills: %v", err)}
+		}
+		if len(names) != 0 {
+			config.Skills = names
+			config.SystemPrompt += catalog
+		}
 	}
 	return config, nil
 }

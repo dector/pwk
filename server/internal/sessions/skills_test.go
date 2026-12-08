@@ -1,0 +1,64 @@
+package sessions
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"pwk/server/internal/engine"
+)
+
+func TestDiscoverUserSkills(t *testing.T) {
+	home := t.TempDir()
+	if names, prompt, err := discoverUserSkills(home); err != nil || len(names) != 0 || prompt != "" {
+		t.Fatalf("missing skills directory: %v, %q, %v", names, prompt, err)
+	}
+	base := filepath.Join(home, ".agents", "skills")
+	write := func(rel, text string) { writeModeTestFile(t, filepath.Join(base, rel), text) }
+	write("a/nested/SKILL.md", "---\nname: pdf-tools\ndescription: >-\n  Work with PDF\n  documents\n---\nPrivate body text")
+	write("b/SKILL.md", "---\nname: pdf-tools\ndescription: Duplicate description\n---\n")
+	write("c/SKILL.md", "---\nname: notes\ndescription: Handle notes\n---\n"+strings.Repeat("x", maxSkillFrontmatter))
+	write("d/SKILL.md", "---\nname: command-only\ndescription: Hidden from model\ndisable-model-invocation: true\n---\n")
+	write("e/SKILL.md", "---\nname: invalid-yaml\ndescription: [invalid\n---\n")
+	write("f/SKILL.md", "---\nname: too-large\ndescription: "+strings.Repeat("x", maxSkillFrontmatter)+"\n---\n")
+	write(".hidden/SKILL.md", "---\nname: hidden-dir\ndescription: Hidden directory\n---\n")
+	outside := filepath.Join(home, ".pi", "agent", "skills", "outside")
+	writeModeTestFile(t, filepath.Join(outside, "SKILL.md"), "---\nname: outside\ndescription: Outside skills directory\n---\n")
+	if err := os.Symlink(outside, filepath.Join(base, "linked")); err != nil {
+		t.Fatal(err)
+	}
+
+	names, prompt, err := discoverUserSkills(home)
+	if err != nil || !slices.Equal(names, []string{"pdf-tools", "notes"}) {
+		t.Fatalf("unexpected skills: %v, %v", names, err)
+	}
+	for _, want := range []string{"Work with PDF documents", filepath.Join(base, "a", "nested", "SKILL.md"), "Handle notes"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("catalog missing %q: %s", want, prompt)
+		}
+	}
+	for _, unwanted := range []string{"Duplicate description", "Private body text", "Hidden from model", "Outside skills directory"} {
+		if strings.Contains(prompt, unwanted) {
+			t.Errorf("catalog unexpectedly contains %q: %s", unwanted, prompt)
+		}
+	}
+}
+
+func TestResolveStartConfigSkillDiscoveryRequiresRead(t *testing.T) {
+	home, cwd := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	writeModeTestFile(t, filepath.Join(home, ".agents", "skills", "user", "SKILL.md"), "---\nname: user-skill\ndescription: From home\n---\n")
+	writeModeTestFile(t, filepath.Join(cwd, ".agents", "skills", "project", "SKILL.md"), "---\nname: project-skill\ndescription: From project\n---\n")
+	config := engine.Config{CWD: cwd, Mode: "normal", Tools: []string{"bash"}}
+	next, err := resolveStartConfig(config)
+	if err != nil || len(next.Skills) != 0 || next.SystemPrompt != "" {
+		t.Fatalf("normal mode without read should not discover skills: %+v, %v", next, err)
+	}
+	config.Tools = []string{"read"}
+	next, err = resolveStartConfig(config)
+	if err != nil || !slices.Equal(next.Skills, []string{"user-skill"}) || strings.Contains(next.SystemPrompt, "project-skill") {
+		t.Fatalf("discovery should only use home: %+v, %v", next, err)
+	}
+}

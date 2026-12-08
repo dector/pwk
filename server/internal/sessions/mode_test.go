@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,7 +86,10 @@ func (e *modeTestEngine) Subscribe(_ context.Context, _ string, config engine.Co
 func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 	ctx := context.Background()
 	cwd := t.TempDir()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	skillFile := filepath.Join(home, ".agents", "skills", "notes", "SKILL.md")
+	writeModeTestFile(t, skillFile, "---\nname: notes\ndescription: startup skill\n---\n")
 	instructionFile := filepath.Join(cwd, "AGENTS.md")
 	writeModeTestFile(t, instructionFile, strings.Repeat("a", maxInstructions+1))
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "test.db"))
@@ -118,7 +122,7 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 		return saved
 	}
 	normal := run("1", "submit", "/mode\tnormal", "")
-	if normal.Config.Mode != "normal" || normal.Config.SystemPrompt != "" || normal.Lifecycle != "created" || len(e.prepared) != 0 {
+	if normal.Config.Mode != "normal" || normal.Config.SystemPrompt != "" || len(normal.Config.Skills) != 0 || normal.Lifecycle != "created" || len(e.prepared) != 0 {
 		t.Fatalf("mode selection should not load instructions or prepare the worker: %+v", normal)
 	}
 	invalid := run("2", "submit", "/mode other", "configuration")
@@ -138,9 +142,13 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 	if len(e.prepared) != 1 || len(e.subscribed) != 1 || e.prepared[0].SystemPrompt != prompt || e.subscribed[0].SystemPrompt != prompt {
 		t.Fatalf("worker did not receive saved startup config: %+v", e)
 	}
+	if !slices.Equal(started.Config.Skills, []string{"notes"}) || !slices.Equal(e.subscribed[0].Skills, started.Config.Skills) || !strings.Contains(prompt, "startup skill") {
+		t.Fatalf("skill catalog was not saved and passed to the worker: %+v", started.Config)
+	}
 	writeModeTestFile(t, instructionFile, "edited after start")
+	writeModeTestFile(t, skillFile, "---\nname: edited\ndescription: changed after start\n---\n")
 	replay := run("4", "start", "/start", "")
-	if replay.Config.SystemPrompt != prompt || len(e.subscribed) != 1 {
+	if replay.Config.SystemPrompt != prompt || !slices.Equal(replay.Config.Skills, started.Config.Skills) || len(e.subscribed) != 1 {
 		t.Fatalf("repeated start changed the saved snapshot: %+v", replay)
 	}
 	// The original mode command can be replayed, but a new one is rejected.
@@ -158,7 +166,7 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 	run("2", "submit", "/mode mini", "")
 	writeModeTestFile(t, instructionFile, strings.Repeat("a", maxInstructions+1))
 	mini := run("3", "start", "/start", "")
-	if mini.Config.Mode != "mini" || mini.Config.SystemPrompt != "" || len(e.subscribed) != 2 || e.subscribed[1].SystemPrompt != "" {
+	if mini.Config.Mode != "mini" || mini.Config.SystemPrompt != "" || len(mini.Config.Skills) != 0 || len(e.subscribed) != 2 || e.subscribed[1].SystemPrompt != "" {
 		t.Fatalf("mini should not read instructions: %+v", mini.Config)
 	}
 }

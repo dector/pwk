@@ -198,9 +198,16 @@ function parseConfig(input: unknown): Config {
     throw new CommandError("configuration", "tools must be an array containing only read, bash, edit, write");
   }
   if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
-  if (!Array.isArray(value.skills) || value.skills.length !== 0) throw new CommandError("configuration", "Only empty skills are supported");
   const mode = value.mode === undefined ? "mini" : value.mode;
   if (mode !== "mini" && mode !== "normal") throw new CommandError("configuration", "Invalid mode");
+  // The server resolves the skills at start and includes their catalog in system_prompt.
+  if (!Array.isArray(value.skills) || value.skills.some((name) => typeof name !== "string" || name.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name))) {
+    throw new CommandError("configuration", "skills must be an array of valid skill names");
+  }
+  if (new Set(value.skills).size !== value.skills.length) throw new CommandError("configuration", "Duplicate skills are not supported");
+  if (value.skills.length && (mode !== "normal" || !value.tools.includes("read"))) {
+    throw new CommandError("configuration", "Skills require normal mode and the read tool");
+  }
   return Object.fromEntries(keys.map((key) => [key, key === "mode" ? mode : value[key]])) as Config;
 }
 

@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/matoous/go-nanoid/v2 v2.1.0
+	go.yaml.in/yaml/v3 v3.0.5
 	modernc.org/sqlite v1.63.0
 )
 

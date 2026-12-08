@@ -18,8 +18,25 @@ Choose a mode in preview, before `/start`:
   project instructions. No subdirectories are scanned.
 
 `/mode` only records the choice; it doesn't read any instruction files. A
-successful `/start` saves the snapshot with the session. Later file edits and
-worker restarts don't change it. Modes do not change tools or model settings.
+successful `/start` saves the `AGENTS.md` snapshot with the session. Later file
+edits and worker restarts don't change it. Modes do not change tools or model
+settings.
 
 In normal mode, instruction text is visible to session clients and is sent to
 the configured model provider. Don't put secrets in these files.
+
+## Skills
+
+In Normal mode with the `read` tool enabled (including the Basic preset),
+`/start` discovers `SKILL.md` files under the server account’s `~/.agents/skills/`.
+Project directories and `~/.pi/agent/skills/` are not scanned. Symlinks, hidden
+subdirectories, and `node_modules` are skipped.
+
+Skills need YAML frontmatter with a `name` and `description`. For duplicate
+names, the first valid skill in lexical traversal order wins; the server logs
+both paths. Skills with `disable-model-invocation: true` are excluded because
+PWK does not yet support `/skill:name`.
+
+The TUI lists the names, and the model gets the names, descriptions, and paths.
+It can read the full skill on demand. The catalog is saved at `/start`, but the
+files themselves stay live. Skills do not grant any additional tools.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -489,8 +490,12 @@ func (c *chatScreen) configLines() []string {
 		agentMode = "mini"
 	}
 	prompt := config.SystemPrompt
+	skills := names(config.Skills)
 	if c.session.Lifecycle == "created" && agentMode == "normal" {
 		prompt = "AGENTS.md instructions will be loaded at /start"
+		if slices.Contains(config.Tools, "read") {
+			skills = "discover ~/.agents/skills at /start (server)"
+		}
 	} else if prompt == "" {
 		prompt = "none (no custom prompt)"
 	}
@@ -500,7 +505,7 @@ func (c *chatScreen) configLines() []string {
 		"Endpoint: "+config.BaseURL,
 		"Working directory: "+config.CWD,
 		"Tools: "+names(config.Tools),
-		"Skills: "+names(config.Skills),
+		"Skills: "+skills,
 		"System prompt: "+prompt,
 		"Reasoning: "+config.ThinkingLevel)
 }
