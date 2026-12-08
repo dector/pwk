@@ -148,7 +148,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form = &createForm{cwd: cwd, cursor: len([]rune(cwd)), err: err}
 			}
 
-		case "q", "ctrl+c":
+		case "ctrl+q", "ctrl+c":
 			return m, tea.Quit
 		case "r":
 			if !m.loading {
@@ -217,7 +217,7 @@ func (m model) View() tea.View {
 		s.line(s.muted(fmt.Sprintf("%d–%d of %d sessions", m.offset+1, end, len(m.sessions))))
 	}
 	s.line("")
-	s.help("↑/↓ jk", "select", "Enter", "open", "N", "new session", "r", "refresh", "q", "quit")
+	s.help("↑/↓ jk", "select", "Enter", "open", "N", "new session", "r", "refresh", "Ctrl+Q/Ctrl+C", "quit")
 	return s.view()
 }
 
