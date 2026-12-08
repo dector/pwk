@@ -62,34 +62,35 @@ func TestChatComposerViewport(t *testing.T) {
 	view := m.View().Content
 	if strings.Count(view, "┃ line ") != 7 || strings.Contains(view, "┃ line 3 ") ||
 		!strings.Contains(view, "┃ line 4"+strings.Repeat(" ", 11)+"░") ||
-		!strings.Contains(view, "┃ line 10▏"+strings.Repeat(" ", 9)+"▓") {
+		!strings.Contains(view, "┃ line 10"+strings.Repeat(" ", 10)+"▓") {
 		t.Fatalf("composer should show the last seven rows and a bottom-aligned thumb:\n%s", view)
 	}
 	_, _, v := m.chatLayout()
 	m.Update(tea.MouseWheelMsg{Y: v.y + 1, Button: tea.MouseWheelUp})
-	if view := m.View().Content; !strings.Contains(view, "┃ line 1"+strings.Repeat(" ", 11)+"▓") || strings.Contains(view, "line 10") {
-		t.Fatalf("wheel over composer should reveal the first rows without moving the cursor:\n%s", view)
+	if view := m.View(); !strings.Contains(view.Content, "┃ line 1"+strings.Repeat(" ", 11)+"▓") || strings.Contains(view.Content, "line 10") || view.Cursor != nil {
+		t.Fatalf("wheel over composer should reveal the first rows and hide the offscreen cursor:\n%s", view.Content)
 	}
 	m.Update(tea.MouseWheelMsg{Y: v.y - 3, Button: tea.MouseWheelUp})
 	if c.scroll != 3 || c.composerTop != 0 {
 		t.Fatal("wheel outside the composer should scroll the transcript")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
-	if view := m.View().Content; !strings.Contains(view, "┃ line 9▏") {
-		t.Fatalf("navigating the draft should bring the cursor back into view:\n%s", view)
+	if view := m.View(); view.Cursor == nil || view.Cursor.Position != (tea.Position{X: 8, Y: 21}) || !strings.HasPrefix(strings.Split(view.Content, "\n")[21], "┃ line 9 ") {
+		t.Fatalf("navigating the draft should bring the cursor back into view:\n%s", view.Content)
 	}
 	m.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
-	if view := m.View().Content; !strings.Contains(view, "┃ ▏line 1") {
-		t.Fatalf("moving to the start of the draft should scroll to the first row:\n%s", view)
+	if view := m.View(); view.Cursor == nil || view.Cursor.Position != (tea.Position{X: 2, Y: 15}) || !strings.HasPrefix(strings.Split(view.Content, "\n")[15], "┃ line 1 ") {
+		t.Fatalf("moving to the start of the draft should scroll to the first row:\n%s", view.Content)
 	}
 	for height := 1; height <= 16; height++ {
 		for _, width := range []int{1, 4, 5, 20} {
 			m.height, m.width = height, width
-			view := m.View().Content
-			if strings.Count(view, "\n") != height || !strings.Contains(view, "▏") {
-				t.Fatalf("at %dx%d: composer should fit and keep the cursor visible:\n%s", width, height, view)
+			view := m.View()
+			cursor := view.Cursor
+			if strings.Count(view.Content, "\n") != height || cursor == nil || cursor.X < 0 || cursor.X >= width || cursor.Y < 0 || cursor.Y >= height {
+				t.Fatalf("at %dx%d: composer should fit and keep the cursor visible:\n%s", width, height, view.Content)
 			}
-			for _, line := range strings.Split(view, "\n") {
+			for _, line := range strings.Split(view.Content, "\n") {
 				if ansi.StringWidth(line) > width {
 					t.Fatalf("at %dx%d: line too wide: %q", width, height, line)
 				}

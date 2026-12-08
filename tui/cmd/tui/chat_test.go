@@ -17,18 +17,22 @@ func TestChatComposerBorder(t *testing.T) {
 	for _, tc := range []struct {
 		width, height int
 		want          string
+		cursor        tea.Position
 	}{
-		{10, 7, "╭━━━━━━━━╮\n┃ def界▏ ┃\n╰━━━━━━━━╯"},
-		{5, 7, "╭━━━╮\n┃ ▏ ┃\n╰━━━╯"},
-		{4, 7, "> ▏g"},
-		{10, 6, "> bcdef界▏"},
+		{10, 7, "╭━━━━━━━━╮\n┃ def界g ┃\n╰━━━━━━━━╯", tea.Position{X: 7, Y: 4}},
+		{5, 7, "╭━━━╮\n┃ g ┃\n╰━━━╯", tea.Position{X: 2, Y: 4}},
+		{4, 7, "> gh", tea.Position{X: 2, Y: 5}},
+		{10, 6, "> bcdef界g", tea.Position{X: 9, Y: 4}},
 	} {
 		m := model{chat: c, width: tc.width, height: tc.height}
-		view := m.chatView().Content
-		if !strings.Contains(view, tc.want) {
-			t.Errorf("at %dx%d: expected %q in:\n%s", tc.width, tc.height, tc.want, view)
+		view := m.chatView()
+		if !strings.Contains(view.Content, tc.want) {
+			t.Errorf("at %dx%d: expected %q in:\n%s", tc.width, tc.height, tc.want, view.Content)
 		}
-		if rows := strings.Count(view, "\n"); rows != tc.height {
+		if cursor := view.Cursor; cursor == nil || cursor.Shape != tea.CursorBar || cursor.Position != tc.cursor {
+			t.Errorf("at %dx%d: expected bar cursor at %+v, got %+v", tc.width, tc.height, tc.cursor, cursor)
+		}
+		if rows := strings.Count(view.Content, "\n"); rows != tc.height {
 			t.Errorf("at %dx%d: got %d rows", tc.width, tc.height, rows)
 		}
 	}

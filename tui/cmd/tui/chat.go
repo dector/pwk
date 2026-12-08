@@ -789,7 +789,7 @@ func (m model) chatView() tea.View {
 		s.line(s.muted(plain(c.notice)))
 	}
 	backgroundWorking := m.terminalBlurred && c.ready && c.state.Status == "running"
-	s.composer(composer, c.session.Config, c.pulseFrame, backgroundWorking)
+	cursor := s.composer(composer, c.session.Config, c.pulseFrame, backgroundWorking)
 	if m.height >= 4 {
 		escape := "interrupt"
 		if c.showInfo || c.showHelp || c.showTools {
@@ -801,5 +801,7 @@ func (m model) chatView() tea.View {
 			s.help("Enter", "send", "Shift+Enter", "newline", "Ctrl+C", "clear", "Ctrl+D", "quit if empty", "/help", "commands", "/info", "info", "/tools", "tool results", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll")
 		}
 	}
-	return s.view()
+	view := s.view()
+	view.Cursor = cursor
+	return view
 }

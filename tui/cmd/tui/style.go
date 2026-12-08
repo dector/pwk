@@ -98,18 +98,19 @@ func composerLabelColor(frame int) ansi.RGBColor {
 	return ansi.RGBColor{R: mix(muted.R, composerGold.R), G: mix(muted.G, composerGold.G), B: mix(muted.B, composerGold.B)}
 }
 
-func composerCursorLine(before, after, caret string, width int) string {
-	// Keep the cursor visible without wrapping long lines.
+func composerCursorLine(before, after string, width int) (content string, column int) {
+	// Keep the cursor inside the input, even at the end of a full line.
 	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-(width-1)), "")
 	if ansi.StringWidth(before) > width-1 {
 		// The cut landed inside a wide grapheme. Drop it to make room for the cursor.
 		first, _ := ansi.FirstGraphemeCluster(before, ansi.GraphemeWidth)
 		before = before[len(first):]
 	}
-	return before + caret + ansi.Truncate(after, width-ansi.StringWidth(before)-1, "")
+	column = ansi.StringWidth(before)
+	return before + ansi.Truncate(after, width-column, ""), column
 }
 
-func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame int, backgroundWorking bool) {
+func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame int, backgroundWorking bool) *tea.Cursor {
 	gold := ansi.NewStyle().ForegroundColor(composerGold)
 	paint := func(text string) string {
 		if !s.styled {
@@ -117,11 +118,11 @@ func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame 
 		}
 		return gold.Styled(text)
 	}
-	prefix, suffix, caret := "> ", "", s.accent("▏")
+	prefix, suffix := "> ", ""
 	available := s.width
 	scrollbar := len(v.lines) > v.rows && s.width > 1
 	if v.boxed {
-		prefix, suffix, caret = paint("┃ "), paint(" "), paint("▏")
+		prefix, suffix = paint("┃ "), paint(" ")
 		available -= 4 // Two borders and one space on each side.
 	} else {
 		if scrollbar {
@@ -138,15 +139,24 @@ func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame 
 		thumbSize = max(1, v.rows*v.rows/len(v.lines))
 		thumbStart = v.top * (v.rows - thumbSize) / (len(v.lines) - v.rows)
 	}
+	y := v.y
 	if v.boxed {
 		s.composerTopBorder(config, pulseFrame, backgroundWorking, paint)
+		y++
 	}
+	var cursor *tea.Cursor
 	for row := 0; row < v.rows; row++ {
 		index := v.top + row
 		line := v.lines[index]
 		var content string
 		if index == v.cursorRow {
-			content = composerCursorLine(line[:v.cursorColumn], line[v.cursorColumn:], caret, available)
+			var column int
+			content, column = composerCursorLine(line[:v.cursorColumn], line[v.cursorColumn:], available)
+			cursor = tea.NewCursor(ansi.StringWidth(prefix)+column, y+row)
+			cursor.Shape, cursor.Blink = tea.CursorBar, false
+			if s.styled && v.boxed {
+				cursor.Color = composerGold
+			}
 		} else {
 			content = ansi.Truncate(line, available, "")
 		}
@@ -167,6 +177,7 @@ func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame 
 	if v.boxed {
 		s.line(paint("╰" + strings.Repeat("━", s.width-2) + "╯"))
 	}
+	return cursor
 }
 
 func (s *screen) composerTopBorder(config *sessionConfig, pulseFrame int, backgroundWorking bool, paint func(string) string) {
