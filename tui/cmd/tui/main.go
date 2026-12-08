@@ -42,6 +42,7 @@ type huddle struct {
 	Config    *huddleConfig  `json:"config"`
 	Notices   []systemNotice `json:"notices"`
 	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 }
 
 type huddlesLoaded struct {
@@ -284,7 +285,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+q", "ctrl+c":
 			m.git.stop()
 			return m, tea.Quit
-		case "r":
+		case "ctrl+r":
 			if !m.loading {
 				return m.refreshHistory()
 			}

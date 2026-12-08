@@ -136,7 +136,10 @@ func (m model) fetchWorkingHuddles() tea.Cmd {
 	}
 }
 
-const historyColumnGap = 3
+const (
+	historyColumnGap = 5
+	historyEntryGap  = 1
+)
 
 type historyLayout struct {
 	listWidth   int
@@ -153,8 +156,8 @@ func (m model) historyLayout() historyLayout {
 		l.previewRows = l.bodyRows
 	case m.height >= 12:
 		// Reserve two rows for the selected huddle. The preview uses up to
-		// six rows, including a blank line on each side of the dots.
-		l.previewRows = min(6, l.bodyRows-2)
+		// seven rows, including the leading blank and excerpt spacing.
+		l.previewRows = min(7, l.bodyRows-2)
 	}
 	if m.height < 10 {
 		l.entryRows = 1
@@ -171,7 +174,7 @@ func (l historyLayout) listRows(width int) int {
 
 func (m model) pageSize() int {
 	l := m.historyLayout()
-	return max(1, l.listRows(m.width)/l.entryRows)
+	return max(1, (l.listRows(m.width)+historyEntryGap)/(l.entryRows+historyEntryGap))
 }
 
 func historyServerLabel(serverURL string) string {
@@ -213,13 +216,15 @@ func (m model) historyView() tea.View {
 	s := newScreen(m.width)
 	if m.height != 1 {
 		heading := s.pwkLogo(m.kittyLogo && m.kittyLogoReady)
-		if label := historyServerLabel(m.serverURL); label != "" {
-			heading += s.muted(" (" + plain(label) + ")")
-		}
 		if m.showArchived {
 			heading += s.muted(" · Archived huddles")
 		}
-		s.line(m.git.stats.appendToHeader(s, heading))
+		if label := plain(historyServerLabel(m.serverURL)); label != "" {
+			if gap := s.width - ansi.StringWidth(heading) - ansi.StringWidth(label); gap >= 2 {
+				heading += strings.Repeat(" ", gap) + s.muted(label)
+			}
+		}
+		s.line(heading)
 	}
 	if m.height >= 7 {
 		s.line("")
@@ -244,17 +249,30 @@ func (m model) historyView() tea.View {
 		if wide {
 			width -= l.listWidth + historyColumnGap
 		}
-		preview = m.historyPreviewLines(s, width, l.previewRows, wide)
+		rows := l.previewRows
+		// Leave at least three rows for the conversation and its spacing.
+		if badge := m.git.stats.badge(s); rows >= 5 && badge != "" && ansi.StringWidth(badge) <= width {
+			preview = []string{"", badge}
+			rows -= len(preview)
+		}
+		preview = append(preview, m.historyPreviewLines(s, width, rows, wide)...)
 	}
+	selectedRow := (m.selected-m.offset)*(l.entryRows+historyEntryGap) + l.entryRows - 1
+	railEnd := min(l.previewRows, max(10, selectedRow+1, len(preview))) - 1
 	for row := 0; row < l.bodyRows; row++ {
 		line := ""
 		if row < len(list) {
 			line = list[row]
 		}
-		if wide && hasSelection {
+		if wide && hasSelection && row <= railEnd {
 			line = ansi.Truncate(line, l.listWidth, "…")
+			padding := " "
+			if s.styled && row > selectedRow-l.entryRows && row <= selectedRow {
+				padding = historySelectionEdge.Styled("▌")
+			}
+			line += strings.Repeat(" ", l.listWidth-ansi.StringWidth(line)) + padding + historyConnector(s, row, selectedRow, railEnd)
 			if row < len(preview) && preview[row] != "" {
-				line += strings.Repeat(" ", l.listWidth+historyColumnGap-ansi.StringWidth(line)) + preview[row]
+				line += " " + preview[row]
 			}
 		} else if i := row - l.listRows(m.width); hasSelection && i >= 0 && i < len(preview) {
 			line = preview[i]
@@ -266,7 +284,7 @@ func (m model) historyView() tea.View {
 	} else {
 		s.line("")
 	}
-	footer := "r refresh · Ctrl+Q quit"
+	footer := "Ctrl+R refresh · Ctrl+Q quit"
 	if m.showArchived {
 		footer = "Esc back · " + footer
 		if hasSelection {
@@ -286,6 +304,36 @@ func (m model) historyView() tea.View {
 		view.Content = m.renderHuddleMenu(s, view.Content)
 	}
 	return view
+}
+
+func historyConnector(s *screen, row, selectedRow, end int) string {
+	branch := row == selectedRow
+	connector := "  │"
+	switch {
+	case row == 0 && branch:
+		connector = "──┬"
+	case row == end && branch:
+		connector = "──┴"
+	case row == 0:
+		connector = "  ╭"
+	case row == end:
+		connector = "  ╰"
+	case branch:
+		connector = "──┤"
+	}
+	if !s.styled {
+		return connector
+	}
+	return ansi.NewStyle(1).ForegroundColor(ansi.RGBColor{R: 128, G: 107, B: 84}).Styled(connector)
+}
+
+var historyPreviewStyle = ansi.NewStyle(1).ForegroundColor(ansi.RGBColor{R: 168, G: 132, B: 74})
+
+func historyPreviewAccent(s *screen, text string) string {
+	if !s.styled {
+		return text
+	}
+	return historyPreviewStyle.Styled(text)
 }
 
 func (m model) historyEmptyLines(s *screen, rows int) []string {
@@ -309,52 +357,114 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 	var lines []string
 	end := min(len(m.huddles), m.offset+m.pageSize())
 	for i := m.offset; i < end; i++ {
+		if i > m.offset {
+			lines = append(lines, make([]string, historyEntryGap)...)
+		}
 		item := m.huddles[i]
 		title := strings.TrimSpace(plain(item.Title))
 		if title == "" {
 			title = "Untitled huddle"
 		}
-		date, titleWidth := "", max(0, l.listWidth-2)
+		date := ""
 		if l.listWidth >= 28 && !item.CreatedAt.IsZero() {
 			date = item.CreatedAt.Local().Format("02 Jan 06")
-			titleWidth -= len(date) + 2
 		}
-		var indicator string
-		if m.workingHuddles[item.UID] && titleWidth >= 3 {
-			indicator = s.paint("●", 32) + " "
-			titleWidth -= 2
-		}
-		title = ansi.Truncate(title, titleWidth, "…")
-		edge := "  "
-		if i == m.selected {
-			edge = s.accent("┃")
-			if l.listWidth > 1 {
-				edge += " "
-			}
-		}
-		line := edge + indicator + title
-		if date != "" {
-			line += strings.Repeat(" ", l.listWidth-ansi.StringWidth(line)-len(date)) + s.muted(date)
-		}
-		lines = append(lines, line)
+		selected := i == m.selected
+		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID]))
 		if l.entryRows > 1 {
-			lines = append(lines, edge+s.muted(ansi.Truncate(plain(item.CWD), max(1, l.listWidth-2), "…")))
+			clock := ""
+			if date != "" && !item.UpdatedAt.IsZero() {
+				clock = item.UpdatedAt.Local().Format("15:04")
+			}
+			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false))
 		}
 	}
 	return lines
 }
 
+var (
+	historySelectionBackground = ansi.RGBColor{R: 70, G: 58, B: 44}
+	historySelectionEdge       = ansi.NewStyle().ForegroundColor(historySelectionBackground)
+)
+
+func historyListRow(s *screen, width int, text, stamp string, selected, detail, working bool) string {
+	padding := ""
+	if width >= 4 {
+		padding = " "
+	}
+	textWidth := width - len(padding)
+	if stamp != "" {
+		textWidth -= len(stamp) + 2
+	}
+	marker := ""
+	if selected && !s.styled && !detail {
+		marker = "◆"
+		if textWidth >= 3 {
+			marker = " " + marker
+		}
+		textWidth -= ansi.StringWidth(marker)
+	}
+	indicator := ""
+	const workingIndicator = historyRunningIcon + " "
+	if indicatorWidth := ansi.StringWidth(workingIndicator); working && textWidth > indicatorWidth {
+		indicator = workingIndicator
+		textWidth -= indicatorWidth
+	}
+	text = ansi.Truncate(text, textWidth, "…") + marker
+	gap := ""
+	if stamp != "" || (selected && s.styled) {
+		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(indicator+text)-len(stamp))
+	}
+	if !s.styled {
+		return padding + indicator + text + gap + stamp
+	}
+
+	textStyle := ansi.NewStyle().ForegroundColor(composerGold)
+	stampStyle := ansi.NewStyle(2)
+	if detail {
+		textStyle = ansi.NewStyle(2)
+	}
+	if selected {
+		if padding != "" {
+			padding = historySelectionEdge.Styled("▐")
+		}
+		metadata := ansi.RGBColor{R: 201, G: 192, B: 176}
+		textStyle = ansi.NewStyle(1).ForegroundColor(composerGold)
+		stampStyle = ansi.NewStyle().ForegroundColor(metadata)
+		if detail {
+			textStyle = stampStyle
+			stampStyle = ansi.NewStyle(1).ForegroundColor(metadata)
+		}
+	}
+	paint := func(value string, style ansi.Style) string {
+		if value == "" {
+			return ""
+		}
+		if selected {
+			style = style.BackgroundColor(historySelectionBackground)
+		}
+		return style.Styled(value)
+	}
+	return padding + paint(indicator, ansi.NewStyle(32)) + paint(text, textStyle) + paint(gap, nil) + paint(stamp, stampStyle)
+}
+
+const (
+	historyRunningIcon = "\ueba6"     // nf-cod-play_circle
+	historyRobotIcon   = "\U000f06a9" // nf-md-robot
+	previewUserLabel   = "\uf007 You"
+	previewBotLabel    = historyRobotIcon + " Assistant"
+)
+
 func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []string {
-	lines := []string{s.paint("Conversation preview", 1, 33)}
 	switch {
 	case m.preview.cancel != nil && !m.preview.refreshing:
-		return append(lines, s.muted("Loading preview…"))
+		return []string{"", s.muted("Loading preview…")}
 	case m.preview.err != nil:
-		return append(lines, s.muted("Preview unavailable · r to retry"))
+		return []string{"", s.muted("Preview unavailable · Ctrl+R to retry")}
 	}
 	first, last := m.preview.First, m.preview.Last
-	if first == nil {
-		first, last = last, nil
+	if last == nil {
+		first, last = nil, first
 	}
 	var activity []string
 	if latest := m.preview.Activity; latest != nil && m.selectedHuddleWorking() {
@@ -363,67 +473,52 @@ func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []stri
 		} else {
 			activity = s.thinkingLines(latest.Thinking, width, true)
 		}
-		// On the shortest preview, keep the latest excerpt instead of losing
-		// the blank line or the activity to the first excerpt.
-		if len(activity) > 0 && rows == 4 && last != nil {
-			first, last = last, nil
-		}
-		// Reserve room for the heading, excerpts, and the blank line.
+		// Leave room for the latest excerpt (or Assistant label) and two blank rows.
 		room := rows - 3
-		if last != nil {
-			room--
+		if first != nil && rows > 5 {
+			room -= 2 // Keep the first excerpt and the leading blank row.
 		}
 		activity = activity[:min(len(activity), max(0, room))]
-		if len(activity) > 0 {
-			activity = append([]string{""}, activity...)
-			rows -= len(activity)
-		}
 	}
-	if first == nil {
-		if len(activity) != 0 {
-			return append(append(lines, s.accent("Assistant")), activity...)
-		}
-		return append(lines, s.muted("No messages yet"))
-	}
-	budget := 1
 	if last == nil {
-		if wide && rows >= 6 {
-			lines = append(lines, "")
-			budget = min(5, rows-2)
+		if len(activity) != 0 {
+			return append([]string{"", historyPreviewAccent(s, previewBotLabel), ""}, activity...)
 		}
-		lines = append(lines, previewExcerpt(s, first, width, budget)...)
-		return append(lines, activity...)
+		return []string{"", s.muted("No messages yet")}
 	}
-	var separator []string
-	switch {
-	case rows >= 6:
-		separator = []string{"", s.muted("..."), ""}
-	case rows >= 4:
-		separator = []string{s.muted("...")}
+
+	rows -= len(activity)
+	budget := 1
+	var lines []string
+	if first != nil && rows >= 5 {
+		if wide && rows >= 9 {
+			budget = min(5, (rows-5)/2) // Three separator rows and two outer blanks.
+		}
+		lines = append([]string{""}, previewExcerpt(s, first, width, budget)...)
+		if rows >= 7 {
+			lines = append(lines, "", s.muted("..."))
+		}
+	} else if wide && rows >= 6 {
+		budget = min(5, rows-2)
 	}
-	if wide && rows >= 9 {
-		lines = append(lines, "")
-		budget = min(5, (rows-len(lines)-len(separator))/2)
-	}
-	lines = append(lines, previewExcerpt(s, first, width, budget)...)
-	lines = append(lines, separator...)
+	lines = append(lines, "")
 	lines = append(lines, previewExcerpt(s, last, width, budget)...)
-	return append(lines, activity...)
+	return append(append(lines, ""), activity...)
 }
 
 func previewExcerpt(s *screen, excerpt *historyExcerpt, width, rows int) []string {
-	label := "You  "
+	label := previewUserLabel
 	if excerpt.Role == "assistant" {
-		label = "Assistant  "
+		label = previewBotLabel
 	}
 	text := strings.Join(strings.Fields(plain(excerpt.Text)), " ")
 	if rows == 1 {
-		return []string{ansi.Truncate(s.accent(label)+text, width, "…")}
+		return []string{ansi.Truncate(historyPreviewAccent(s, label)+"  "+text, width, "…")}
 	}
 	wrapped := strings.Split(ansi.Wrap(text, width, ""), "\n")
 	if len(wrapped) > rows-1 {
 		wrapped = wrapped[:rows-1]
 		wrapped[rows-2] = ansi.Truncate(wrapped[rows-2], width-1, "") + "…"
 	}
-	return append([]string{s.accent(strings.TrimSpace(label))}, wrapped...)
+	return append([]string{historyPreviewAccent(s, label)}, wrapped...)
 }

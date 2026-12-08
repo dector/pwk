@@ -40,9 +40,13 @@ func TestGitStatsFollowUnstartedSelection(t *testing.T) {
 	}
 	next, _ = m.Update(fetch())
 	m = next.(model)
-	header, _, _ := strings.Cut(m.View().Content, "\n")
-	if !strings.HasSuffix(header, "+7 -3 ↑2") || ansi.StringWidth(header) != m.width {
-		t.Fatalf("expected a right-aligned badge, got %q", header)
+	lines := strings.Split(m.View().Content, "\n")
+	preview := lines[2:6]
+	for i := range preview {
+		preview[i] = ansi.TruncateLeft(preview[i], m.historyLayout().listWidth+historyColumnGap, "")
+	}
+	if got := strings.Join(preview, "\n"); got != "\n+7 -3 ↑2\n\nNo messages yet" {
+		t.Fatalf("expected the badge at the top of the preview, got %q", got)
 	}
 	next, fetch = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	m = next.(model)
@@ -57,12 +61,9 @@ func TestGitStatsFollowUnstartedSelection(t *testing.T) {
 
 func TestGitBadgeLayout(t *testing.T) {
 	g := &gitStats{Added: 2, Removed: 4, Behind: new(1)}
-	if got := g.appendToHeader(&screen{width: 10}, "heading"); got != "heading" {
-		t.Fatalf("badge should be hidden when it can't fit: %q", got)
-	}
-	got := g.appendToHeader(&screen{width: 30, styled: true}, "heading")
-	if ansi.StringWidth(got) != 30 || !strings.Contains(got, "\x1b[32m+2") ||
-		!strings.Contains(got, "\x1b[31m-4") || !strings.HasSuffix(ansi.Strip(got), "+2 -4 ↓1") {
+	got := g.badge(&screen{styled: true})
+	if ansi.Strip(got) != "+2 -4 ↓1" || !strings.Contains(got, "\x1b[32m+2") ||
+		!strings.Contains(got, "\x1b[31m-4") || !strings.Contains(got, "\x1b[91m↓1\x1b[m") {
 		t.Fatalf("incorrect Git badge: %q", got)
 	}
 }

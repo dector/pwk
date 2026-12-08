@@ -76,8 +76,9 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 	}
 	t.Setenv("TERM", "xterm-kitty")
 	m := model{kittyLogo: true, width: 90, height: 24, loading: true, serverURL: "http://localhost:10789"}
-	if view := ansi.Strip(m.View().Content); !strings.HasPrefix(view, "✧ /pwk (:10789)\n") {
-		t.Fatalf("expected the branded header before the upload: %q", view)
+	header, _, _ := strings.Cut(ansi.Strip(m.View().Content), "\n")
+	if !strings.HasPrefix(header, "✧ /pwk ") || !strings.HasSuffix(header, " :10789") {
+		t.Fatalf("expected the branded header before the upload: %q", header)
 	}
 	updated, upload := m.Update(tea.KeyboardEnhancementsMsg{Flags: 1})
 	m = updated.(model)
@@ -91,10 +92,11 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 	m = updated.(model)
 	const cells = "\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030d"
 	view := m.View().Content
-	if !strings.HasPrefix(ansi.Strip(view), cells+" /pwk (:10789)\n") {
-		t.Fatalf("expected the galaxy logo on the main screen: %q", view)
+	header, _, _ = strings.Cut(ansi.Strip(view), "\n")
+	if !strings.HasPrefix(header, cells+" /pwk ") || !strings.HasSuffix(header, " :10789") {
+		t.Fatalf("expected the galaxy logo on the main screen: %q", header)
 	}
-	const hints = "r refresh · Ctrl+Q quit"
+	const hints = "Ctrl+R refresh · Ctrl+Q quit"
 	if !strings.HasSuffix(view, "\x1b[2m"+hints+"\x1b[m") {
 		t.Fatalf("expected a muted footer while loading: %q", view)
 	}

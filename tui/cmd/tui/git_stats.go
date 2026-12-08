@@ -7,11 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 type gitStats struct {
@@ -84,20 +82,16 @@ func fetchGitStats(ctx context.Context, client *http.Client, endpoint string) *g
 	return payload.Git
 }
 
-func (g *gitStats) appendToHeader(s *screen, heading string) string {
+func (g *gitStats) badge(s *screen) string {
 	if g == nil {
-		return heading
+		return ""
 	}
 	badge := s.paint(fmt.Sprintf("+%d", g.Added), 32) + " " + s.paint(fmt.Sprintf("-%d", g.Removed), 31)
 	if g.Ahead != nil && *g.Ahead > 0 {
-		badge += fmt.Sprintf(" ↑%d", *g.Ahead)
+		badge += " " + s.paint(fmt.Sprintf("↑%d", *g.Ahead), 94)
 	}
 	if g.Behind != nil && *g.Behind > 0 {
-		badge += fmt.Sprintf(" ↓%d", *g.Behind)
+		badge += " " + s.paint(fmt.Sprintf("↓%d", *g.Behind), 91)
 	}
-	space := s.width - ansi.StringWidth(heading) - ansi.StringWidth(badge)
-	if space < 2 {
-		return heading
-	}
-	return heading + strings.Repeat(" ", space) + badge
+	return badge
 }

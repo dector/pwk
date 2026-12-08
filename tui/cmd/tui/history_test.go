@@ -63,15 +63,15 @@ func TestHistoryLayout(t *testing.T) {
 				t.Errorf("%v: line too wide: %q", size, line)
 			}
 		}
-		if strings.ContainsAny(view, "─│") {
-			t.Errorf("%v: history should not draw dividers:\n%s", size, view)
+		if m.historyLayout().listWidth == m.width && strings.ContainsAny(view, "─│") {
+			t.Errorf("%v: stacked history should not draw a preview connector:\n%s", size, view)
 		}
-		if !strings.Contains(view, "┃") {
+		if !strings.Contains(view, "◆") {
 			t.Errorf("%v: selection isn't visible", size)
 		}
 		if m.width >= 49 {
-			if !strings.Contains(view, "┃ Selected huddle") || !strings.Contains(view, "┃ /selected") {
-				t.Errorf("%v: selection bar should mark both rows:\n%s", size, view)
+			if !strings.Contains(view, "Selected huddle ◆") || !strings.Contains(view, "/selected") {
+				t.Errorf("%v: selected huddle and directory should be visible:\n%s", size, view)
 			}
 			if l := m.historyLayout(); l.listWidth < m.width {
 				for i, line := range lines {
@@ -172,8 +172,10 @@ func TestHistoryServerLabel(t *testing.T) {
 	} {
 		m := model{serverURL: tc.url, width: 90, height: 24}
 		view := m.View().Content
-		if !strings.HasPrefix(view, "✧ /pwk ("+tc.want+")\n") || strings.Count(view, tc.want) != 1 || strings.Contains(view, tc.url) {
-			t.Errorf("expected %q only beside the logo, got:\n%s", tc.want, view)
+		header, _, _ := strings.Cut(view, "\n")
+		if !strings.HasPrefix(header, "✧ /pwk ") || !strings.HasSuffix(header, " "+tc.want) ||
+			ansi.StringWidth(header) != m.width || strings.Count(view, tc.want) != 1 || strings.Contains(view, tc.url) {
+			t.Errorf("expected %q at the right edge of the header, got:\n%s", tc.want, view)
 		}
 	}
 }
@@ -194,11 +196,11 @@ func TestHistoryMarksOnlyWorkingHuddles(t *testing.T) {
 	updated, nextTick := m.Update(poll())
 	m = updated.(model)
 	view := m.View().Content
-	if nextTick == nil || !strings.Contains(view, "┃ ● First huddle\n") || strings.Count(view, "●") != 1 || !strings.Contains(view, "\n  Second huddle\n") {
-		t.Fatalf("expected one dot for the running huddle and no label for idle:\n%s", view)
+	if nextTick == nil || !strings.Contains(view, historyRunningIcon+" First huddle ◆\n") || strings.Count(view, historyRunningIcon) != 1 || !strings.Contains(view, "\n Second huddle\n") {
+		t.Fatalf("expected one play-circle icon for the running huddle and no icon for idle:\n%s", view)
 	}
 	updated, _ = m.Update(historyWorkingLoaded{})
-	if view := updated.(model).View().Content; strings.Contains(view, "●") {
+	if view := updated.(model).View().Content; strings.Contains(view, historyRunningIcon) {
 		t.Fatalf("working markers should clear when no huddles are reported:\n%s", view)
 	}
 }

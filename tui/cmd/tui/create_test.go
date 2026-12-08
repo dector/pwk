@@ -12,6 +12,7 @@ import (
 )
 
 func TestCreatedHuddleVisibleAfterClosingChat(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/huddles/new/git-stats" {
 			fmt.Fprint(w, `{"git":{"added":1,"removed":0}}`)
@@ -32,7 +33,7 @@ func TestCreatedHuddleVisibleAfterClosingChat(t *testing.T) {
 		client:    server.Client(),
 		width:     80,
 		height:    11,
-		huddles:  []huddle{{UID: "first"}, {UID: "second"}},
+		huddles:   []huddle{{UID: "first"}, {UID: "second"}},
 		selected:  1,
 		offset:    1,
 		form:      &createForm{cwd: "project"},
@@ -60,7 +61,7 @@ func TestCreatedHuddleVisibleAfterClosingChat(t *testing.T) {
 		t.Fatalf("new huddle should be selected at the top: selected=%d offset=%d huddles=%+v", m.selected, m.offset, m.huddles)
 	}
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "┃ project") || !strings.Contains(view, "┃ /workspace/project") {
+	if !strings.Contains(view, " project") || !strings.Contains(view, " /workspace/project") {
 		t.Fatalf("list did not show the server title and directory: %s", view)
 	}
 }
