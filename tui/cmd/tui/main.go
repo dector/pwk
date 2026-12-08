@@ -67,6 +67,7 @@ type model struct {
 	generation      uint64
 	menuUID         string
 	menuTitle       string
+	menuIndex       int
 	confirmArchive  bool
 	archiving       bool
 	preview         historySelection
@@ -143,8 +144,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case sessionArchived:
 		m.archiving = false
-		m.menuUID, m.menuTitle = "", ""
-		m.confirmArchive = false
+		m.closeSessionMenu()
 		m.err = msg.err
 		if msg.err == nil {
 			m.loading = true
@@ -191,11 +191,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateSessionMenu(msg)
 		}
 		switch msg.String() {
-		case "ctrl+o":
-			if !m.loading && len(m.sessions) > 0 {
+		case sessionMenuKey:
+			if !m.loading && !m.archiving && len(m.sessions) > 0 {
 				selected := m.sessions[m.selected]
 				m.menuUID, m.menuTitle = selected.UID, selected.Title
-				m.confirmArchive = false
 			}
 		case "N":
 			if !m.loading {

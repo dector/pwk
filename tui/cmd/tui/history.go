@@ -171,30 +171,21 @@ func (m model) historyView() tea.View {
 		s.line(line)
 	}
 	s.line(s.muted(strings.Repeat("─", s.width)))
-	if m.menuUID != "" {
-		s.line(s.bold(plain(m.menuTitle)))
-		switch {
-		case m.archiving:
-			s.line(s.muted("Archiving…"))
-		case m.confirmArchive:
-			s.line("Archive this session? [y/n]")
-		default:
-			s.help("Enter", "archive", "Esc", "cancel")
-		}
+	if hasSelection {
+		s.line(s.muted(fmt.Sprintf("%d of %d sessions", m.selected+1, len(m.sessions))))
 	} else {
-		if hasSelection {
-			s.line(s.muted(fmt.Sprintf("%d of %d sessions", m.selected+1, len(m.sessions))))
-		} else {
-			s.line("")
-		}
-		s.help("↑↓", "move", "Enter", "open", "N", "new", "Ctrl+O", "menu", "r", "refresh", "Ctrl+Q", "quit")
+		s.line("")
 	}
+	s.help("↑↓", "move", "Enter", "open", "N", "new", "Ctrl+,", "menu", "r", "refresh", "Ctrl+Q", "quit")
 	view := s.view()
 	lines := strings.Split(strings.TrimSuffix(s.String(), "\n"), "\n")
 	if m.height > 0 {
 		lines = lines[:min(m.height, len(lines))]
 	}
 	view.Content = strings.Join(lines, "\n")
+	if m.menuUID != "" {
+		view.Content = m.renderSessionMenu(s, view.Content)
+	}
 	return view
 }
 
