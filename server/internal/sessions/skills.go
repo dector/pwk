@@ -76,15 +76,21 @@ func discoverUserSkills(home string) (names []string, prompt string, err error) 
 		return nil, "", err
 	}
 	defer root.Close()
-	// WalkDir only sees the final component of its starting path.
-	for _, dir := range []string{".agents", userSkillsDir} {
-		info, err := root.Lstat(dir)
-		if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
-			return nil, "", nil
-		}
-		if err != nil {
-			return nil, "", err
-		}
+	// Allow a relative .agents alias that stays inside home.
+	info, err := root.Stat(".agents")
+	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	// The skills directory itself must not be a symlink.
+	info, err = root.Lstat(userSkillsDir)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
 	}
 
 	seen := make(map[string]string)

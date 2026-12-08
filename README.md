@@ -59,8 +59,10 @@ the configured model provider. Don't put secrets in these files.
 
 In Normal mode with the `read` tool enabled (including the Basic preset),
 `/start` discovers `SKILL.md` files under the server account’s `~/.agents/skills/`.
-Project directories and `~/.pi/agent/skills/` are not scanned. Symlinks, hidden
-subdirectories, and `node_modules` are skipped.
+`~/.agents` may be a relative symlink that resolves within the server account’s
+home (for example, `~/.agents → .agent`). The `skills` directory itself must not
+be a symlink. Within it, symlinks, hidden subdirectories, and `node_modules` are
+skipped. Project directories and `~/.pi/agent/skills/` are not scanned.
 
 Skills need YAML frontmatter with a `name` and `description`. For duplicate
 names, the first valid skill in lexical traversal order wins; the server logs

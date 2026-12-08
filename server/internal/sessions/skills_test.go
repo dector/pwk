@@ -46,6 +46,51 @@ func TestDiscoverUserSkills(t *testing.T) {
 	}
 }
 
+func TestDiscoverUserSkillsThroughAgentsAlias(t *testing.T) {
+	home := t.TempDir()
+	writeModeTestFile(t, filepath.Join(home, ".agent", "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Handle notes\n---\n")
+	if err := os.Symlink(".agent", filepath.Join(home, ".agents")); err != nil {
+		t.Fatal(err)
+	}
+
+	names, prompt, err := discoverUserSkills(home)
+	if err != nil || !slices.Equal(names, []string{"notes"}) {
+		t.Fatalf("unexpected skills through alias: %v, %v", names, err)
+	}
+	if path := filepath.Join(home, ".agents", "skills", "notes", "SKILL.md"); !strings.Contains(prompt, path) {
+		t.Errorf("catalog missing alias path %q: %s", path, prompt)
+	}
+}
+
+func TestDiscoverUserSkillsRejectsAgentsAliasOutsideHome(t *testing.T) {
+	parent := t.TempDir()
+	home := filepath.Join(parent, "home")
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeModeTestFile(t, filepath.Join(parent, "outside", "skills", "notes", "SKILL.md"), "---\nname: notes\ndescription: Handle notes\n---\n")
+	if err := os.Symlink(filepath.Join("..", "outside"), filepath.Join(home, ".agents")); err != nil {
+		t.Fatal(err)
+	}
+
+	if names, prompt, err := discoverUserSkills(home); err == nil || len(names) != 0 || prompt != "" {
+		t.Fatalf("expected alias outside home to be rejected: %v, %q, %v", names, prompt, err)
+	}
+}
+
+func TestDiscoverUserSkillsSkipsSymlinkedSkillsDirectory(t *testing.T) {
+	home := t.TempDir()
+	base := filepath.Join(home, ".agents")
+	writeModeTestFile(t, filepath.Join(base, "other", "notes", "SKILL.md"), "---\nname: notes\ndescription: Handle notes\n---\n")
+	if err := os.Symlink("other", filepath.Join(base, "skills")); err != nil {
+		t.Fatal(err)
+	}
+
+	if names, prompt, err := discoverUserSkills(home); err != nil || len(names) != 0 || prompt != "" {
+		t.Fatalf("expected symlinked skills directory to be skipped: %v, %q, %v", names, prompt, err)
+	}
+}
+
 func TestResolveStartConfigSkillDiscoveryRequiresRead(t *testing.T) {
 	home, cwd := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
