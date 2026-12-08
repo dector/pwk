@@ -500,25 +500,67 @@ func (c *chatScreen) configLines() []string {
 		"Reasoning: "+config.ThinkingLevel)
 }
 
+const sessionSidebarWidth = 30
+
+func (c *chatScreen) sessionSidebar(s *screen) []string {
+	field := func(label, value string) string {
+		if value == "" {
+			value = "—"
+		}
+		return s.muted(label+": ") + plain(value)
+	}
+	status, directory := c.session.Lifecycle, c.session.CWD
+	if status == "created" {
+		status = "preview"
+	}
+	var model, reasoning string
+	if config := c.session.Config; config != nil {
+		model, reasoning = config.Model, config.ThinkingLevel
+		if config.Provider != "" && model != "" {
+			model = config.Provider + "/" + model
+		}
+	}
+	return []string{
+		s.accent("Session info"),
+		field("Status", status),
+		field("Model", model),
+		field("Reasoning", reasoning),
+		field("Directory", directory),
+	}
+}
+
 func (m model) chatView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
 	// Reserve composer and status space even in a short terminal.
+	headerRows, footerRows := 2, 4
+	if m.height < 7 {
+		headerRows = 0
+	}
+	room := max(0, m.height-headerRows-footerRows)
+	fullPanel := c.showInfo || c.showHelp || c.showTools
+	mainWidth := s.width
+	var sidebar []string
+	if s.width >= 75 && room > 0 && !fullPanel {
+		mainWidth -= sessionSidebarWidth + 2 // Divider and space.
+		sidebar = c.sessionSidebar(s)
+	}
+
 	var lines []string
-	if c.session.Lifecycle == "created" && !c.showInfo && !c.showHelp && !c.showTools {
+	if c.session.Lifecycle == "created" && !fullPanel {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
 		preview = append(preview, "", "Type /mode <mini|normal> for instructions; /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
 		for _, line := range preview {
-			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
 		}
 	}
-	if !c.showInfo && !c.showHelp && !c.showTools {
-		c.markdown.prepare(m.width, s.styled, len(c.state.Messages))
+	if !fullPanel {
+		c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
 		noticeIndex := 0
 		appendNotice := func(notice systemNotice) {
 			lines = append(lines, s.muted("[system notice]"))
 			for _, line := range strings.Split(notice.Content, "\n") {
-				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
 			}
 			lines = append(lines, "")
 		}
@@ -542,7 +584,7 @@ func (m model) chatView() tea.View {
 			if message.Role == "assistant" {
 				if message.Thinking != "" {
 					for _, line := range strings.Split(plain(message.Thinking), "\n") {
-						for _, wrapped := range strings.Split(ansi.Hardwrap(line, max(1, m.width), true), "\n") {
+						for _, wrapped := range strings.Split(ansi.Hardwrap(line, mainWidth, true), "\n") {
 							lines = append(lines, s.italic(wrapped))
 						}
 					}
@@ -554,12 +596,12 @@ func (m model) chatView() tea.View {
 			} else {
 				delete(c.markdown.entries, index)
 				for _, line := range strings.Split(message.Content, "\n") {
-					wrapped := ansi.Hardwrap(plain(line), max(1, m.width), true)
+					wrapped := ansi.Hardwrap(plain(line), mainWidth, true)
 					lines = append(lines, strings.Split(wrapped, "\n")...)
 				}
 			}
 			for _, call := range message.ToolCalls {
-				lines = append(lines, toolCallLines(call, m.width)...)
+				lines = append(lines, toolCallLines(call, mainWidth)...)
 			}
 			lines = append(lines, "")
 		}
@@ -569,7 +611,7 @@ func (m model) chatView() tea.View {
 		if c.ghost != "" {
 			lines = append(lines, s.muted("[system notice · ghost]"))
 			for _, line := range strings.Split(c.ghost, "\n") {
-				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
 			}
 			lines = append(lines, "")
 		}
@@ -585,44 +627,46 @@ func (m model) chatView() tea.View {
 		}
 		for _, line := range info {
 			for _, part := range strings.Split(line, "\n") {
-				lines = append(lines, strings.Split(ansi.Hardwrap(plain(part), max(1, m.width), true), "\n")...)
+				lines = append(lines, strings.Split(ansi.Hardwrap(plain(part), mainWidth, true), "\n")...)
 			}
 		}
 	}
 	if c.showTools {
 		lines = c.toolPanelLines(m.width)
 	}
-	headerRows := 2
-	footerRows := 4
-	if m.height < 7 {
-		headerRows = 0
-	}
 	if headerRows > 0 {
 		s.line(s.accent(plain(c.session.Title) + " [" + plain(c.session.UID) + "]"))
 		s.line(s.muted(plain(c.session.CWD)))
 	}
-	room := max(0, m.height-headerRows-footerRows)
 	if c.showTools && c.tools.follow {
 		c.infoScroll = max(0, c.tools.selectedLine-min(2, max(0, room-1)))
 		c.tools.follow = false
 	}
-	if c.showInfo || c.showHelp || c.showTools {
+	if fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
 	} else {
 		c.scroll = min(c.scroll, max(0, len(lines)-room))
 	}
 	end := max(0, len(lines)-c.scroll)
 	start := max(0, end-room)
-	if c.showInfo || c.showHelp || c.showTools {
+	if fullPanel {
 		// Panels start at the top; chat keeps its bottom-anchored scroll position.
 		start = min(c.infoScroll, max(0, len(lines)-room))
 		end = min(len(lines), start+room)
 	}
-	for _, line := range lines[start:end] {
+	for row := 0; row < room; row++ {
+		var line string
+		if start+row < end {
+			line = lines[start+row]
+		}
+		if sidebar != nil {
+			line = ansi.Truncate(line, mainWidth, "…")
+			line += strings.Repeat(" ", mainWidth-ansi.StringWidth(line)) + s.muted("│") + " "
+			if row < len(sidebar) {
+				line += ansi.Truncate(sidebar[row], sessionSidebarWidth, "…")
+			}
+		}
 		s.line(line)
-	}
-	for i := end - start; i < room; i++ {
-		s.line("")
 	}
 	status := c.state.Status
 	if c.session.Lifecycle == "created" {

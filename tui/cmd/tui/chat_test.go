@@ -5,8 +5,70 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/coder/websocket"
 )
+
+func TestSessionSidebarResizesWithTranscript(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	message := strings.Repeat("界", 30)
+	c := &chatScreen{
+		session: session{Lifecycle: "started", CWD: "/workspace", Config: &sessionConfig{
+			Provider: "example", Model: "test-model", ThinkingLevel: "medium",
+		}},
+		state: chatState{Messages: []chatMessage{{Role: "user", Content: message}}},
+	}
+	m := model{chat: c, height: 12}
+	for _, width := range []int{74, 75, 120, 74} {
+		m.width = width
+		view := m.chatView().Content
+		if width < 75 {
+			if strings.Contains(view, "│") || !strings.Contains(view, message) {
+				t.Errorf("at %d columns: expected full-width chat without the sidebar\n%s", width, view)
+			}
+			continue
+		}
+		for _, want := range []string{"Session info", "Status: started", "Model: example/test-model", "Reasoning: medium", "Directory: /workspace"} {
+			if !strings.Contains(view, "│ "+want) {
+				t.Errorf("at %d columns: missing sidebar field %q", width, want)
+			}
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if left, _, ok := strings.Cut(line, "│"); ok && ansi.StringWidth(left) != width-32 {
+				t.Errorf("at %d columns: misplaced divider on %q", width, line)
+			}
+			if ansi.StringWidth(line) > width {
+				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
+			}
+		}
+		if strings.Contains(view, message) != (width == 120) {
+			t.Errorf("at %d columns: transcript did not wrap to the available width", width)
+		}
+	}
+}
+
+func TestSessionInfoRemainsFullWidth(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	prompt := strings.Repeat("x", 55)
+	c := &chatScreen{
+		session: session{Lifecycle: "started", Config: &sessionConfig{SystemPrompt: prompt}},
+		draft:   "/info",
+		cursor:  len("/info"),
+	}
+	m := model{chat: c, height: 24}
+	m.updateChatKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	for _, width := range []int{74, 75} {
+		m.width = width
+		view := m.chatView().Content
+		if strings.Contains(view, "│") || !strings.Contains(view, "System prompt: "+prompt) {
+			t.Errorf("at %d columns: /info should show full-width details without the sidebar\n%s", width, view)
+		}
+	}
+	m.updateChatKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if !strings.Contains(m.chatView().Content, "│ Session info") {
+		t.Error("closing /info should restore the sidebar on a wide terminal")
+	}
+}
 
 func TestPreviewPresetShortcut(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
