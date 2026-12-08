@@ -33,6 +33,7 @@ type Config = {
   cwd: string;
   tools: string[];
   skills: string[];
+  mode: "mini" | "normal";
   system_prompt: string;
   thinking_level: ModelThinkingLevel;
 };
@@ -153,7 +154,7 @@ async function activate(command: Command): Promise<Session> {
 function parseConfig(input: unknown): Config {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
   const value = input as Record<string, unknown>;
-  const keys = ["provider", "model", "base_url", "cwd", "tools", "skills", "system_prompt", "thinking_level"];
+  const keys = ["provider", "model", "base_url", "cwd", "tools", "skills", "mode", "system_prompt", "thinking_level"];
   if (Object.keys(value).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
   for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
     if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
@@ -168,7 +169,9 @@ function parseConfig(input: unknown): Config {
   }
   if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
   if (!Array.isArray(value.skills) || value.skills.length !== 0) throw new CommandError("configuration", "Only empty skills are supported");
-  return Object.fromEntries(keys.map((key) => [key, value[key]])) as Config;
+  const mode = value.mode === undefined ? "mini" : value.mode;
+  if (mode !== "mini" && mode !== "normal") throw new CommandError("configuration", "Invalid mode");
+  return Object.fromEntries(keys.map((key) => [key, key === "mode" ? mode : value[key]])) as Config;
 }
 
 function requireSameConfig(session: Session, config: Config): void {
@@ -201,7 +204,7 @@ function parse(input: unknown): Command {
 async function execute(command: Command): Promise<void> {
   try {
     if (command.method === "preview") {
-      const config = parseConfig({ ...defaultModelConfig(), cwd: command.cwd, tools: [], skills: [], system_prompt: "", thinking_level: "off" });
+      const config = parseConfig({ ...defaultModelConfig(), cwd: command.cwd, tools: [], skills: [], mode: "mini", system_prompt: "", thinking_level: "off" });
       await emit({ id: command.id, ok: true, config });
       return;
     }

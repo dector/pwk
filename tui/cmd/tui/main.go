@@ -22,6 +22,7 @@ type sessionConfig struct {
 	CWD           string   `json:"cwd"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
+	Mode          string   `json:"mode"`
 	SystemPrompt  string   `json:"system_prompt"`
 	ThinkingLevel string   `json:"thinking_level"`
 }

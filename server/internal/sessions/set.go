@@ -92,9 +92,9 @@ func (s *Store) hasNotice(ctx context.Context, uid, id string) (bool, error) {
 	return exists, err
 }
 
-// saveSettings commits the configuration and its idempotency record together.
+// saveConfigNotice commits the configuration and its idempotency record together.
 // The caller holds the session lock across engine configuration and this commit.
-func (s *Store) saveSettings(ctx context.Context, uid, requestID string, config engine.Config) error {
+func (s *Store) saveConfigNotice(ctx context.Context, uid, requestID string, config engine.Config, notice string) error {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return err
@@ -116,7 +116,7 @@ func (s *Store) saveSettings(ctx context.Context, uid, requestID string, config 
 	if count == 0 {
 		return sql.ErrNoRows
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO session_notices (session_uid, id, content, created_at) VALUES (?, ?, ?, ?)`, uid, requestID, "Settings updated\n"+settingsSummary(config), now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session_notices (session_uid, id, content, created_at) VALUES (?, ?, ?, ?)`, uid, requestID, notice, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -134,7 +134,20 @@ func (h *Chat) setSettings(ctx context.Context, uid string, session Session, cmd
 		return
 	}
 	old := *session.Config
-	next, ghost, err := parseSettings(cmd.Content, old)
+	var next engine.Config
+	var ghost bool
+	var notice string
+	if cmd.Type == "mode" {
+		if session.Lifecycle != "created" {
+			send(engineError(cmd.RequestID, &engine.Error{Code: "config_frozen", Message: "mode can only be changed before /start"}))
+			return
+		}
+		next, err = selectMode(cmd.Content, old)
+		notice = "Mode: " + next.Mode
+	} else {
+		next, ghost, err = parseSettings(cmd.Content, old)
+		notice = "Settings updated\n" + settingsSummary(next)
+	}
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
 		return
@@ -143,17 +156,19 @@ func (h *Chat) setSettings(ctx context.Context, uid string, session Session, cmd
 		send(noticeFrame{Type: "notice", RequestID: cmd.RequestID, Content: settingsSummary(old) + "\n" + setUsage, Persistent: false})
 		return
 	}
-	defer h.prepareActivity(uid)()
-	if session.Lifecycle == "started" {
-		err = h.engine.Configure(ctx, uid, old, next)
-	} else {
-		err = h.engine.Prepare(ctx, uid, next)
+	if cmd.Type != "mode" {
+		defer h.prepareActivity(uid)()
+		if session.Lifecycle == "started" {
+			err = h.engine.Configure(ctx, uid, old, next)
+		} else {
+			err = h.engine.Prepare(ctx, uid, next)
+		}
 	}
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
 		return
 	}
-	if err := h.store.saveSettings(ctx, uid, cmd.RequestID, next); err != nil {
+	if err := h.store.saveConfigNotice(ctx, uid, cmd.RequestID, next, notice); err != nil {
 		if session.Lifecycle == "started" {
 			// The request may already be cancelled. Roll back with a fresh deadline.
 			rollbackCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

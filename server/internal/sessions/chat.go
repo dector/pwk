@@ -120,6 +120,7 @@ func sessionHelp(requestID string, session Session) helpFrame {
 	if session.Lifecycle == "created" {
 		commands = append(commands,
 			helpCommand{Command: "/start", Description: "Start the session"},
+			helpCommand{Command: modeCommand, Description: "Choose whether to load AGENTS.md at startup"},
 			helpCommand{Command: "/+tool <read|bash|edit|write>", Description: "Enable one basic tool"},
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
 	}
@@ -409,7 +410,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(engineError(cmd.RequestID, err))
 		return
 	}
-	if cmd.Type == "set" {
+	if cmd.Type == "submit" {
+		if fields := strings.Fields(cmd.Content); len(fields) > 0 && fields[0] == "/mode" {
+			cmd.Type = "mode"
+		}
+	}
+	if cmd.Type == "set" || cmd.Type == "mode" {
 		h.setSettings(callCtx, uid, session, cmd, send)
 		return
 	}
@@ -427,7 +433,20 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		return
 	}
 	if cmd.Type == "start" {
-		committed := session.Lifecycle == "started"
+		if session.Lifecycle == "started" {
+			send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
+			return
+		}
+		config, err := resolveStartConfig(*session.Config)
+		if err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
+		}
+		if err := h.engine.Prepare(callCtx, uid, config); err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
+		}
+		committed := false
 		defer func() {
 			if committed {
 				return
@@ -436,22 +455,18 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			// worker so a failed start cannot freeze the preview's old settings.
 			releaseCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
-			if err := h.engine.Release(releaseCtx, uid, *session.Config); err != nil {
+			if err := h.engine.Release(releaseCtx, uid, config); err != nil {
 				slog.Error("release failed session preparation", "uid", uid, "error", err)
 			}
 		}()
-		if err := h.engine.Prepare(callCtx, uid, *session.Config); err != nil {
-			send(engineError(cmd.RequestID, err))
-			return
-		}
 		// Activate before committing lifecycle. No work is submitted by Subscribe.
-		sub, err := h.engine.Subscribe(callCtx, uid, *session.Config)
+		sub, err := h.engine.Subscribe(callCtx, uid, config)
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}
 		sub.Cancel()
-		if _, err := h.store.Start(callCtx, uid); err != nil {
+		if _, err := h.store.Start(callCtx, uid, config); err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}

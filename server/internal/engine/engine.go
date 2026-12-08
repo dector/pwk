@@ -68,6 +68,7 @@ type Config struct {
 	CWD           string   `json:"cwd"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
+	Mode          string   `json:"mode,omitempty"`
 	SystemPrompt  string   `json:"system_prompt"`
 	ThinkingLevel string   `json:"thinking_level"`
 }

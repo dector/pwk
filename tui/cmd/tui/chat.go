@@ -427,7 +427,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			kind = "add_basic"
 		} else if text == "/start" {
 			kind = "start"
-		} else if c.session.Lifecycle == "created" {
+		} else if parts[0] != "/mode" && c.session.Lifecycle == "created" {
 			c.notice = "Preview only; type /start to start this session"
 			return m, nil
 		}
@@ -466,11 +466,18 @@ func (c *chatScreen) configLines() []string {
 		}
 		return strings.Join(values, ", ")
 	}
+	agentMode := config.Mode
+	if agentMode == "" {
+		agentMode = "mini"
+	}
 	prompt := config.SystemPrompt
-	if prompt == "" {
+	if c.session.Lifecycle == "created" && agentMode == "normal" {
+		prompt = "AGENTS.md instructions will be loaded at /start"
+	} else if prompt == "" {
 		prompt = "none (no custom prompt)"
 	}
 	return append(lines,
+		"Mode: "+agentMode,
 		"Model: "+config.Provider+"/"+config.Model,
 		"Endpoint: "+config.BaseURL,
 		"Working directory: "+config.CWD,
@@ -487,7 +494,7 @@ func (m model) chatView() tea.View {
 	var lines []string
 	if c.session.Lifecycle == "created" && !c.showInfo && !c.showHelp && !c.showTools {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
-		preview = append(preview, "", "Type /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
+		preview = append(preview, "", "Type /mode <mini|normal> for instructions; /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
 		for _, line := range preview {
 			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
 		}

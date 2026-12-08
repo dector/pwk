@@ -281,15 +281,20 @@ func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Sess
 	return session, err
 }
 
-// Start marks a configured session as started, preserving timestamps on retries.
-func (s *Store) Start(ctx context.Context, uid string) (Session, error) {
+// Start saves the resolved configuration together with the lifecycle transition.
+func (s *Store) Start(ctx context.Context, uid string, config engine.Config) (Session, error) {
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return Session{}, err
+	}
 	now := time.Now().UTC().Format(timestampLayout)
 	return scanSession(s.db.QueryRowContext(ctx, `
 		UPDATE sessions SET
 			updated_at = CASE WHEN lifecycle = 'started' THEN updated_at ELSE ? END,
+			config = CASE WHEN lifecycle = 'started' THEN config ELSE ? END,
 			lifecycle = 'started'
 		WHERE uid = ? AND deleted_at IS NULL AND config IS NOT NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, now, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, now, string(configJSON), uid))
 }
 
 // EnsureConfig freezes a legacy session's preview without overwriting an existing snapshot.

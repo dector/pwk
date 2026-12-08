@@ -328,7 +328,7 @@ func (w *Worker) Prepare(ctx context.Context, id string, config Config) error {
 
 func sameConfig(a, b Config) bool {
 	return a.Provider == b.Provider && a.Model == b.Model && a.BaseURL == b.BaseURL &&
-		a.CWD == b.CWD && a.SystemPrompt == b.SystemPrompt && a.ThinkingLevel == b.ThinkingLevel &&
+		a.CWD == b.CWD && a.Mode == b.Mode && a.SystemPrompt == b.SystemPrompt && a.ThinkingLevel == b.ThinkingLevel &&
 		slices.Equal(a.Tools, b.Tools) && slices.Equal(a.Skills, b.Skills)
 }
 
