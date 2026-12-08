@@ -302,6 +302,9 @@ func (m model) historyView() tea.View {
 		lines = lines[:min(m.height, len(lines))]
 	}
 	view.Content = strings.Join(lines, "\n")
+	if m.rename != nil {
+		return m.renderRenameDialog(s, view)
+	}
 	if m.menuUID != "" {
 		view.Content = m.renderHuddleMenu(s, view.Content)
 	}

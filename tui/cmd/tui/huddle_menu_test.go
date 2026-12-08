@@ -26,10 +26,10 @@ func TestHuddleMenuKeys(t *testing.T) {
 	if m.menuUID != "two" {
 		t.Fatal("Ctrl+, did not open the menu for the selected huddle")
 	}
-	for _, key := range []tea.KeyPressMsg{{Code: 'j'}, {Code: 'k'}, {Code: tea.KeyUp}} {
+	for i, key := range []tea.KeyPressMsg{{Code: 'j'}, {Code: 'k'}, {Code: tea.KeyUp}} {
 		press(key)
-		if m.selected != 1 || m.menuIndex != 0 {
-			t.Fatal("navigation should stay on the only menu item, not move the huddle list")
+		if m.selected != 1 || m.menuIndex != (i+1)%2 {
+			t.Fatal("navigation should move through menu items, not the huddle list")
 		}
 	}
 	if cmd := press(tea.KeyPressMsg{Code: tea.KeyEscape}); m.menuUID != "" || cmd != nil {
@@ -91,11 +91,11 @@ func TestHuddleMenuOverlay(t *testing.T) {
 	if len(lines) != 24 || !strings.Contains(lines[11], "› Archive ›") || !strings.Contains(lines[11], "A ··   ┃") {
 		t.Fatalf("missing archive action or shortcut:\n%s", content)
 	}
-	if !strings.Contains(lines[12], "┃"+strings.Repeat(" ", menuWidth-2)+"┃") || !strings.Contains(lines[13], "┃   ↑/↓ Select") {
+	if !strings.Contains(lines[13], "┃"+strings.Repeat(" ", menuWidth-2)+"┃") || !strings.Contains(lines[14], "┃   ↑/↓ Select") {
 		t.Fatalf("expected a blank line before navigation hints:\n%s", content)
 	}
 	if strings.Index(lines[8], "╭") != (m.width-menuWidth)/2 || !strings.Contains(lines[8], "╾ Terminal s · one ╼") ||
-		!strings.Contains(lines[10], "┃   HUDDLE") || !strings.Contains(lines[14], "╯") {
+		!strings.Contains(lines[10], "┃   HUDDLE") || !strings.Contains(lines[15], "╯") {
 		t.Fatalf("expected a centered Huddle popup with a truncated title and category:\n%s", content)
 	}
 	if strings.Contains(content, "Esc") || !strings.Contains(content, "Ctrl+, menu") || lines[0] != base[0] || lines[23] != base[23] {

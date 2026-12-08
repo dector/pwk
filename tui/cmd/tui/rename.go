@@ -1,0 +1,205 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+type renameDialog struct {
+	uid, title string
+	cursor     int
+	saving     bool
+	err        error
+}
+
+type huddleRenamed struct {
+	huddle huddle
+	err    error
+}
+
+func (d *renameDialog) insertText(text string) {
+	title := []rune(d.title)
+	insert := plain(text)
+	d.title = string(title[:d.cursor]) + insert + string(title[d.cursor:])
+	d.cursor += len([]rune(insert))
+}
+
+func (m model) updateRenameDialog(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	d := m.rename
+	pressed := key.String()
+	if pressed == "ctrl+c" || pressed == "ctrl+q" {
+		m.git.stop()
+		return m, tea.Quit
+	}
+	if d.saving {
+		return m, nil
+	}
+	title := []rune(d.title)
+	switch pressed {
+	case "esc":
+		m.rename = nil
+	case "enter":
+		value := strings.TrimSpace(d.title)
+		if value == "" {
+			d.err = fmt.Errorf("title is required")
+			return m, nil
+		}
+		d.saving, d.err = true, nil
+		return m, m.renameHuddle(d.uid, value)
+	case "left":
+		d.cursor = max(0, d.cursor-1)
+	case "right":
+		d.cursor = min(len(title), d.cursor+1)
+	case "home", "ctrl+a":
+		d.cursor = 0
+	case "end", "ctrl+e":
+		d.cursor = len(title)
+	case "backspace":
+		if d.cursor > 0 {
+			d.title = string(title[:d.cursor-1]) + string(title[d.cursor:])
+			d.cursor--
+		}
+	case "delete":
+		if d.cursor < len(title) {
+			d.title = string(title[:d.cursor]) + string(title[d.cursor+1:])
+		}
+	case "ctrl+u":
+		d.title, d.cursor = "", 0
+	default:
+		if key.Text != "" {
+			d.insertText(key.Text)
+		}
+	}
+	return m, nil
+}
+
+func (m model) renameHuddle(uid, title string) tea.Cmd {
+	return func() tea.Msg {
+		var result huddleRenamed
+		result.huddle, result.err = m.patchHuddleTitle(uid, title)
+		return result
+	}
+}
+
+func (m model) patchHuddleTitle(uid, title string) (huddle, error) {
+	body, err := json.Marshal(struct {
+		Title string `json:"title"`
+	}{Title: title})
+	if err != nil {
+		return huddle{}, err
+	}
+	endpoint := m.serverURL + "/huddles/" + url.PathEscape(uid)
+	req, err := http.NewRequest(http.MethodPatch, endpoint, strings.NewReader(string(body)))
+	if err != nil {
+		return huddle{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := m.client.Do(req)
+	if err != nil {
+		return huddle{}, err
+	}
+	defer res.Body.Close()
+	decoder := json.NewDecoder(io.LimitReader(res.Body, 8<<20))
+	if res.StatusCode != http.StatusOK {
+		var problem struct {
+			Error string `json:"error"`
+		}
+		if decoder.Decode(&problem) == nil && problem.Error != "" {
+			return huddle{}, fmt.Errorf("%s", problem.Error)
+		}
+		return huddle{}, fmt.Errorf("rename failed: server returned %s", res.Status)
+	}
+	var renamed huddle
+	if err := decoder.Decode(&renamed); err != nil {
+		return huddle{}, fmt.Errorf("rename response unreadable: %w", err)
+	}
+	return renamed, nil
+}
+
+func (m model) renderRenameDialog(s *screen, view tea.View) tea.View {
+	d := m.rename
+	width, height := min(56, s.width), max(1, m.height)
+	inset, space := 0, height
+	boxed := width >= 8 && height >= 5
+	var rows []string
+	border := func(text string) string { return s.paint(text, ansi.AttrBrightWhiteForegroundColor) }
+	if boxed {
+		inset, space = 2, height-2
+		top := "╭" + strings.Repeat("━", width-2) + "╮"
+		if width >= 14 {
+			top = "╭━╾ Rename ╼" + strings.Repeat("━", width-13) + "╮"
+		}
+		rows = append(rows, border(top))
+	}
+	inner := width - 2*inset
+	row := func(text string) {
+		text = ansi.Truncate(text, inner, "…")
+		text += strings.Repeat(" ", inner-ansi.StringWidth(text))
+		if boxed {
+			text = border("┃") + " " + text + " " + border("┃")
+		}
+		rows = append(rows, text)
+		space--
+	}
+	if space > 1 {
+		row(s.bold("Title"))
+	}
+	inputRow := len(rows)
+	title := []rune(d.title)
+	input, column := composerCursorLine(string(title[:d.cursor]), string(title[d.cursor:]), inner)
+	row(s.paint(input+strings.Repeat(" ", inner-ansi.StringWidth(input)), 4))
+
+	var status string
+	if d.saving {
+		status = s.muted("Saving…")
+	} else if d.err != nil {
+		status = s.failure(d.err)
+	}
+	previewRows := space
+	if status != "" {
+		previewRows--
+	}
+	if previewRows > 0 {
+		switch {
+		case m.preview.First != nil && m.preview.First.Role == "user":
+			text := plain(m.preview.First.Text)
+			lines := strings.Split(ansi.Wrap(text, inner, ""), "\n")
+			limit := min(6, previewRows)
+			if len(lines) > limit {
+				lines = lines[:limit]
+				lines[limit-1] = ansi.Truncate(lines[limit-1], inner-1, "") + "…"
+			}
+			for _, line := range lines {
+				row(line)
+			}
+		case m.preview.cancel != nil:
+			row(s.muted("Loading first message…"))
+		case m.preview.err != nil:
+			row(s.muted("First message unavailable"))
+		default:
+			row(s.muted("No messages yet"))
+		}
+	}
+	if status != "" && space > 0 {
+		row(status)
+	}
+	if boxed {
+		rows = append(rows, border("╰"+strings.Repeat("━", width-2)+"╯"))
+	}
+	x, y := (s.width-width)/2, (height-len(rows))/2
+	popup := lipgloss.NewLayer(strings.Join(rows, "\n")).X(x).Y(y).Z(1)
+	view.Content = lipgloss.NewCompositor(lipgloss.NewLayer(view.Content), popup).Render()
+	if !d.saving {
+		view.Cursor = tea.NewCursor(x+inset+column, y+inputRow)
+		view.Cursor.Shape, view.Cursor.Blink = tea.CursorBar, false
+	}
+	return view
+}

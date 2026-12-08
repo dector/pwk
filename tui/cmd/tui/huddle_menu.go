@@ -37,6 +37,7 @@ const (
 	confirmArchiveAction huddleMenuAction = iota
 	cancelArchiveAction
 	archiveAction
+	renameAction
 )
 
 type huddleMenuItem struct {
@@ -48,7 +49,7 @@ func (m model) huddleMenuItems() []huddleMenuItem {
 	if m.confirmArchive {
 		return []huddleMenuItem{{"Cancel", "N", cancelArchiveAction}, {"Archive", "Y", archiveAction}}
 	}
-	return []huddleMenuItem{{"Archive", "A", confirmArchiveAction}}
+	return []huddleMenuItem{{"Archive", "A", confirmArchiveAction}, {"Rename", "r", renameAction}}
 }
 
 func (m *model) closeHuddleMenu() {
@@ -94,6 +95,15 @@ func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd
 	case archiveAction:
 		m.archiving = true
 		return m, m.archiveHuddle(m.menuUID)
+	case renameAction:
+		for _, h := range m.huddles {
+			if h.UID == m.menuUID {
+				title := plain(h.Title)
+				m.rename = &renameDialog{uid: h.UID, title: title, cursor: len([]rune(title))}
+				break
+			}
+		}
+		m.closeHuddleMenu()
 	}
 	return m, nil
 }

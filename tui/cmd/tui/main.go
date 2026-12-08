@@ -67,6 +67,7 @@ type model struct {
 	height          int
 	offset          int
 	form            *createForm
+	rename          *renameDialog
 	selected        int
 	selectUID       string
 	chat            *chatScreen
@@ -216,6 +217,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)
+		} else if m.rename != nil && !m.rename.saving {
+			m.rename.insertText(msg.Content)
+		}
+	case huddleRenamed:
+		if m.rename == nil || !m.rename.saving {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.rename.saving, m.rename.err = false, msg.err
+			return m, nil
+		}
+		m.rename = nil
+		for i := range m.huddles {
+			if m.huddles[i].UID == msg.huddle.UID {
+				m.huddles[i].Title, m.huddles[i].UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
+				break
+			}
 		}
 	case huddleCompleted:
 		c := m.chat
@@ -300,6 +318,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.form != nil {
 			return m.updateCreateForm(msg)
+		}
+		if m.rename != nil {
+			return m.updateRenameDialog(msg)
 		}
 		if m.menuUID != "" {
 			return m.updateHuddleMenu(msg)
