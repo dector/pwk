@@ -348,8 +348,8 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 			}
 			continue
 		}
-		if id, status := strings.Index(view, "  ID: huddle-id"), strings.Index(view, "  Status: started"); id < 0 || status < 0 || id >= status {
-			t.Errorf("at %d columns: expected ID before status in the sidebar:\n%s", width, view)
+		if id, cwd := strings.Index(view, "huddle-id ID\n"), strings.Index(view, "/workspace Cwd\n"); id < 0 || cwd < 0 || id >= cwd {
+			t.Errorf("at %d columns: expected ID before Cwd in the sidebar:\n%s", width, view)
 		}
 		if strings.Count(view, "/workspace") != 1 {
 			t.Errorf("at %d columns: expected the working directory only in the sidebar:\n%s", width, view)
@@ -364,7 +364,7 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
 			}
 		}
-		for _, want := range []string{"✧ pwk", "Model: example/test-model", "Reasoning: medium", "Context: ~24k / 128k (19%)", "Directory: /workspace"} {
+		for _, want := range []string{"✧ pwk", "    example/test-model Model", "                medium Reason", "     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
 			if !slices.Contains(sidebar, want) {
 				t.Errorf("at %d columns: missing or misaligned sidebar field %q", width, want)
 			}
@@ -392,13 +392,13 @@ func TestSidebarContextFollowsState(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = m.updateSocket(socketEvent{event: event})
-		if view := m.chatView().Content; !strings.Contains(view, "  Context: "+tc.want) {
+		if view := m.chatView().Content; !strings.Contains(view, " "+tc.want+" Context\n") {
 			t.Errorf("after %s, expected context %q in:\n%s", tc.event, tc.want, view)
 		}
 	}
 	c.huddle.Lifecycle = "created"
 	c.state.ContextUsage = &contextUsage{Tokens: 1000, ContextWindow: 128_000}
-	if view := m.chatView().Content; !strings.Contains(view, "  Context: —") {
+	if view := m.chatView().Content; !strings.Contains(view, " — Context\n") {
 		t.Errorf("preview should not display context usage:\n%s", view)
 	}
 }
@@ -422,7 +422,7 @@ func TestSidebarSkillsFollowHuddleConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = m.updateSocket(socketEvent{event: event})
-		if view := m.chatView().Content; !strings.Contains(view, "  Skills: "+tc.want+"\n") {
+		if view := m.chatView().Content; !strings.Contains(view, " "+tc.want+" Skills\n") {
 			t.Errorf("after %s, expected skills %q in:\n%s", tc.huddle, tc.want, view)
 		}
 	}

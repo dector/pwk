@@ -651,15 +651,18 @@ func compactTokens(tokens int64) string {
 }
 
 func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
+	const valueWidth = huddleSidebarWidth - 1 - len("Context") // Longest label.
+	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
 	field := func(label, value string) string {
 		if value == "" {
 			value = "—"
 		}
-		return s.muted(label+": ") + plain(value)
-	}
-	status, directory := c.huddle.Lifecycle, c.huddle.CWD
-	if status == "created" {
-		status = "preview"
+		value = ansi.Truncate(plain(value), valueWidth, "…")
+		padding := strings.Repeat(" ", valueWidth-ansi.StringWidth(value))
+		if s.styled {
+			value = valueStyle.Styled(value)
+		}
+		return padding + value + " " + s.muted(label)
 	}
 	var model, reasoning, skills string
 	if config := c.huddle.Config; config != nil {
@@ -673,7 +676,7 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 		}
 	}
 	var usage string
-	if u := c.state.ContextUsage; status != "preview" && u != nil && u.ContextWindow > 0 {
+	if u := c.state.ContextUsage; c.huddle.Lifecycle != "created" && c.huddle.Lifecycle != "preview" && u != nil && u.ContextWindow > 0 {
 		percent := 100 * float64(u.Tokens) / float64(u.ContextWindow)
 		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), percent)
 	}
@@ -681,11 +684,10 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 		s.galaxyLogo(logoReady) + " " + s.pwkWordmark(),
 		"",
 		field("ID", c.huddle.UID),
-		field("Status", status),
+		field("Cwd", c.huddle.CWD),
 		field("Model", model),
-		field("Reasoning", reasoning),
+		field("Reason", reasoning),
 		field("Context", usage),
-		field("Directory", directory),
 		field("Skills", skills),
 	}
 }

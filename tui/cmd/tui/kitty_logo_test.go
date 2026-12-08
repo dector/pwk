@@ -60,7 +60,7 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 	if !strings.HasPrefix(rows[1], " "+cells+" /pwk") {
 		t.Fatalf("expected the galaxy logo before the chat wordmark: %q", rows[1])
 	}
-	if !strings.HasSuffix(rows[0], " pwk") || !strings.HasSuffix(rows[1], " /pwk") || !strings.HasSuffix(rows[2], "  ID: test-id") {
+	if !strings.HasSuffix(rows[0], " pwk") || !strings.HasSuffix(rows[1], " /pwk") || !strings.HasSuffix(rows[2], "  test-id ID") {
 		t.Fatalf("expected logo and title above the ID, separated by a blank row: %q", rows[:3])
 	}
 	m.chat.showInfo = true
