@@ -777,6 +777,10 @@ func (m model) chatView() tea.View {
 		s.line(line)
 	}
 	status := c.state.Status
+	// The composer already signals whether the assistant is working.
+	if status == "idle" || status == "running" {
+		status = ""
+	}
 	if c.session.Lifecycle == "created" {
 		status = "Preview"
 	}
@@ -789,21 +793,25 @@ func (m model) chatView() tea.View {
 	if c.activity == "preparing" {
 		status = "preparing"
 	}
+	var statusParts []string
+	if status != "" {
+		statusParts = append(statusParts, status)
+	}
 	if c.ready && c.session.Lifecycle == "created" && c.preset != "" {
-		status += " · Preset: " + c.preset + " · Ctrl+P to switch"
+		statusParts = append(statusParts, "Preset: "+c.preset, "Ctrl+P to switch")
 	}
 	if c.pending != nil {
 		if c.activity == "preparing" {
-			status += " · validating settings and initializing"
+			statusParts = append(statusParts, "validating settings and initializing")
 		} else {
-			status += " · unacknowledged request (Ctrl+T retry)"
+			statusParts = append(statusParts, "unacknowledged request (Ctrl+T retry)")
 		}
 	}
 	if c.state.Error != "" {
-		status += " · " + c.state.Error
+		statusParts = append(statusParts, c.state.Error)
 	}
 	if m.height >= 3 {
-		s.line(s.accent(plain(status)))
+		s.line(s.accent(plain(strings.Join(statusParts, " · "))))
 	}
 	if m.height >= 2 {
 		s.line(s.muted(plain(c.notice)))

@@ -164,6 +164,29 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 }
 
+func TestChatFooterOmitsRoutineStatus(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := &chatScreen{ready: true, session: session{Lifecycle: "started"}}
+	m := model{chat: c, width: 65, height: 12}
+	for _, status := range []string{"idle", "running"} {
+		c.state.Status = status
+		view := m.chatView().Content
+		if strings.Contains(view, "\n"+status+"\n") {
+			t.Errorf("unexpected routine status in the footer: %s", status)
+		}
+	}
+	c.pending = &command{}
+	c.state.Error = "Session failed"
+	const detail = "unacknowledged request (Ctrl+T retry) · Session failed"
+	if view := m.chatView().Content; !strings.Contains(view, "\n"+detail+"\n") {
+		t.Fatalf("expected retry and error details in the footer:\n%s", view)
+	}
+	c.pending, c.state.Error, c.ready = nil, "", false
+	if view := m.chatView().Content; !strings.Contains(view, "\noffline\n") {
+		t.Fatalf("expected the offline status in the footer:\n%s", view)
+	}
+}
+
 func TestUserMessageTranscriptBackground(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")
