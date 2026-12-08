@@ -88,6 +88,8 @@ type chatScreen struct {
 
 	composerTop          int
 	composerManualScroll bool
+	showShortcuts        bool
+	shortcutsTop         int
 
 	animationFrame   int
 	animationPending bool
@@ -354,6 +356,9 @@ func (c *chatScreen) scrollBy(lines int) {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
+	if m.handleShortcutKey(key) {
+		return m, nil
+	}
 	draft, cursor := c.draft, c.cursor
 	defer func() {
 		if c.draft != draft || c.cursor != cursor {
@@ -822,18 +827,11 @@ func (m model) chatView() tea.View {
 		glyphColor = composerRainbow[c.animationFrame]
 	}
 	cursor := s.composer(composer, c.session.Config, glyphColor, backgroundWorking)
-	if m.height >= 4 {
-		escape := "interrupt"
-		if c.showInfo || c.showHelp || c.showTools {
-			escape = "close panel"
-		}
-		if c.showTools {
-			s.help("↑/↓", "select", "Enter", "result", "Esc", "close", "PgUp/Dn/Wheel", "scroll", "Ctrl+Q", "back")
-		} else {
-			s.help("Enter", "send", "Shift+Enter", "newline", "Ctrl+C", "clear", "Ctrl+D", "quit if empty", "/help", "commands", "/info", "info", "/tools", "tool results", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll")
-		}
-	}
 	view := s.view()
-	view.Cursor = cursor
+	if c.showShortcuts {
+		view.Content = m.renderShortcutDialog(s, view.Content)
+	} else {
+		view.Cursor = cursor
+	}
 	return view
 }

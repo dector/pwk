@@ -75,11 +75,11 @@ func TestChatComposerViewport(t *testing.T) {
 		t.Fatal("wheel outside the composer should scroll the transcript")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
-	if view := m.View(); view.Cursor == nil || view.Cursor.Position != (tea.Position{X: 8, Y: 21}) || !strings.HasPrefix(strings.Split(view.Content, "\n")[21], "┃ line 9 ") {
+	if view := m.View(); view.Cursor == nil || view.Cursor.Position != (tea.Position{X: 8, Y: 22}) || !strings.HasPrefix(strings.Split(view.Content, "\n")[22], "┃ line 9 ") {
 		t.Fatalf("navigating the draft should bring the cursor back into view:\n%s", view.Content)
 	}
 	m.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
-	if view := m.View(); view.Cursor == nil || view.Cursor.Position != (tea.Position{X: 2, Y: 15}) || !strings.HasPrefix(strings.Split(view.Content, "\n")[15], "┃ line 1 ") {
+	if view := m.View(); view.Cursor == nil || view.Cursor.Position != (tea.Position{X: 2, Y: 16}) || !strings.HasPrefix(strings.Split(view.Content, "\n")[16], "┃ line 1 ") {
 		t.Fatalf("moving to the start of the draft should scroll to the first row:\n%s", view.Content)
 	}
 	for height := 1; height <= 16; height++ {

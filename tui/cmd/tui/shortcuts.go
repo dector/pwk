@@ -1,0 +1,126 @@
+package main
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+var chatShortcuts = [...]struct{ key, action string }{
+	{"Ctrl+? / F1", "Toggle this dialog"},
+	{"Enter", "Send / open selected tool"},
+	{"Shift+Enter", "Insert a newline"},
+	{"↑ / ↓", "Move in draft / select a tool"},
+	{"Ctrl+C / Ctrl+U", "Clear draft"},
+	{"Ctrl+W", "Delete previous word"},
+	{"Ctrl+K", "Delete to end of line"},
+	{"Ctrl+A / Ctrl+E", "Go to start / end of draft"},
+	{"PgUp / PgDn / Wheel", "Scroll"},
+	{"Esc", "Interrupt / close panel"},
+	{"Ctrl+R", "Reconnect"},
+	{"Ctrl+T", "Retry unacknowledged request"},
+	{"Ctrl+P", "Switch preset before /start"},
+	{"Ctrl+Q", "Return to session history"},
+	{"Ctrl+D", "Quit with an empty draft"},
+	{"/help", "List session commands"},
+	{"/info", "Show session info"},
+	{"/tools", "Show tool results"},
+}
+
+func (m model) handleShortcutKey(key tea.KeyPressMsg) bool {
+	c := m.chat
+	pressed := key.Keystroke()
+	switch pressed {
+	case "ctrl+?", "ctrl+shift+?", "ctrl+shift+/", "f1":
+		c.showShortcuts = !c.showShortcuts
+		c.shortcutsTop = 0
+		return true
+	}
+	if !c.showShortcuts {
+		return false
+	}
+	switch pressed {
+	case "esc":
+		c.showShortcuts = false
+	case "up":
+		m.scrollShortcuts(-1)
+	case "down":
+		m.scrollShortcuts(1)
+	case "pgup":
+		m.scrollShortcuts(-m.shortcutDialogLayout().rows)
+	case "pgdown":
+		m.scrollShortcuts(m.shortcutDialogLayout().rows)
+	}
+	return true
+}
+
+type shortcutDialogLayout struct {
+	width, height, rows   int
+	boxed, header, footer bool
+}
+
+func (m model) shortcutDialogLayout() shortcutDialogLayout {
+	l := shortcutDialogLayout{width: clamp(m.width, 1, 54), height: max(1, m.height)}
+	l.boxed = l.width >= 8 && l.height >= 5
+	l.rows = l.height
+	if l.boxed {
+		l.rows -= 2
+	}
+	l.header, l.footer = l.rows >= 2, l.rows >= 3
+	if l.header {
+		l.rows--
+	}
+	if l.footer {
+		l.rows--
+	}
+	l.rows = min(l.rows, len(chatShortcuts))
+	return l
+}
+
+func (m model) scrollShortcuts(delta int) {
+	limit := len(chatShortcuts) - m.shortcutDialogLayout().rows
+	m.chat.shortcutsTop = clamp(min(m.chat.shortcutsTop, limit)+delta, 0, limit)
+}
+
+func (m model) renderShortcutDialog(s *screen, chat string) string {
+	l := m.shortcutDialogLayout()
+	inner := l.width
+	var rows []string
+	if l.boxed {
+		inner -= 4
+		rows = append(rows, s.accent("╭"+strings.Repeat("─", l.width-2)+"╮"))
+	}
+	row := func(text string) {
+		text = ansi.Truncate(text, inner, "…")
+		text += strings.Repeat(" ", inner-ansi.StringWidth(text))
+		if l.boxed {
+			text = s.accent("│") + " " + text + " " + s.accent("│")
+		}
+		rows = append(rows, text)
+	}
+	if l.header {
+		row(s.bold("Keyboard shortcuts"))
+	}
+	first := min(m.chat.shortcutsTop, len(chatShortcuts)-l.rows)
+	for _, shortcut := range chatShortcuts[first : first+l.rows] {
+		gap := 2
+		if inner >= 44 {
+			gap = 21 - ansi.StringWidth(shortcut.key)
+		}
+		row(s.accent(shortcut.key) + strings.Repeat(" ", gap) + shortcut.action)
+	}
+	if l.footer {
+		text := "Esc Close"
+		if l.rows < len(chatShortcuts) {
+			text += " · ↑/↓ Scroll"
+		}
+		row(s.muted(text))
+	}
+	if l.boxed {
+		rows = append(rows, s.accent("╰"+strings.Repeat("─", l.width-2)+"╯"))
+	}
+	popup := lipgloss.NewLayer(strings.Join(rows, "\n")).X((s.width - l.width) / 2).Y((l.height - len(rows)) / 2).Z(1)
+	return lipgloss.NewCompositor(lipgloss.NewLayer(chat), popup).Render()
+}

@@ -5,6 +5,11 @@ message and the latest saved message, separated by an ellipsis. It moves below
 the list on narrow terminals and doesn't open or resume the session. Press
 **Enter** to open the selected session or **N** to start a new one.
 
+## Chat shortcuts
+
+Press **Ctrl+?** (or **F1** if your terminal doesn't send Ctrl+?) to open the
+keyboard shortcuts dialog. Press **Esc** to close it.
+
 ## Preview presets
 
 New TUI sessions start in **Bare**: the default model, reasoning off, no tools,

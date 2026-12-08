@@ -89,7 +89,7 @@ type composerViewport struct {
 func (m model) chatLayout() (headerRows, room int, v composerViewport) {
 	c := m.chat
 	height := max(1, m.height)
-	footerRows := min(height, 4) // Status, notice, one composer row, and help.
+	footerRows := min(height, 3) // Status, notice, and one composer row.
 	v.boxed = m.width >= 5 && height >= 7
 	if v.boxed {
 		footerRows += 2

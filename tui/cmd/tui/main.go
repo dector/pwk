@@ -138,7 +138,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.PasteMsg:
 		if m.chat != nil {
-			m.chat.insert(msg.Content)
+			if !m.chat.showShortcuts {
+				m.chat.insert(msg.Content)
+			}
 		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)
 		}
@@ -173,11 +175,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseWheelMsg:
 		if m.chat != nil {
+			delta := 0
 			switch msg.Button {
 			case tea.MouseWheelUp:
-				m.scrollChatAt(msg.Y, -3)
+				delta = -3
 			case tea.MouseWheelDown:
-				m.scrollChatAt(msg.Y, 3)
+				delta = 3
+			}
+			if m.chat.showShortcuts {
+				m.scrollShortcuts(delta)
+			} else if delta != 0 {
+				m.scrollChatAt(msg.Y, delta)
 			}
 		}
 	case tea.KeyPressMsg:
