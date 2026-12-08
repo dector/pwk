@@ -34,6 +34,7 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	mux.HandleFunc("PATCH /huddles/{uid}", h.rename)
 	mux.HandleFunc("DELETE /huddles/{uid}", h.delete)
 	mux.HandleFunc("POST /huddles/{uid}/archive", h.archive)
+	mux.HandleFunc("POST /huddles/{uid}/complete", h.complete)
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +98,16 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "archived must be false, true, or all")
 		return
 	}
-	huddles, err := h.store.List(r.Context(), filter)
+	completedOnly := false
+	switch r.URL.Query().Get("completed") {
+	case "":
+	case "true":
+		completedOnly = true
+	default:
+		writeError(w, http.StatusBadRequest, "completed must be true or omitted")
+		return
+	}
+	huddles, err := h.store.List(r.Context(), filter, completedOnly)
 	if err != nil {
 		internalError(w, err)
 		return
@@ -198,6 +208,26 @@ func (h *handler) archive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, huddle)
+}
+
+func (h *handler) complete(w http.ResponseWriter, r *http.Request) {
+	uid := r.PathValue("uid")
+	unlock, err := h.store.tryLockHuddle(uid)
+	if err != nil {
+		writeError(w, http.StatusConflict, "huddle is busy")
+		return
+	}
+	defer unlock()
+	err = h.store.Complete(r.Context(), uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "huddle not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *handler) delete(w http.ResponseWriter, r *http.Request) {

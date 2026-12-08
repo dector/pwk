@@ -26,6 +26,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+Q", "Return to huddle history"},
 	{"Ctrl+D", "Quit with an empty draft"},
 	{"/help", "List huddle commands"},
+	{"/new", "Complete huddle and open the new huddle form"},
 	{"/info", "Show huddle info"},
 	{"/tools", "Show tool results"},
 }

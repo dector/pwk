@@ -200,14 +200,14 @@ func (m *model) loadHistorySelection() tea.Cmd {
 }
 
 func (m model) refreshHistory() (tea.Model, tea.Cmd) {
-	m.loading, m.err = true, nil
+	m.loading, m.err, m.historyDirty = true, nil, false
 	m.preview.stop()
 	m.git.stop()
 	return m, m.fetchHuddles()
 }
 
-func (m model) switchHistory(archived bool) (tea.Model, tea.Cmd) {
-	m.showArchived = archived
+func (m model) switchHistory(archived, completed bool) (tea.Model, tea.Cmd) {
+	m.showArchived, m.showCompleted = archived, completed
 	m.huddles, m.selected, m.offset = nil, 0, 0
 	return m.refreshHistory()
 }
@@ -218,6 +218,8 @@ func (m model) historyView() tea.View {
 		heading := s.pwkLogo(m.kittyLogo && m.kittyLogoReady)
 		if m.showArchived {
 			heading += s.muted(" · Archived huddles")
+		} else if m.showCompleted {
+			heading += s.muted(" · Completed huddles")
 		}
 		if label := plain(historyServerLabel(m.serverURL)); label != "" {
 			if gap := s.width - ansi.StringWidth(heading) - ansi.StringWidth(label); gap >= 2 {
@@ -285,13 +287,13 @@ func (m model) historyView() tea.View {
 		s.line("")
 	}
 	footer := "Ctrl+R refresh · Ctrl+Q quit"
-	if m.showArchived {
+	if m.showArchived || m.showCompleted {
 		footer = "Esc back · " + footer
 		if hasSelection {
 			footer = "↑↓ move · Enter open · " + footer
 		}
 	} else if hasSelection {
-		footer = "↑↓ move · Enter open · N new · va archived · Ctrl+, menu · " + footer
+		footer = "↑↓ move · Enter open · N new · vc completed · va archived · Ctrl+, menu · " + footer
 	}
 	s.line(s.muted(footer))
 	view := s.view()
@@ -340,9 +342,11 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 	hint := func(key, label string) string {
 		return s.paint(key, 94) + s.muted(" - "+label)
 	}
-	lines := []string{s.bold("No huddles available"), hint("N", "create"), hint("va", "view archived")}
+	lines := []string{s.bold("No huddles available"), hint("N", "create"), hint("va", "view archived"), hint("vc", "view completed")}
 	if m.showArchived {
 		lines = []string{s.bold("No archived huddles"), hint("Esc", "back")}
+	} else if m.showCompleted {
+		lines = []string{s.bold("No completed huddles"), hint("Esc", "back")}
 	}
 	lines = lines[:min(rows, len(lines))]
 	centered := make([]string, (rows-len(lines))/2)
@@ -364,6 +368,9 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 		title := strings.TrimSpace(plain(item.Title))
 		if title == "" {
 			title = "Untitled huddle"
+		}
+		if item.Completed {
+			title = "✓ " + title
 		}
 		date := ""
 		if l.listWidth >= 28 && !item.CreatedAt.IsZero() {

@@ -22,7 +22,7 @@ type createForm struct {
 
 type huddleCreated struct {
 	huddle huddle
-	err     error
+	err    error
 }
 
 func (f *createForm) value() *string {
@@ -53,6 +53,9 @@ func (m model) updateCreateForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.form = nil
+		if m.historyDirty {
+			return m.refreshHistory()
+		}
 	case "tab", "shift+tab", "up", "down":
 		f.field = 1 - f.field
 		f.cursor = len([]rune(*f.value()))

@@ -39,6 +39,7 @@ type huddle struct {
 	Title     string         `json:"title"`
 	CWD       string         `json:"cwd"`
 	Lifecycle string         `json:"lifecycle"`
+	Completed bool           `json:"completed"`
 	Config    *huddleConfig  `json:"config"`
 	Notices   []systemNotice `json:"notices"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -55,7 +56,9 @@ type model struct {
 	client          *http.Client
 	huddles         []huddle
 	showArchived    bool
-	archivePrefix   bool
+	showCompleted   bool
+	viewPrefix      bool
+	historyDirty    bool
 	loading         bool
 	err             error
 	width           int
@@ -88,6 +91,8 @@ func (m model) fetchHuddles() tea.Cmd {
 	endpoint := m.serverURL + "/huddles"
 	if m.showArchived {
 		endpoint += "?archived=true"
+	} else if m.showCompleted {
+		endpoint += "?completed=true"
 	}
 	return func() tea.Msg {
 		response, err := m.client.Get(endpoint)
@@ -187,12 +192,30 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
-			} else if !m.chat.showShortcuts {
+			} else if !m.chat.showShortcuts && !m.chat.completing {
 				m.chat.insert(msg.Content)
 			}
 		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)
 		}
+	case huddleCompleted:
+		c := m.chat
+		if c == nil || c.huddle.UID != msg.uid || !c.completing {
+			return m, nil
+		}
+		c.completing = false
+		if msg.err != nil {
+			c.notice = msg.err.Error()
+			return m, nil
+		}
+		c.draft, c.cursor, c.composerManualScroll = "", 0, false
+		c.disconnect()
+		m.chat = nil
+		m.showArchived, m.showCompleted = false, false
+		m.historyDirty = true
+		cwd := c.huddle.CWD
+		m.form = &createForm{cwd: cwd, cursor: len([]rune(cwd))}
+		return m, nil
 	case chatArchived:
 		c := m.chat
 		if c == nil || c.huddle.UID != msg.uid || c.palette == nil || !c.palette.archiving {
@@ -259,25 +282,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateHuddleMenu(msg)
 		}
 		key := msg.String()
-		archivePrefix := m.archivePrefix
-		m.archivePrefix = false
+		viewPrefix := m.viewPrefix
+		m.viewPrefix = false
 		switch key {
 		case "v":
-			m.archivePrefix = !m.loading && !m.archiving && !m.showArchived
+			m.viewPrefix = !m.loading && !m.archiving && !m.showArchived && !m.showCompleted
 		case "a":
-			if archivePrefix && !m.loading && !m.archiving {
-				return m.switchHistory(true)
+			if viewPrefix && !m.loading && !m.archiving {
+				return m.switchHistory(true, false)
+			}
+		case "c":
+			if viewPrefix && !m.loading && !m.archiving {
+				return m.switchHistory(false, true)
 			}
 		case "esc":
-			if m.showArchived && !m.loading {
-				return m.switchHistory(false)
+			if (m.showArchived || m.showCompleted) && !m.loading {
+				return m.switchHistory(false, false)
 			}
 		case menuKey:
 			if !m.showArchived && !m.loading && !m.archiving && len(m.huddles) > 0 {
 				m.menuUID = m.huddles[m.selected].UID
 			}
 		case "N":
-			if !m.loading && !m.showArchived {
+			if !m.loading && !m.showArchived && !m.showCompleted {
 				cwd, err := os.Getwd()
 				m.form = &createForm{cwd: cwd, cursor: len([]rune(cwd)), err: err}
 			}

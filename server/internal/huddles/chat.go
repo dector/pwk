@@ -111,6 +111,7 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 	commands := []helpCommand{
 		{Command: "/help", Description: "Show commands available in this huddle state"},
 		{Command: "/info", Description: "Show huddle configuration"},
+		{Command: "/new", Description: "Complete this huddle and open the new huddle form (TUI)"},
 		{Command: "/tools", Description: "Browse tool calls and load completed results (TUI)"},
 		{Command: "/set", Description: "Show current model, reasoning level, and settings usage"},
 		{Command: "/set model <model>", Description: "Change the model"},
@@ -490,8 +491,8 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(engineError(cmd.RequestID, err))
 		return
 	}
-	if cmd.Type == "submit" && huddle.Archived {
-		if _, err := h.store.SetArchived(callCtx, uid, false); err != nil {
+	if cmd.Type == "submit" && (huddle.Archived || huddle.Completed) {
+		if err := h.store.Reactivate(callCtx, uid); err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}

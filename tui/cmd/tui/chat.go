@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -82,6 +83,7 @@ type chatScreen struct {
 	cancel     context.CancelFunc
 	generation uint64
 	writing    bool
+	completing bool
 	pending    *command
 	notice     string
 	ghost      string
@@ -273,6 +275,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "activity":
 			c.activity = e.Activity
 		case "huddle":
+			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
 			c.huddle, c.preset = e.Huddle, e.Preset
 			for i := range m.huddles {
 				if m.huddles[i].UID == e.Huddle.UID {
@@ -362,8 +365,30 @@ func (c *chatScreen) scrollBy(lines int) {
 	}
 }
 
+type huddleCompleted struct {
+	uid string
+	err error
+}
+
+func (m model) completeHuddle(uid string) tea.Cmd {
+	return func() tea.Msg {
+		res, err := m.client.Post(m.serverURL+"/huddles/"+url.PathEscape(uid)+"/complete", "application/json", nil)
+		if err != nil {
+			return huddleCompleted{uid, fmt.Errorf("complete huddle: %w", err)}
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusNoContent {
+			return huddleCompleted{uid, fmt.Errorf("complete huddle: server returned %s", res.Status)}
+		}
+		return huddleCompleted{uid, nil}
+	}
+}
+
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
+	if c.completing {
+		return m, nil
+	}
 	if c.palette != nil || key.String() == menuKey {
 		return m, m.updateChatPalette(key)
 	}
@@ -379,6 +404,15 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.String() == "esc" && (c.showInfo || c.showHelp || c.showTools) {
 		c.showInfo, c.showHelp, c.showTools = false, false, false
 		return m, nil
+	}
+	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/new" {
+		if c.pending != nil || c.writing {
+			c.notice = "Wait for the current request before using /new"
+			return m, nil
+		}
+		c.completing = true
+		c.notice = "Completing huddle…"
+		return m, m.completeHuddle(c.huddle.UID)
 	}
 	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/info" {
 		c.showInfo = !c.showInfo
@@ -426,8 +460,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		c.disconnect()
 		m.chat = nil
-		if m.showArchived {
-			// Sending a message in an archived huddle can move it back to the active list.
+		if m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty {
+			// An accepted message can move this huddle back to the active group.
 			return m.refreshHistory()
 		}
 		cmd := m.loadHistorySelection()
