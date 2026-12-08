@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type createForm struct {
@@ -124,26 +125,146 @@ func (m model) createSession(cwd, title string) tea.Cmd {
 func (m model) createFormView() tea.View {
 	f := m.form
 	s := newScreen(m.width)
-	s.header("New session", m.serverURL)
-	for i, field := range []struct{ label, value string }{
-		{"Working directory (on server)", f.cwd},
-		{"Title (optional)", f.title},
-	} {
-		before, after := field.value, ""
-		if f.field == i {
-			runes := []rune(field.value)
-			before, after = string(runes[:f.cursor]), string(runes[f.cursor:])
-		}
-		s.field(field.label, before, after, f.field == i)
-		s.line("")
+	width := min(56, s.width)
+	if s.width >= 24 {
+		width = min(width, s.width-4)
 	}
+	left := (s.width - width) / 2
+	// Keep room for the fields and shortcuts when the terminal is very short.
+	boxed := width >= 9 && m.height >= 11
+	spacious := m.height >= 16
+	gold := ansi.NewStyle().ForegroundColor(composerGold)
+	accent := func(text string) string {
+		if s.styled {
+			return gold.Styled(text)
+		}
+		return text
+	}
+	rows := 0
+	row := func(text string) {
+		if text == "" {
+			s.line("")
+		} else {
+			s.line(strings.Repeat(" ", left) + ansi.Truncate(text, width, "…"))
+		}
+		rows++
+	}
+
+	row(s.bold("New chat"))
+	if spacious {
+		row(s.muted("Choose where this chat will work."))
+		row("")
+	}
+
+	var cursor *tea.Cursor
+	for i, field := range []struct {
+		label, placeholder, value string
+		required                  bool
+	}{
+		{"Working directory", "Path on the server", f.cwd, true},
+		{"Title", "Name this chat", f.title, false},
+	} {
+		focused := f.field == i && !f.submitting
+		inputWidth, labelWidth := width, width
+		border := s.muted
+		if focused {
+			border = accent
+		}
+		if boxed {
+			inputWidth -= 2
+			labelWidth -= 6 // Leave room for both corners, gaps, and at least one stroke on each side.
+		}
+		var marker string
+		if field.required {
+			marker = s.paint("*", 31)
+			labelWidth--
+		}
+		label := ansi.Truncate(field.label, labelWidth, "…")
+		if focused && s.styled {
+			label = gold.Bold().Styled(label)
+		} else {
+			label = s.bold(label)
+		}
+		label += marker
+		if boxed {
+			tail := strings.Repeat("─", width-5-ansi.StringWidth(label))
+			row(border("╭─ ") + label + border(" "+tail+"╮"))
+		} else {
+			row(label)
+		}
+		padding := min(2, (inputWidth-1)/2)
+		inner := inputWidth - 2*padding
+		content := ansi.Truncate(plain(field.value), inner, "…")
+		if focused {
+			runes := []rune(field.value)
+			before, after := plain(string(runes[:f.cursor])), plain(string(runes[f.cursor:]))
+			var column int
+			content, column = composerCursorLine(before, after, inner)
+			cursor = tea.NewCursor(left+(width-inputWidth)/2+padding+column, rows)
+			cursor.Shape, cursor.Blink = tea.CursorBar, false
+			if s.styled {
+				cursor.Color = composerGold
+			}
+		}
+		if field.value == "" {
+			content = s.muted(ansi.Truncate(field.placeholder, inner, "…"))
+		}
+		input := strings.Repeat(" ", padding) + content
+		if boxed {
+			input += strings.Repeat(" ", inputWidth-ansi.StringWidth(input))
+			row(border("│") + input + border("│"))
+			row(border("╰" + strings.Repeat("─", inputWidth) + "╯"))
+		} else {
+			row(input)
+		}
+		if spacious {
+			row("")
+		}
+	}
+
 	if f.submitting {
-		s.line(s.accent("◌ Creating session…"))
+		row(accent("Starting chat…"))
 	} else {
 		if f.err != nil {
-			s.line(s.failure(f.err))
+			row(s.failure(f.err))
 		}
-		s.help("Tab", "switch field", "Enter", "create", "Esc", "cancel")
+		var actions string
+		for i, shortcut := range []struct{ key, action string }{
+			{"Enter", "Start chat"}, {"Tab", "Next field"}, {"Esc", "Cancel"},
+		} {
+			key := shortcut.key
+			if s.styled {
+				bg, fg := ansi.RGBColor{R: 40, G: 40, B: 40}, ansi.RGBColor{R: 228, G: 223, B: 213}
+				if i == 0 {
+					bg, fg = composerGold, ansi.RGBColor{R: 32, G: 26, B: 18}
+				}
+				if width >= 24 {
+					key = " " + key + " "
+				}
+				key = ansi.NewStyle().Bold().BackgroundColor(bg).ForegroundColor(fg).Styled(key)
+			}
+			action := key + " " + shortcut.action
+			if actions != "" && ansi.StringWidth(actions+"  "+action) > width {
+				row(actions)
+				actions = ""
+			}
+			if actions != "" {
+				actions += "  "
+			}
+			actions += action
+		}
+		row(actions)
 	}
-	return s.view()
+	if spacious && m.serverURL != "" {
+		row(s.muted("Server · " + plain(m.serverURL)))
+	}
+
+	view := s.view()
+	top := max(0, (m.height-rows)/2)
+	view.Content = strings.Repeat("\n", top) + strings.TrimSuffix(view.Content, "\n")
+	if cursor != nil {
+		cursor.Position.Y += top
+		view.Cursor = cursor
+	}
+	return view
 }

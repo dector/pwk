@@ -72,46 +72,6 @@ func (s *screen) line(text string) {
 	s.WriteByte('\n')
 }
 
-func (s *screen) header(title, serverURL string) {
-	s.line(s.accent(title))
-	s.line(s.muted(plain(serverURL)))
-	s.line(s.muted(strings.Repeat("─", min(s.width, 80))))
-	s.line("")
-}
-
-func (s *screen) help(items ...string) {
-	var parts []string
-	for i := 0; i+1 < len(items); i += 2 {
-		parts = append(parts, s.accent(items[i])+" "+s.muted(items[i+1]))
-	}
-	s.line(strings.Join(parts, s.muted(" · ")))
-}
-
-func (s *screen) field(label, before, after string, focused bool) {
-	border := s.muted
-	if focused {
-		border = s.accent
-		label = "> " + label
-	}
-	// Keep the cursor visible when a path is wider than its input box.
-	inner := max(1, min(s.width, 80)-4)
-	content := plain(before)
-	if focused {
-		content = ansi.TruncateLeft(content, max(0, ansi.StringWidth(content)-(inner-1)), "")
-		content += s.accent("▏")
-	}
-	if focused {
-		content += ansi.Truncate(plain(after), max(0, inner-ansi.StringWidth(content)), "…")
-	} else {
-		content += plain(after)
-	}
-	content = ansi.Truncate(content, inner, "…")
-	content += strings.Repeat(" ", max(0, inner-ansi.StringWidth(content)))
-	s.line(border("╭─ " + label + " " + strings.Repeat("─", max(0, inner-ansi.StringWidth(label)-1)) + "╮"))
-	s.line(border("│ ") + content + border(" │"))
-	s.line(border("╰" + strings.Repeat("─", inner+2) + "╯"))
-}
-
 // Use a muted background with a matching foreground for contrast on both terminal themes.
 var userMessageStyle = ansi.NewStyle().
 	BackgroundColor(ansi.RGBColor{R: 28, G: 28, B: 28}).
