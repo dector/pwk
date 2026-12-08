@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"pwk/server/internal/engine"
 )
@@ -25,6 +26,7 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	mux.HandleFunc("POST /sessions", h.create)
 	mux.HandleFunc("GET /sessions", h.list)
 	mux.HandleFunc("GET /sessions/{uid}", h.get)
+	mux.HandleFunc("GET /sessions/{uid}/tool-results/{entryId}", h.toolResult)
 	mux.HandleFunc("PATCH /sessions/{uid}", h.rename)
 	mux.HandleFunc("DELETE /sessions/{uid}", h.delete)
 	mux.HandleFunc("POST /sessions/{uid}/archive", h.archive)
@@ -206,6 +208,61 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Results are fetched from Durable history, not the bounded live transcript.
+func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	entryID := r.PathValue("entryId")
+	if !engine.ValidEntryID(entryID) {
+		writeError(w, http.StatusBadRequest, "invalid result entry ID")
+		return
+	}
+	uid := r.PathValue("uid")
+	// This is a read, not a session mutation. Get provides a consistent config
+	// snapshot; a concurrent settings change is reported as a retryable conflict.
+	session, err := h.store.Get(r.Context(), uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	if session.Lifecycle != "started" || session.Config == nil {
+		writeError(w, http.StatusConflict, "session has not started")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	result, err := h.engine.ToolResult(ctx, uid, *session.Config, entryID)
+	if err != nil {
+		var engineErr *engine.Error
+		if errors.As(err, &engineErr) {
+			switch engineErr.Code {
+			case "not_found":
+				writeError(w, http.StatusNotFound, "tool result not found")
+				return
+			case "not_active", "busy":
+				writeError(w, http.StatusConflict, "session state changed; retry the lookup")
+				return
+			case "configuration":
+				writeError(w, http.StatusConflict, "session settings changed; retry the lookup")
+				return
+			case "result_too_large":
+				writeError(w, http.StatusRequestEntityTooLarge, "tool result exceeds response limit")
+				return
+			}
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			writeError(w, http.StatusGatewayTimeout, "tool result lookup timed out")
+			return
+		}
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func internalError(w http.ResponseWriter, err error) {

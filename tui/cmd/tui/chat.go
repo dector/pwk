@@ -15,11 +15,12 @@ import (
 )
 
 type chatMessage struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	Content   string `json:"content"`
-	Thinking  string `json:"thinking"`
-	Timestamp int64  `json:"timestamp"`
+	ID        string     `json:"id"`
+	Role      string     `json:"role"`
+	Content   string     `json:"content"`
+	Thinking  string     `json:"thinking"`
+	Timestamp int64      `json:"timestamp"`
+	ToolCalls []toolCall `json:"toolCalls,omitempty"`
 }
 type chatState struct {
 	Messages []chatMessage `json:"messages"`
@@ -57,6 +58,8 @@ type chatScreen struct {
 	scroll     int
 	showInfo   bool
 	showHelp   bool
+	showTools  bool
+	tools      toolPanel
 	helpState  string
 	help       []helpCommand
 	infoScroll int
@@ -100,6 +103,7 @@ func (c *chatScreen) disconnect() {
 		_ = c.conn.CloseNow()
 		c.conn = nil
 	}
+	c.tools.loading = nil
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
 }
@@ -223,7 +227,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				c.pending = nil
 				c.help, c.helpState = e.Commands, e.Lifecycle
-				c.showHelp, c.showInfo, c.infoScroll = true, false, 0
+				c.showHelp, c.showInfo, c.showTools, c.infoScroll = true, false, false, 0
 				c.notice = ""
 			}
 		case "notice":
@@ -291,7 +295,7 @@ func (c *chatScreen) insert(text string) {
 
 // Positive lines scroll down; chat offsets are measured from the bottom.
 func (c *chatScreen) scrollBy(lines int) {
-	if c.showInfo || c.showHelp {
+	if c.showInfo || c.showHelp || c.showTools {
 		c.infoScroll = max(0, c.infoScroll+lines)
 	} else {
 		c.scroll = max(0, c.scroll-lines)
@@ -300,16 +304,34 @@ func (c *chatScreen) scrollBy(lines int) {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if key.String() == "esc" && (c.showInfo || c.showHelp) {
-		c.showInfo, c.showHelp = false, false
+	if key.String() == "esc" && (c.showInfo || c.showHelp || c.showTools) {
+		c.showInfo, c.showHelp, c.showTools = false, false, false
 		return m, nil
 	}
 	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/info" {
 		c.showInfo = !c.showInfo
-		c.showHelp = false
+		c.showHelp, c.showTools = false, false
 		c.infoScroll = 0
 		c.draft, c.cursor = "", 0
 		return m, nil
+	}
+	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/tools" {
+		c.showTools = !c.showTools
+		c.showHelp, c.showInfo, c.infoScroll = false, false, 0
+		c.tools.follow = true
+		c.draft, c.cursor = "", 0
+		return m, nil
+	}
+	if c.showTools {
+		switch key.String() {
+		case "up", "down":
+			c.moveToolSelection(key.String() == "down")
+			return m, nil
+		case "enter":
+			if strings.TrimSpace(c.draft) == "" {
+				return m, m.expandTool()
+			}
+		}
 	}
 	r := []rune(c.draft)
 	switch key.String() {
@@ -416,7 +438,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		c.pending = &cmd
-		c.showInfo, c.showHelp = false, false
+		c.showInfo, c.showHelp, c.showTools = false, false, false
 		c.ghost = ""
 		c.notice, c.scroll = "Sending…", 0
 		return m, writeSocket(c, *c.pending)
@@ -463,69 +485,74 @@ func (m model) chatView() tea.View {
 	s := newScreen(m.width)
 	// Reserve composer and status space even in a short terminal.
 	var lines []string
-	if c.session.Lifecycle == "created" && !c.showInfo && !c.showHelp {
+	if c.session.Lifecycle == "created" && !c.showInfo && !c.showHelp && !c.showTools {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
 		preview = append(preview, "", "Type /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
 		for _, line := range preview {
 			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
 		}
 	}
-	c.markdown.prepare(m.width, s.styled, len(c.state.Messages))
-	noticeIndex := 0
-	appendNotice := func(notice systemNotice) {
-		lines = append(lines, s.muted("[system notice]"))
-		for _, line := range strings.Split(notice.Content, "\n") {
-			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+	if !c.showInfo && !c.showHelp && !c.showTools {
+		c.markdown.prepare(m.width, s.styled, len(c.state.Messages))
+		noticeIndex := 0
+		appendNotice := func(notice systemNotice) {
+			lines = append(lines, s.muted("[system notice]"))
+			for _, line := range strings.Split(notice.Content, "\n") {
+				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+			}
+			lines = append(lines, "")
 		}
-		lines = append(lines, "")
-	}
-	for index, message := range c.state.Messages {
-		// Notices arrive in creation order. Merge them without reordering the
-		// durable transcript or changing markdown cache indexes.
-		for noticeIndex < len(c.session.Notices) && message.Timestamp > 0 && !c.session.Notices[noticeIndex].CreatedAt.After(time.UnixMilli(message.Timestamp)) {
-			appendNotice(c.session.Notices[noticeIndex])
-			noticeIndex++
-		}
-		label := "[" + plain(message.Role) + "]"
-		switch message.Role {
-		case "user":
-			label = s.bold(label)
-		case "assistant":
-			label = s.accent(label)
-		default:
-			label = s.muted(label)
-		}
-		lines = append(lines, label)
-		if message.Role == "assistant" {
-			if message.Thinking != "" {
-				for _, line := range strings.Split(plain(message.Thinking), "\n") {
-					for _, wrapped := range strings.Split(ansi.Hardwrap(line, max(1, m.width), true), "\n") {
-						lines = append(lines, s.italic(wrapped))
+		for index, message := range c.state.Messages {
+			// Notices arrive in creation order. Merge them without reordering the
+			// durable transcript or changing markdown cache indexes.
+			for noticeIndex < len(c.session.Notices) && message.Timestamp > 0 && !c.session.Notices[noticeIndex].CreatedAt.After(time.UnixMilli(message.Timestamp)) {
+				appendNotice(c.session.Notices[noticeIndex])
+				noticeIndex++
+			}
+			label := "[" + plain(message.Role) + "]"
+			switch message.Role {
+			case "user":
+				label = s.bold(label)
+			case "assistant":
+				label = s.accent(label)
+			default:
+				label = s.muted(label)
+			}
+			lines = append(lines, label)
+			if message.Role == "assistant" {
+				if message.Thinking != "" {
+					for _, line := range strings.Split(plain(message.Thinking), "\n") {
+						for _, wrapped := range strings.Split(ansi.Hardwrap(line, max(1, m.width), true), "\n") {
+							lines = append(lines, s.italic(wrapped))
+						}
+					}
+					if message.Content != "" {
+						lines = append(lines, "")
 					}
 				}
-				if message.Content != "" {
-					lines = append(lines, "")
+				lines = append(lines, c.markdown.render(index, message.Content)...)
+			} else {
+				delete(c.markdown.entries, index)
+				for _, line := range strings.Split(message.Content, "\n") {
+					wrapped := ansi.Hardwrap(plain(line), max(1, m.width), true)
+					lines = append(lines, strings.Split(wrapped, "\n")...)
 				}
 			}
-			lines = append(lines, c.markdown.render(index, message.Content)...)
-		} else {
-			delete(c.markdown.entries, index)
-			for _, line := range strings.Split(message.Content, "\n") {
-				wrapped := ansi.Hardwrap(plain(line), max(1, m.width), true)
-				lines = append(lines, strings.Split(wrapped, "\n")...)
+			for _, call := range message.ToolCalls {
+				lines = append(lines, toolCallLines(call, m.width)...)
 			}
+			lines = append(lines, "")
 		}
-		lines = append(lines, "")
-	}
-	for ; noticeIndex < len(c.session.Notices); noticeIndex++ {
-		appendNotice(c.session.Notices[noticeIndex])
-	}
-	if c.ghost != "" {
-		lines = append(lines, s.muted("[system notice · ghost]"))
-		for _, line := range strings.Split(c.ghost, "\n") {
-			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+		for ; noticeIndex < len(c.session.Notices); noticeIndex++ {
+			appendNotice(c.session.Notices[noticeIndex])
 		}
-		lines = append(lines, "")
+		if c.ghost != "" {
+			lines = append(lines, s.muted("[system notice · ghost]"))
+			for _, line := range strings.Split(c.ghost, "\n") {
+				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+			}
+			lines = append(lines, "")
+		}
 	}
 	if c.showInfo || c.showHelp {
 		lines = nil
@@ -542,6 +569,9 @@ func (m model) chatView() tea.View {
 			}
 		}
 	}
+	if c.showTools {
+		lines = c.toolPanelLines(m.width)
+	}
 	headerRows := 2
 	footerRows := 4
 	if m.height < 7 {
@@ -552,14 +582,18 @@ func (m model) chatView() tea.View {
 		s.line(s.muted(plain(c.session.CWD)))
 	}
 	room := max(0, m.height-headerRows-footerRows)
-	if c.showInfo || c.showHelp {
+	if c.showTools && c.tools.follow {
+		c.infoScroll = max(0, c.tools.selectedLine-min(2, max(0, room-1)))
+		c.tools.follow = false
+	}
+	if c.showInfo || c.showHelp || c.showTools {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
 	} else {
 		c.scroll = min(c.scroll, max(0, len(lines)-room))
 	}
 	end := max(0, len(lines)-c.scroll)
 	start := max(0, end-room)
-	if c.showInfo || c.showHelp {
+	if c.showInfo || c.showHelp || c.showTools {
 		// Panels start at the top; chat keeps its bottom-anchored scroll position.
 		start = min(c.infoScroll, max(0, len(lines)-room))
 		end = min(len(lines), start+room)
@@ -611,10 +645,14 @@ func (m model) chatView() tea.View {
 	s.line(prefix + before + s.accent("▏") + ansi.Truncate(after, max(0, available-ansi.StringWidth(before)-1), ""))
 	if m.height >= 4 {
 		escape := "interrupt"
-		if c.showInfo || c.showHelp {
+		if c.showInfo || c.showHelp || c.showTools {
 			escape = "close panel"
 		}
-		s.help("Enter", "send", "/help", "commands", "/info", "session info", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll", "Ctrl+C", "quit")
+		if c.showTools {
+			s.help("↑/↓", "select", "Enter", "result", "Esc", "close", "PgUp/Dn/Wheel", "scroll", "Ctrl+Q", "back")
+		} else {
+			s.help("Enter", "send", "/help", "commands", "/info", "info", "/tools", "tool results", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll", "Ctrl+C", "quit")
+		}
 	}
 	return s.view()
 }

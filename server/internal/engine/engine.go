@@ -1,13 +1,42 @@
 package engine
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+)
 
 type Message struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	Content   string `json:"content"`
-	Thinking  string `json:"thinking,omitempty"`
-	Timestamp int64  `json:"timestamp,omitempty"`
+	ID        string     `json:"id"`
+	Role      string     `json:"role"`
+	Content   string     `json:"content"`
+	Thinking  string     `json:"thinking,omitempty"`
+	Timestamp int64      `json:"timestamp,omitempty"`
+	ToolCalls []ToolCall `json:"toolCalls,omitempty"`
+}
+
+// ToolCall is a lightweight projection; result content is fetched separately.
+type ToolCall struct {
+	ID                 string          `json:"id"`
+	Name               string          `json:"name"`
+	Arguments          json.RawMessage `json:"arguments"`
+	ArgumentsTruncated bool            `json:"argumentsTruncated,omitempty"`
+	Status             string          `json:"status"`
+	ResultEntryID      string          `json:"resultEntryId,omitempty"`
+}
+
+type ToolResult struct {
+	EntryID string            `json:"entryId"`
+	CallID  string            `json:"callId"`
+	Name    string            `json:"name"`
+	Content []json.RawMessage `json:"content"`
+	IsError bool              `json:"isError"`
+}
+
+// ValidEntryID accepts canonical IDs that Durable can represent exactly in JavaScript.
+func ValidEntryID(id string) bool {
+	n, err := strconv.ParseUint(id, 10, 53)
+	return err == nil && n > 0 && strconv.FormatUint(n, 10) == id
 }
 
 type State struct {
@@ -51,6 +80,7 @@ type Engine interface {
 	Subscribe(context.Context, string, Config) (*Subscription, error)
 	Submit(context.Context, string, Config, string, string) (string, error)
 	Interrupt(context.Context, string, Config, string) error
+	ToolResult(context.Context, string, Config, string) (ToolResult, error)
 	Close() error
 }
 

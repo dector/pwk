@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch } from "@earendil-works/pi-durable";
+import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch, type EntryId } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
@@ -38,12 +38,13 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt" | "tool_result";
   sessionId: string;
   cwd?: string;
   config?: Config;
   content?: string;
   requestId?: string;
+  entryId?: string;
 };
 type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State; config: Config; catalog: { models: Awaited<ReturnType<typeof createWorkerModels>> } };
 const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -181,8 +182,8 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.sessionId))) {
     throw new CommandError("invalid_request", "Invalid sessionId");
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
-  for (const key of ["cwd", "content", "requestId"]) {
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt" && value.method !== "tool_result") throw new CommandError("method_not_found", "Unknown worker method");
+  for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
@@ -191,6 +192,7 @@ function parse(input: unknown): Command {
   } else {
     value.config = parseConfig(value.config);
   }
+  if (value.method === "tool_result" && typeof value.entryId !== "string") throw new CommandError("invalid_request", "entryId is required");
   if (value.method === "submit" && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
   return value as Command;
@@ -252,6 +254,38 @@ async function execute(command: Command): Promise<void> {
       return;
     }
     requireSameConfig(session, command.config!);
+    if (command.method === "tool_result") {
+      const entryId = command.entryId!;
+      const numericId = Number(entryId);
+      if (!/^[1-9][0-9]*$/.test(entryId) || !Number.isSafeInteger(numericId)) {
+        throw new CommandError("not_found", "Tool result not found");
+      }
+      const toolResult = await session.root.commit(async (tx) => {
+        // tx.entry is session-wide even inside root.commit. Verify visibility
+        // explicitly; child/sibling tool output must never leak into the root.
+        const entry = await tx.entry(numericId as EntryId);
+        if (!entry || entry.kind !== "pi.tool-result" || entry.conversationId !== session.root.id) {
+          throw new CommandError("not_found", "Tool result not found");
+        }
+        const result = Array.isArray(entry.model) ? entry.model.find((model) => model && typeof model === "object" && !Array.isArray(model) && model.role === "toolResult") : undefined;
+        if (!result || result.role !== "toolResult" || typeof result.toolCallId !== "string" ||
+            typeof result.toolName !== "string" || typeof result.isError !== "boolean" || !Array.isArray(result.content) ||
+            result.content.some((block: unknown) => !block || typeof block !== "object" || Array.isArray(block) || !("type" in block) || typeof block.type !== "string")) {
+          throw new CommandError("not_found", "Tool result not found");
+        }
+        return { entryId: String(entry.id), callId: result.toolCallId, name: result.toolName, content: result.content, isError: result.isError };
+      }, context);
+      const frame = { id: command.id, ok: true, toolResult };
+      // Reject oversized results before emit's fatal protocol guard. Drain queued
+      // output so a valid large reply does not overflow the aggregate queue either.
+      const bytes = Buffer.byteLength(JSON.stringify(frame)) + 1;
+      if (bytes > MAX_FRAME) {
+        throw new CommandError("result_too_large", "Tool result exceeds the worker response limit");
+      }
+      while (outputBytes + bytes > MAX_FRAME) await outputTail;
+      await emit(frame);
+      return;
+    }
     if (command.method === "interrupt") {
       await session.root.abort(context);
       await emit({ id: command.id, ok: true });

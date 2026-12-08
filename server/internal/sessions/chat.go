@@ -111,6 +111,7 @@ func sessionHelp(requestID string, session Session) helpFrame {
 	commands := []helpCommand{
 		{Command: "/help", Description: "Show commands available in this session state"},
 		{Command: "/info", Description: "Show session configuration"},
+		{Command: "/tools", Description: "Browse tool calls and load completed results (TUI)"},
 		{Command: "/set", Description: "Show current model, reasoning level, and settings usage"},
 		{Command: "/set model <model>", Description: "Change the model"},
 		{Command: "/set reason <level>", Description: "Change the reasoning level"},

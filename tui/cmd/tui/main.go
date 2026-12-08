@@ -104,6 +104,8 @@ func (m model) pageSize() int {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case toolResultLoaded:
+		return m.updateToolResult(msg)
 	case dialResult, socketEvent, writeResult:
 		return m.updateSocket(msg)
 	case tea.WindowSizeMsg:

@@ -24,17 +24,19 @@ type command struct {
 	Config    *Config `json:"config,omitempty"`
 	Content   string  `json:"content,omitempty"`
 	RequestID string  `json:"requestId,omitempty"`
+	EntryID   string  `json:"entryId,omitempty"`
 }
 type reply struct {
-	ID           string  `json:"id"`
-	OK           bool    `json:"ok"`
-	SubmissionID string  `json:"submissionId"`
-	Code         string  `json:"code"`
-	Error        string  `json:"error"`
-	Event        string  `json:"event"`
-	SessionID    string  `json:"sessionId"`
-	State        State   `json:"state"`
-	Config       *Config `json:"config"`
+	ID           string      `json:"id"`
+	OK           bool        `json:"ok"`
+	SubmissionID string      `json:"submissionId"`
+	Code         string      `json:"code"`
+	Error        string      `json:"error"`
+	Event        string      `json:"event"`
+	SessionID    string      `json:"sessionId"`
+	State        State       `json:"state"`
+	Config       *Config     `json:"config"`
+	ToolResult   *ToolResult `json:"toolResult"`
 }
 type process struct {
 	cmd     *exec.Cmd
@@ -497,6 +499,32 @@ func (w *Worker) Interrupt(ctx context.Context, id string, config Config, reques
 	_, err = w.call(ctx, p, command{Method: "interrupt", SessionID: id, Config: &config, RequestID: requestID})
 	return err
 }
+func (w *Worker) ToolResult(ctx context.Context, id string, config Config, entryID string) (ToolResult, error) {
+	if !ValidEntryID(entryID) {
+		return ToolResult{}, &Error{Code: "not_found", Message: "tool result not found"}
+	}
+	p, err := w.activate(ctx, id, config)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	r, err := w.call(ctx, p, command{Method: "tool_result", SessionID: id, Config: &config, EntryID: entryID})
+	if err != nil {
+		return ToolResult{}, err
+	}
+	if r.ToolResult == nil || r.ToolResult.EntryID != entryID || r.ToolResult.CallID == "" || r.ToolResult.Name == "" || r.ToolResult.Content == nil {
+		return ToolResult{}, &Error{Code: "engine_error", Message: "worker returned an invalid tool result"}
+	}
+	for _, block := range r.ToolResult.Content {
+		var content struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(block, &content); err != nil || content.Type == "" {
+			return ToolResult{}, &Error{Code: "engine_error", Message: "worker returned an invalid tool result block"}
+		}
+	}
+	return *r.ToolResult, nil
+}
+
 func (w *Worker) Close() error {
 	w.mu.Lock()
 	if w.closed {

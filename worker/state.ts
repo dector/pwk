@@ -1,6 +1,14 @@
 import type { ConversationView, LiveState } from "@earendil-works/pi-durable";
 
-export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; timestamp: number };
+export type ToolCall = {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  argumentsTruncated?: boolean;
+  status: "pending" | "running" | "sleeping" | "waiting" | "succeeded" | "failed" | "interrupted" | "unknown";
+  resultEntryId?: string;
+};
+export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; timestamp: number; toolCalls?: ToolCall[] };
 export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
@@ -12,7 +20,6 @@ function text(content: unknown): string {
     if (!part || typeof part !== "object") return [];
     if (part.type === "text" && typeof part.text === "string") return [part.text];
     if (part.type === "image") return ["[image]"];
-    if (part.type === "toolCall") return [`[tool call: ${String(part.name)}]`];
     return [];
   }).join("\n");
 }
@@ -25,13 +32,44 @@ function thinking(content: unknown): string | undefined {
   }).join("\n") || undefined;
 }
 
+function toolCalls(content: unknown, streaming = false): ToolCall[] | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const calls: ToolCall[] = content.flatMap((part) => {
+    if (!part || typeof part !== "object" || Array.isArray(part) || part.type !== "toolCall" || typeof part.id !== "string" || typeof part.name !== "string") return [];
+    return [{
+      id: part.id, name: part.name,
+      arguments: part.arguments && typeof part.arguments === "object" && !Array.isArray(part.arguments) ? part.arguments : {},
+      status: streaming ? "pending" : "unknown",
+    }];
+  });
+  return calls.length ? calls : undefined;
+}
+
 export function snapshot(view: ConversationView): State {
   const messages: Message[] = [];
+  const results = new Map<string, { entryId: string; status: ToolCall["status"] }>();
   for (const entry of view.entries) {
     for (const [index, model] of (entry.model ?? []).entries()) {
-      const role = model.role === "toolResult" ? "tool" : model.role;
-      if (role !== "user" && role !== "assistant" && role !== "tool") continue;
-      messages.push({ id: `${entry.id}:${index}`, role, content: text(model.content), thinking: role === "assistant" ? thinking(model.content) : undefined, timestamp: model.timestamp });
+      if (model.role === "toolResult") {
+        if (entry.kind === "pi.tool-result") {
+          const data = entry.data;
+          const diagnostics = data && typeof data === "object" && !Array.isArray(data) ? data.diagnostics : undefined;
+          const interrupted = Array.isArray(diagnostics) && diagnostics.some((diagnostic) =>
+            diagnostic && typeof diagnostic === "object" && !Array.isArray(diagnostic) &&
+            (diagnostic.code === "aborted" || diagnostic.code === "interrupted")
+          );
+          results.set(model.toolCallId, { entryId: String(entry.id), status: interrupted ? "interrupted" : model.isError ? "failed" : "succeeded" });
+        }
+        continue;
+      }
+      const role = model.role;
+      if (role !== "user" && role !== "assistant") continue;
+      messages.push({
+        id: `${entry.id}:${index}`, role, content: text(model.content),
+        thinking: role === "assistant" ? thinking(model.content) : undefined,
+        toolCalls: role === "assistant" ? toolCalls(model.content) : undefined,
+        timestamp: model.timestamp,
+      });
     }
   }
   const live = view.docs["pi.live"] as LiveState | undefined;
@@ -41,10 +79,35 @@ export function snapshot(view: ConversationView): State {
     role: "assistant",
     content: text(partial.content),
     thinking: thinking(partial.content),
+    toolCalls: toolCalls(partial.content, true),
     timestamp: partial.timestamp,
   });
-  for (const tool of live?.tools ?? []) {
-    if (tool.output && !tool.entry) messages.push({ id: `tool:${tool.callId}`, role: "tool", content: tool.output, timestamp: messages.at(-1)?.timestamp ?? 0 });
+  const slots = new Map((live?.tools ?? []).map((tool) => [tool.callId, tool]));
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      const result = results.get(call.id);
+      if (result) {
+        call.resultEntryId = result.entryId;
+        call.status = result.status;
+      }
+      const slot = slots.get(call.id);
+      if (!slot) continue;
+      if (slot.entry !== undefined) call.resultEntryId = String(slot.entry);
+      // A settled task without a result is not evidence that the tool succeeded.
+      const status: string = slot.status;
+      if (status === "done") {
+        const interrupted = slot.diagnostics?.some((diagnostic) => diagnostic.code === "aborted" || diagnostic.code === "interrupted");
+        call.status = result && (slot.entry === undefined || String(slot.entry) === result.entryId) ? result.status : interrupted ? "interrupted" : slot.unoffered ? "failed" : "unknown";
+      } else if (status === "pending" || status === "running" || status === "sleeping" || status === "waiting") {
+        call.status = status;
+      } else if (status === "error" || status === "failed") {
+        call.status = "failed";
+      } else if (status === "interrupted") {
+        call.status = "interrupted";
+      } else {
+        call.status = "unknown";
+      }
+    }
   }
   const failure = live?.runFailure;
   const failed = failure && failure.reason !== "aborted" && failure.reason !== "reset";
@@ -53,13 +116,25 @@ export function snapshot(view: ConversationView): State {
     status: live?.run ? "running" : failed ? "failed" : "idle",
   };
   if (state.status === "failed") state.error = `${failure!.reason}${failure!.detail ? `: ${failure!.detail}` : ""}`.slice(0, 4096);
-  // Preserve the message window; trim either answer or thinking when output is oversized.
-  while (Buffer.byteLength(JSON.stringify(state)) > MAX_STATE_BYTES) {
+  // Bound oversized snapshots without silently changing argument values or
+  // evicting the whole transcript for one large write/edit call.
+  while (Buffer.byteLength(JSON.stringify(state)) > MAX_STATE_BYTES && state.messages.length) {
     const largest = state.messages.flatMap((message) =>
       (["content", "thinking"] as const).map((field) => ({ message, field, length: message[field]?.length ?? 0 }))
     ).reduce((a, b) => a.length >= b.length ? a : b);
-    const value = largest.message[largest.field]!;
-    largest.message[largest.field] = `[earlier content truncated]\n${value.slice(-Math.floor(value.length / 2))}`;
+    const largestCall = state.messages.flatMap((message) => message.toolCalls ?? [])
+      .filter((call) => !call.argumentsTruncated)
+      .map((call) => ({ call, bytes: Buffer.byteLength(JSON.stringify(call.arguments)) }))
+      .sort((a, b) => b.bytes - a.bytes)[0];
+    if (largestCall && largestCall.bytes > Math.max(128, largest.length)) {
+      largestCall.call.arguments = {};
+      largestCall.call.argumentsTruncated = true;
+    } else if (largest.length > 128) {
+      const value = largest.message[largest.field]!;
+      largest.message[largest.field] = `[earlier content truncated]\n${value.slice(-Math.floor(value.length / 2))}`;
+    } else {
+      state.messages.shift();
+    }
   }
   return state;
 }
