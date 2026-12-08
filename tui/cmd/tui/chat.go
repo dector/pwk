@@ -288,6 +288,16 @@ func (c *chatScreen) insert(text string) {
 	c.draft = string(r[:c.cursor]) + text + string(r[c.cursor:])
 	c.cursor += len([]rune(text))
 }
+
+// Positive lines scroll down; chat offsets are measured from the bottom.
+func (c *chatScreen) scrollBy(lines int) {
+	if c.showInfo || c.showHelp {
+		c.infoScroll = max(0, c.infoScroll+lines)
+	} else {
+		c.scroll = max(0, c.scroll-lines)
+	}
+}
+
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
 	if key.String() == "esc" && (c.showInfo || c.showHelp) {
@@ -313,17 +323,9 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		return m.connectChat()
 	case "pgup":
-		if c.showInfo || c.showHelp {
-			c.infoScroll = max(0, c.infoScroll-max(1, m.height/2))
-		} else {
-			c.scroll += max(1, m.height/2)
-		}
+		c.scrollBy(-max(1, m.height/2))
 	case "pgdown":
-		if c.showInfo || c.showHelp {
-			c.infoScroll += max(1, m.height/2)
-		} else {
-			c.scroll = max(0, c.scroll-max(1, m.height/2))
-		}
+		c.scrollBy(max(1, m.height/2))
 	case "left":
 		c.cursor = max(0, c.cursor-1)
 	case "right":
@@ -550,8 +552,12 @@ func (m model) chatView() tea.View {
 		s.line(s.muted(plain(c.session.CWD)))
 	}
 	room := max(0, m.height-headerRows-footerRows)
-	scroll := min(c.scroll, max(0, len(lines)-room))
-	end := max(0, len(lines)-scroll)
+	if c.showInfo || c.showHelp {
+		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
+	} else {
+		c.scroll = min(c.scroll, max(0, len(lines)-room))
+	}
+	end := max(0, len(lines)-c.scroll)
 	start := max(0, end-room)
 	if c.showInfo || c.showHelp {
 		// Panels start at the top; chat keeps its bottom-anchored scroll position.
@@ -608,7 +614,7 @@ func (m model) chatView() tea.View {
 		if c.showInfo || c.showHelp {
 			escape = "close panel"
 		}
-		s.help("Enter", "send", "/help", "commands", "/info", "session info", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn", "scroll", "Ctrl+C", "quit")
+		s.help("Enter", "send", "/help", "commands", "/info", "session info", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll", "Ctrl+C", "quit")
 	}
 	return s.view()
 }

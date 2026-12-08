@@ -154,6 +154,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.selectUID = ""
 			m.keepSelectionVisible()
 		}
+	case tea.MouseWheelMsg:
+		if m.chat != nil {
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				m.chat.scrollBy(-3)
+			case tea.MouseWheelDown:
+				m.chat.scrollBy(3)
+			}
+		}
 	case tea.KeyPressMsg:
 		if m.chat != nil {
 			return m.updateChatKey(msg)
@@ -217,7 +226,9 @@ func (m *model) keepSelectionVisible() {
 
 func (m model) View() tea.View {
 	if m.chat != nil {
-		return m.chatView()
+		view := m.chatView()
+		view.MouseMode = tea.MouseModeCellMotion
+		return view
 	}
 	if m.form != nil {
 		return m.createFormView()
