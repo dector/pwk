@@ -310,6 +310,20 @@ func (w *Worker) Preview(ctx context.Context, cwd string) (Config, error) {
 	return *r.Config, nil
 }
 
+// Prepare validates provider metadata without activating or persisting a session.
+func (w *Worker) Prepare(ctx context.Context, id string, config Config) error {
+	config.Tools = slices.Clone(config.Tools)
+	config.Skills = slices.Clone(config.Skills)
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	_, err = w.call(ctx, p, command{Method: "prepare", SessionID: id, Config: &config})
+	return err
+}
+
 func sameConfig(a, b Config) bool {
 	return a.Provider == b.Provider && a.Model == b.Model && a.BaseURL == b.BaseURL &&
 		a.CWD == b.CWD && a.SystemPrompt == b.SystemPrompt && a.ThinkingLevel == b.ThinkingLevel &&
@@ -338,6 +352,11 @@ func (w *Worker) activate(ctx context.Context, id string, config Config) (*proce
 			activationCtx, cancel := context.WithTimeout(w.ctx, 60*time.Second)
 			defer cancel()
 			_, err := w.call(activationCtx, p, command{Method: "activate", SessionID: id, Config: &config})
+			if err != nil && activationCtx.Err() != nil {
+				// The worker may finish opening the root after the call expires.
+				// Discard the process rather than forgetting a still-live session.
+				w.fail(p, err)
+			}
 			w.mu.Lock()
 			a.err = err
 			if err != nil && p.active[id] == a {
@@ -354,6 +373,60 @@ func (w *Worker) activate(ctx context.Context, id string, config Config) (*proce
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// Release discards an idle initialized session, preserving its durable history.
+// Activation outlives Subscribe cancellation, so wait for it before releasing.
+func (w *Worker) Release(ctx context.Context, id string, config Config) error {
+	config.Tools = slices.Clone(config.Tools)
+	config.Skills = slices.Clone(config.Skills)
+	w.mu.Lock()
+	p := w.process
+	if p == nil || p.active[id] == nil {
+		w.mu.Unlock()
+		return nil
+	}
+	a := p.active[id]
+	if !sameConfig(a.config, config) {
+		w.mu.Unlock()
+		return &Error{"configuration", "session config differs from active config"}
+	}
+	w.mu.Unlock()
+	select {
+	case <-a.done:
+	case <-ctx.Done():
+		w.fail(p, ctx.Err())
+		return ctx.Err()
+	}
+	w.mu.Lock()
+	if w.process != p || a.err != nil {
+		w.mu.Unlock()
+		return nil
+	}
+	if p.active[id] != a || !sameConfig(a.config, config) {
+		w.mu.Unlock()
+		return &Error{"configuration", "session config differs from active config"}
+	}
+	w.mu.Unlock()
+	_, err := w.call(ctx, p, command{Method: "release", SessionID: id, Config: &config})
+	if err != nil && ctx.Err() != nil {
+		// An unobserved release could otherwise leave a cached dead session.
+		w.fail(p, err)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.process != p {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if p.active[id] == a {
+		delete(p.active, id)
+	}
+	// Keep sessionState and its listeners: subscriptions own their cancellation,
+	// and the next activation publishes a fresh state to the same subscribers.
+	return nil
 }
 
 // Configure activates the stored configuration before atomically applying runtime settings.

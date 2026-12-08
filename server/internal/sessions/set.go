@@ -143,11 +143,15 @@ func (h *Chat) setSettings(ctx context.Context, uid string, session Session, cmd
 		send(noticeFrame{Type: "notice", RequestID: cmd.RequestID, Content: settingsSummary(old) + "\n" + setUsage, Persistent: false})
 		return
 	}
+	defer h.prepareActivity(uid)()
 	if session.Lifecycle == "started" {
-		if err := h.engine.Configure(ctx, uid, old, next); err != nil {
-			send(engineError(cmd.RequestID, err))
-			return
-		}
+		err = h.engine.Configure(ctx, uid, old, next)
+	} else {
+		err = h.engine.Prepare(ctx, uid, next)
+	}
+	if err != nil {
+		send(engineError(cmd.RequestID, err))
+		return
 	}
 	if err := h.store.saveSettings(ctx, uid, cmd.RequestID, next); err != nil {
 		if session.Lifecycle == "started" {

@@ -1,7 +1,11 @@
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
+import type { ProviderStreams, StreamOptions } from "@earendil-works/pi-ai";
 
 export const providerId = "pwk";
+export class ProviderConfigurationError extends Error {}
+
 export function defaultModelConfig() {
   return {
     provider: providerId,
@@ -10,13 +14,94 @@ export function defaultModelConfig() {
   };
 }
 
-export function createWorkerModels(config: { provider: string; model: string; base_url: string }) {
+function object(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+async function discoverModel(baseUrl: string, modelId: string): Promise<Record<string, unknown>> {
+  const apiKey = process.env.PWK_PROVIDER_API_KEY;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/models`, {
+      headers: { Accept: "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+      signal: controller.signal,
+      redirect: "error",
+    });
+    if (!response.ok) throw new ProviderConfigurationError(`Model discovery failed (HTTP ${response.status})`);
+    if (!response.body) throw new ProviderConfigurationError("Model discovery returned an empty body");
+    reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 2 * 1024 * 1024) throw new ProviderConfigurationError("Model discovery response exceeds 2 MiB");
+      chunks.push(value);
+    }
+    let payload: unknown;
+    try { payload = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+    catch { throw new ProviderConfigurationError("Model discovery returned invalid JSON"); }
+    const data = object(payload)?.data;
+    if (!Array.isArray(data)) throw new ProviderConfigurationError("Model discovery response must contain a data array");
+    const matches = data.map(object).filter((entry) => entry?.id === modelId);
+    if (matches.length !== 1) throw new ProviderConfigurationError("Selected model must appear exactly once in provider /models");
+    return matches[0]!;
+  } catch (error) {
+    if (error instanceof ProviderConfigurationError) throw error;
+    // Never expose transport messages, URLs, response bodies, or credentials.
+    throw new ProviderConfigurationError(controller.signal.aborted ? "Model discovery timed out" : "Model discovery request failed");
+  } finally {
+    controller.abort();
+    await reader?.cancel().catch(() => {});
+    clearTimeout(timer);
+  }
+}
+
+function responsesOptions<T extends StreamOptions>(options?: T) {
+  const onPayload: NonNullable<StreamOptions["onPayload"]> = async (payload, model) => {
+    const replacement = await options?.onPayload?.(payload, model);
+    const body = replacement === undefined ? payload : replacement;
+    // Raw Responses backends require this field; an empty value is valid for
+    // standard Responses too. Keep pi-ai's instruction messages in input intact.
+    const data = object(body);
+    return data && data.instructions === undefined ? { ...data, instructions: "" } : body;
+  };
+  return { ...options, onPayload };
+}
+
+function responsesApi(): ProviderStreams {
+  const api = openAIResponsesApi();
+  return {
+    ...api,
+    stream: (model, context, options) => api.stream(model, context, responsesOptions(options)),
+    streamSimple: (model, context, options) => api.streamSimple(model, context, responsesOptions(options)),
+  };
+}
+
+function positiveInteger(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+export async function createWorkerModels(config: { provider: string; model: string; base_url: string }) {
   const { provider: providerId, model: modelId, base_url: baseUrl } = config;
+  const metadata = await discoverModel(baseUrl, modelId);
+  const extension = object(metadata["ext-pproxy"]);
+  const endpoints = extension?.supported_endpoints;
+  if (!Array.isArray(endpoints) || endpoints.length === 0 || endpoints.some((endpoint) => typeof endpoint !== "string")) {
+    throw new ProviderConfigurationError("Selected model requires a nonempty ext-pproxy.supported_endpoints array");
+  }
+  const api = endpoints.includes("/v1/chat/completions") ? "openai-completions"
+    : endpoints.includes("/v1/responses") ? "openai-responses" : undefined;
+  if (!api) throw new ProviderConfigurationError("Selected model advertises no supported chat/completions or responses endpoint");
+  const input: ("text" | "image")[] = Array.isArray(extension?.input) && extension.input.length > 0 && extension.input.every((item) => item === "text" || item === "image")
+    ? extension.input : ["text"];
   const models = createModels();
-  // pi-ai 1.8.0 has no openaiChatProvider factory. This is its compatible-chat equivalent.
   models.setProvider(createProvider({
     id: providerId,
-    name: "PWK OpenAI-compatible chat",
+    name: "PWK OpenAI-compatible provider",
     baseUrl,
     auth: {
       apiKey: {
@@ -31,17 +116,20 @@ export function createWorkerModels(config: { provider: string; model: string; ba
       id: modelId,
       name: modelId,
       provider: providerId,
-      api: "openai-completions",
+      api,
       baseUrl,
       reasoning: true,
       thinkingLevelMap: { xhigh: "xhigh", max: "max" },
-      input: ["text"],
+      input,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 128000,
-      maxTokens: 8192,
-      compat: { supportsStore: false, supportsDeveloperRole: false },
+      contextWindow: positiveInteger(extension?.context_window, 128000),
+      maxTokens: positiveInteger(extension?.max_tokens, 8192),
+      ...(api === "openai-completions" ? { compat: { supportsStore: false, supportsDeveloperRole: false } } : {}),
     }],
-    api: openAICompletionsApi(),
+    api: {
+      "openai-completions": openAICompletionsApi(),
+      "openai-responses": responsesApi(),
+    },
   }));
   return models;
 }

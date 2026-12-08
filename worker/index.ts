@@ -6,7 +6,7 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage } from "./sqlite.ts";
-import { createWorkerModels, defaultModelConfig, providerId } from "./provider.ts";
+import { createWorkerModels, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
 import { snapshot, type State } from "./state.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
@@ -38,14 +38,14 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "activate" | "configure" | "submit" | "interrupt";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt";
   sessionId: string;
   cwd?: string;
   config?: Config;
   content?: string;
   requestId?: string;
 };
-type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State; config: Config; catalog: { models: ReturnType<typeof createWorkerModels> } };
+type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State; config: Config; catalog: { models: Awaited<ReturnType<typeof createWorkerModels>> } };
 const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 function safeError(error: unknown): string {
@@ -79,6 +79,7 @@ async function publish(sessionId: string, session: Session): Promise<void> {
 
 async function activate(command: Command): Promise<Session> {
   const config = command.config!;
+  const models = await createWorkerModels(config);
   const existing = sessions.get(command.sessionId);
   if (existing) {
     requireSameConfig(existing, config);
@@ -95,7 +96,7 @@ async function activate(command: Command): Promise<Session> {
     const readTool = createReadTool();
     const workerTools = { name: "worker-tools", tools: [readTool] };
     registry.install(workerTools);
-    const catalog = { models: createWorkerModels(config) };
+    const catalog = { models };
     harness = await Harness.open(storage, {
       models: () => catalog.models,
       registry,
@@ -180,7 +181,7 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.sessionId))) {
     throw new CommandError("invalid_request", "Invalid sessionId");
   }
-  if (value.method !== "preview" && value.method !== "activate" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
@@ -202,17 +203,40 @@ async function execute(command: Command): Promise<void> {
       await emit({ id: command.id, ok: true, config });
       return;
     }
+    if (command.method === "prepare") {
+      // Validate discovery without opening storage, resuming work, or changing an active catalog.
+      await createWorkerModels(command.config!);
+      await emit({ id: command.id, ok: true });
+      return;
+    }
     if (command.method === "activate") {
       await activate(command);
       await emit({ id: command.id, ok: true });
       return;
     }
     const session = sessions.get(command.sessionId);
+    if (command.method === "release") {
+      if (session) {
+        requireSameConfig(session, command.config!);
+        // Per-session command lanes exclude new submissions while this transaction
+        // checks durable work, then the watch and harness are closed.
+        await session.root.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, session.root.id);
+          const inbox = await tx.doc(InboxDoc, session.root.id);
+          if (live.run || inbox.items.length) throw new CommandError("busy", "Session is busy");
+        }, context);
+        await session.watch.stop();
+        await session.harness.close(context);
+        sessions.delete(command.sessionId);
+      }
+      await emit({ id: command.id, ok: true });
+      return;
+    }
     if (!session) throw new CommandError("not_active", "Activate the session first");
     if (command.method === "configure") {
       const config = command.config!;
       requireSameConfig(session, { ...config, model: session.config.model, thinking_level: session.config.thinking_level });
-      const models = createWorkerModels(config);
+      const models = await createWorkerModels(config);
       await session.root.commit(async (tx) => {
         const live = await tx.doc(LiveDoc, session.root.id);
         const inbox = await tx.doc(InboxDoc, session.root.id);
@@ -242,7 +266,7 @@ async function execute(command: Command): Promise<void> {
   } catch (error) {
     await emit({
       id: command.id, ok: false,
-      code: error instanceof ConversationBusy ? "busy" : error instanceof CommandError ? error.code : "engine_error",
+      code: error instanceof ConversationBusy ? "busy" : error instanceof ProviderConfigurationError ? "configuration" : error instanceof CommandError ? error.code : "engine_error",
       error: safeError(error),
     });
   }

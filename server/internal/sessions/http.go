@@ -139,9 +139,9 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "title must be a non-empty string")
 		return
 	}
-	unlock, err := h.store.lockSession(r.Context(), r.PathValue("uid"))
+	unlock, err := h.store.tryLockSession(r.PathValue("uid"))
 	if err != nil {
-		internalError(w, err)
+		writeError(w, http.StatusConflict, "session is busy")
 		return
 	}
 	session, err := h.store.Rename(r.Context(), r.PathValue("uid"), strings.TrimSpace(*input.Title))
@@ -158,9 +158,9 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
-	unlock, err := h.store.lockSession(r.Context(), r.PathValue("uid"))
+	unlock, err := h.store.tryLockSession(r.PathValue("uid"))
 	if err != nil {
-		internalError(w, err)
+		writeError(w, http.StatusConflict, "session is busy")
 		return
 	}
 	err = h.store.Delete(r.Context(), r.PathValue("uid"))

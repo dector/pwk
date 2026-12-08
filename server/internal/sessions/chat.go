@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -20,12 +21,14 @@ type Chat struct {
 	mu             sync.Mutex
 	connections    map[uint64]context.CancelFunc
 	watchers       map[string]map[chan struct{}]bool
+	viewers        map[string]map[uint64]func(any)
+	preparing      map[string]bool
 	nextConnection uint64
 	closed         bool
 }
 
 func RegisterChat(mux *http.ServeMux, store *Store, e engine.Engine) *Chat {
-	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool)}
+	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool), viewers: make(map[string]map[uint64]func(any)), preparing: make(map[string]bool)}
 	mux.HandleFunc("GET /sessions/{uid}/connect", h.connect)
 	return h
 }
@@ -47,6 +50,32 @@ func (h *Chat) notifyChanged(uid string) {
 		case ch <- struct{}{}:
 		default:
 		}
+	}
+}
+
+type activityFrame struct {
+	Type     string `json:"type"`
+	Activity string `json:"activity"`
+}
+
+// The caller holds the session operation lock until the deferred restoration.
+func (h *Chat) prepareActivity(uid string) func() {
+	h.setActivity(uid, true)
+	return func() { h.setActivity(uid, false) }
+}
+
+func (h *Chat) setActivity(uid string, preparing bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	activity := "idle"
+	if preparing {
+		h.preparing[uid] = true
+		activity = "preparing"
+	} else {
+		delete(h.preparing, uid)
+	}
+	for _, send := range h.viewers[uid] {
+		send(activityFrame{Type: "activity", Activity: activity})
 	}
 }
 
@@ -143,6 +172,10 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		h.mu.Lock()
 		delete(h.connections, connectionID)
+		delete(h.viewers[uid], connectionID)
+		if len(h.viewers[uid]) == 0 {
+			delete(h.viewers, uid)
+		}
 		delete(h.watchers[uid], changed)
 		if len(h.watchers[uid]) == 0 {
 			delete(h.watchers, uid)
@@ -156,15 +189,63 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	defer conn.CloseNow()
 	conn.SetReadLimit(64 << 10)
 	go func() { <-ctx.Done(); _ = conn.CloseNow() }()
-	responses := make(chan any, 32)
+	type outboundFrame struct {
+		frame   any
+		written chan struct{}
+	}
+	responses := make(chan outboundFrame, 32)
 	send := func(frame any) {
 		select {
-		case responses <- frame:
+		case responses <- outboundFrame{frame: frame}:
 		case <-ctx.Done():
 		default:
 			cancel()
 		}
 	}
+	// Fatal errors must finish their ordered write before connect closes the socket.
+	sendFinal := func(frame any) {
+		flushCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
+		written := make(chan struct{})
+		select {
+		case responses <- outboundFrame{frame: frame, written: written}:
+		case <-flushCtx.Done():
+			return
+		}
+		select {
+		case <-written:
+		case <-flushCtx.Done():
+		}
+	}
+	// Keep activity delivery independent of refresh's operation lock.
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case frame := <-responses:
+				err := writeFrame(ctx, conn, frame.frame)
+				if frame.written != nil {
+					close(frame.written)
+				}
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+	h.mu.Lock()
+	if h.viewers[uid] == nil {
+		h.viewers[uid] = make(map[uint64]func(any))
+	}
+	h.viewers[uid][connectionID] = send
+	activity := "idle"
+	if h.preparing[uid] {
+		activity = "preparing"
+	}
+	send(activityFrame{Type: "activity", Activity: activity})
+	h.mu.Unlock()
 	go h.readCommands(ctx, cancel, conn, uid, send)
 	var sub *engine.Subscription
 	defer func() {
@@ -185,7 +266,11 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		if err == nil && session.Lifecycle == "created" {
 			snapshot = &engine.Frame{Type: "snapshot", State: engine.State{Messages: []engine.Message{}, Status: "created"}}
 		} else if err == nil && sub == nil {
-			sub, err = h.engine.Subscribe(callCtx, uid, *session.Config)
+			// Resume may initialize a worker; publish while holding admission.
+			func() {
+				defer h.prepareActivity(uid)()
+				sub, err = h.engine.Subscribe(callCtx, uid, *session.Config)
+			}()
 			if err == nil {
 				frame := sub.Snapshot
 				snapshot = &frame
@@ -196,17 +281,14 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		// Network writes must not block other viewers' session mutations.
-		if err := writeFrame(ctx, conn, sessionFrame{Type: "session", Session: session}); err != nil {
-			return err
-		}
+		send(sessionFrame{Type: "session", Session: session})
 		if snapshot != nil {
-			return writeFrame(ctx, conn, *snapshot)
+			send(*snapshot)
 		}
 		return nil
 	}
 	if err := refresh(); err != nil {
-		_ = writeFrame(ctx, conn, engineError("", err))
+		sendFinal(engineError("", err))
 		return
 	}
 	heartbeat := time.NewTicker(20 * time.Second)
@@ -238,20 +320,14 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-changed:
 			if err := refresh(); err != nil {
-				_ = writeFrame(ctx, conn, engineError("", err))
+				sendFinal(engineError("", err))
 				return
 			}
 		case <-done:
 			_ = conn.Close(websocket.StatusPolicyViolation, "subscription closed or client too slow")
 			return
 		case frame := <-frames:
-			if writeFrame(ctx, conn, frame) != nil {
-				return
-			}
-		case frame := <-responses:
-			if writeFrame(ctx, conn, frame) != nil {
-				return
-			}
+			send(frame)
 		}
 	}
 }
@@ -280,8 +356,6 @@ func engineError(requestID string, err error) errorFrame {
 }
 func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, uid string, send func(any)) {
 	defer cancel()
-	commands := make(chan chatCommand, 8)
-	go h.processCommands(ctx, uid, commands, send)
 	for {
 		kind, data, err := conn.Read(ctx)
 		if err != nil {
@@ -296,93 +370,103 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit and set require content; add_tool requires tool"})
 			continue
 		}
-		select {
-		case commands <- cmd:
-		default:
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "busy", Message: "too many pending commands"})
+		unlock, err := h.store.tryLockSession(uid)
+		if err != nil {
+			send(engineError(cmd.RequestID, err))
+			continue
 		}
+		// Reserve admission before another draft can be queued.
+		go func(cmd chatCommand) {
+			defer unlock()
+			h.processCommand(ctx, uid, cmd, send)
+		}(cmd)
 	}
 }
 
-func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan chatCommand, send func(any)) {
-	for {
-		select {
-		case <-ctx.Done():
+// The reader holds the session lock across this call, including activity cleanup.
+func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, send func(any)) {
+	if ctx.Err() != nil {
+		return
+	}
+	callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
+	defer stop()
+	if cmd.Type == "start" {
+		defer h.prepareActivity(uid)()
+	}
+	if cmd.Type == "help" {
+		session, err := h.store.Get(callCtx, uid)
+		if err != nil {
+			send(engineError(cmd.RequestID, err))
 			return
-		case cmd := <-commands:
-			if ctx.Err() != nil {
+		}
+		send(sessionHelp(cmd.RequestID, session))
+		return
+	}
+	session, err := h.configuredSession(callCtx, uid)
+	if err != nil {
+		send(engineError(cmd.RequestID, err))
+		return
+	}
+	if cmd.Type == "set" {
+		h.setSettings(callCtx, uid, session, cmd, send)
+		return
+	}
+	if cmd.Type == "add_tool" {
+		if _, err := h.store.AddTool(callCtx, uid, strings.TrimSpace(cmd.Tool)); err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
+		}
+		h.notifyChanged(uid)
+		send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
+		return
+	}
+	if cmd.Type == "start" {
+		committed := session.Lifecycle == "started"
+		defer func() {
+			if committed {
 				return
 			}
-			func() {
-				callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
-				defer stop()
-				unlock, err := h.store.lockSession(callCtx, uid)
-				if err != nil {
-					send(engineError(cmd.RequestID, err))
-					return
-				}
-				defer unlock()
-				if cmd.Type == "help" {
-					session, err := h.store.Get(callCtx, uid)
-					if err != nil {
-						send(engineError(cmd.RequestID, err))
-						return
-					}
-					send(sessionHelp(cmd.RequestID, session))
-					return
-				}
-				session, err := h.configuredSession(callCtx, uid)
-				if err != nil {
-					send(engineError(cmd.RequestID, err))
-					return
-				}
-				if cmd.Type == "set" {
-					h.setSettings(callCtx, uid, session, cmd, send)
-					return
-				}
-				if cmd.Type == "add_tool" {
-					if _, err := h.store.AddTool(callCtx, uid, strings.TrimSpace(cmd.Tool)); err != nil {
-						send(engineError(cmd.RequestID, err))
-						return
-					}
-					h.notifyChanged(uid)
-					send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
-					return
-				}
-				if cmd.Type == "start" {
-					session, err = h.store.Start(callCtx, uid)
-					if err != nil {
-						send(engineError(cmd.RequestID, err))
-						return
-					}
-					// Persist the lifecycle before durable activation. Failed activation
-					// can be retried with /start.
-					h.notifyChanged(uid)
-					sub, err := h.engine.Subscribe(callCtx, uid, *session.Config)
-					if err != nil {
-						send(engineError(cmd.RequestID, err))
-						return
-					}
-					sub.Cancel()
-					send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
-					return
-				}
-				if session.Lifecycle != "started" {
-					send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "session is in preview; use /start first"})
-					return
-				}
-				var submissionID string
-				if cmd.Type == "submit" {
-					submissionID, err = h.engine.Submit(callCtx, uid, *session.Config, cmd.RequestID, cmd.Content)
-				} else {
-					err = h.engine.Interrupt(callCtx, uid, *session.Config, cmd.RequestID)
-				}
-				if err != nil {
-					send(engineError(cmd.RequestID, err))
-					return
-				}
-				send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submissionID})
-			}()
+			// Activation can outlive a disconnected caller. Release the idle
+			// worker so a failed start cannot freeze the preview's old settings.
+			releaseCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			if err := h.engine.Release(releaseCtx, uid, *session.Config); err != nil {
+				slog.Error("release failed session preparation", "uid", uid, "error", err)
+			}
+		}()
+		if err := h.engine.Prepare(callCtx, uid, *session.Config); err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
 		}
+		// Activate before committing lifecycle. No work is submitted by Subscribe.
+		sub, err := h.engine.Subscribe(callCtx, uid, *session.Config)
+		if err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
+		}
+		sub.Cancel()
+		if _, err := h.store.Start(callCtx, uid); err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
+		}
+		committed = true
+		h.notifyChanged(uid)
+		send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
+		return
 	}
+	if session.Lifecycle != "started" {
+		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "session is in preview; use /start first"})
+		return
+	}
+	var submissionID string
+	if cmd.Type == "submit" {
+		submissionID, err = h.engine.Submit(callCtx, uid, *session.Config, cmd.RequestID, cmd.Content)
+	} else {
+		err = h.engine.Interrupt(callCtx, uid, *session.Config, cmd.RequestID)
+	}
+	if err != nil {
+		send(engineError(cmd.RequestID, err))
+		return
+	}
+	send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submissionID})
 }

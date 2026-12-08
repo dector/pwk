@@ -43,6 +43,8 @@ type Config struct {
 
 type Engine interface {
 	Preview(context.Context, string) (Config, error)
+	Prepare(context.Context, string, Config) error
+	Release(context.Context, string, Config) error
 	Configure(context.Context, string, Config, Config) error
 	Subscribe(context.Context, string, Config) (*Subscription, error)
 	Submit(context.Context, string, Config, string, string) (string, error)

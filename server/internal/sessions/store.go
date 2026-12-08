@@ -51,6 +51,18 @@ func (s *Store) lockSession(ctx context.Context, uid string) (func(), error) {
 	}
 }
 
+// tryLockSession admits commands without retaining stale mutations behind an operation.
+func (s *Store) tryLockSession(uid string) (func(), error) {
+	value, _ := s.locks.LoadOrStore(uid, make(chan struct{}, 1))
+	lock := value.(chan struct{})
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	default:
+		return nil, &engine.Error{Code: "busy", Message: "session is busy"}
+	}
+}
+
 func Open(ctx context.Context, path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {

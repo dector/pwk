@@ -40,6 +40,7 @@ type serverEvent struct {
 	Code         string        `json:"code"`
 	Message      string        `json:"message"`
 	Content      string        `json:"content"`
+	Activity     string        `json:"activity"`
 }
 type command struct {
 	Type      string `json:"type"`
@@ -58,6 +59,7 @@ type chatScreen struct {
 	help       []helpCommand
 	infoScroll int
 	state      chatState
+	activity   string
 	revision   uint64
 	ready      bool
 	connecting bool
@@ -97,6 +99,7 @@ func (c *chatScreen) disconnect() {
 		c.conn = nil
 	}
 	c.ready, c.connecting, c.writing = false, false, false
+	c.activity = ""
 }
 func (m model) openSession(s session) (tea.Model, tea.Cmd) {
 	if m.drafts == nil {
@@ -197,6 +200,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		e := msg.event
 		switch e.Type {
+		case "activity":
+			c.activity = e.Activity
 		case "session":
 			c.session = e.Session
 			for i := range m.sessions {
@@ -335,6 +340,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+u":
 		c.draft, c.cursor = "", 0
 	case "enter", "ctrl+t", "esc":
+		if c.activity == "preparing" {
+			c.notice = "Session is preparing; wait before sending. Input kept."
+			return m, nil
+		}
 		if !c.ready || c.conn == nil {
 			c.notice = "Not connected; Ctrl+R reconnect"
 			return m, nil
@@ -535,8 +544,15 @@ func (m model) chatView() tea.View {
 			status = "connecting"
 		}
 	}
+	if c.activity == "preparing" {
+		status = "preparing"
+	}
 	if c.pending != nil {
-		status += " · unacknowledged request (Ctrl+T retry)"
+		if c.activity == "preparing" {
+			status += " · validating settings and initializing"
+		} else {
+			status += " · unacknowledged request (Ctrl+T retry)"
+		}
 	}
 	if c.state.Error != "" {
 		status += " · " + c.state.Error
