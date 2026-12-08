@@ -86,12 +86,12 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 
 	const sparkle = "󰙴"
-	gold := ansi.NewStyle().ForegroundColor(composerGold).Styled(sparkle)
-	muted := ansi.NewStyle().ForegroundColor(composerLabelColor)
+	labelStyle := ansi.NewStyle().ForegroundColor(composerLabelColor)
+	steadyGlyph := labelStyle.Styled(sparkle)
 	setStatus("idle", 0)
 	idle := m.View().Content
-	if !strings.Contains(idle, gold+" "+muted.Styled("test-model · medium")) {
-		t.Fatal("idle should show a gold sparkle next to the model label")
+	if !strings.Contains(idle, steadyGlyph+" "+labelStyle.Styled("test-model · medium")) {
+		t.Fatal("idle should show a sparkle matching the model label color")
 	}
 
 	setStatus("running", 1)
@@ -104,7 +104,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	tick := composerAnimationTick{generation: c.generation}
 	firstGlyph := ansi.NewStyle().ForegroundColor(composerRainbow[0]).Styled(sparkle)
 	running := m.View().Content
-	if !strings.Contains(running, firstGlyph+" "+muted.Styled("test-model · medium")) {
+	if !strings.Contains(running, firstGlyph+" "+labelStyle.Styled("test-model · medium")) {
 		t.Fatal("running should show a rainbow-colored sparkle next to the unchanged model label")
 	}
 	for _, color := range composerRainbow {
@@ -126,8 +126,8 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if cmd != nil || c.animationFrame != 0 {
 		t.Fatal("blur should reset the animation immediately")
 	}
-	if view := m.View().Content; !strings.Contains(view, gold+" "+muted.Styled("[working] test-model · medium")) {
-		t.Fatal("while blurred and running, show a steady gold sparkle followed by [working]")
+	if view := m.View().Content; !strings.Contains(view, steadyGlyph+" "+labelStyle.Styled("[working] test-model · medium")) {
+		t.Fatal("while blurred and running, show a steady sparkle followed by [working] in the same color")
 	}
 	narrow := m
 	narrow.width = 19
@@ -148,10 +148,10 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 	setStatus("idle", 3)
 	if _, cmd := m.Update(tick); cmd != nil || c.animationFrame != 0 || c.animationPending || m.View().Content != idle {
-		t.Fatal("idle should restore the steady gold sparkle and stop ticking")
+		t.Fatal("idle should restore the steady sparkle and stop ticking")
 	}
 	if blurred, _ := m.Update(tea.BlurMsg{}); blurred.View().Content != idle {
-		t.Fatal("blur while idle should keep the steady gold sparkle")
+		t.Fatal("blur while idle should keep the steady sparkle")
 	}
 	t.Setenv("NO_COLOR", "1")
 	setStatus("running", 4)

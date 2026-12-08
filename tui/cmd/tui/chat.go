@@ -786,7 +786,7 @@ func (m model) chatView() tea.View {
 		s.line(s.muted(plain(c.notice)))
 	}
 	backgroundWorking := m.terminalBlurred && c.ready && c.state.Status == "running"
-	glyphColor := composerGold
+	glyphColor := composerLabelColor
 	if m.composerAnimating() {
 		glyphColor = composerRainbow[c.animationFrame]
 	}

@@ -86,7 +86,7 @@ func (s *screen) field(label, before, after string, focused bool) {
 }
 
 var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}        // #D9A441
-var composerLabelColor = ansi.RGBColor{R: 133, G: 125, B: 108} // #857D6C
+var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
 
 var composerRainbow = [...]ansi.RGBColor{
 	{R: 255, G: 92, B: 92},   // Red
