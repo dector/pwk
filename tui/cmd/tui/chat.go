@@ -708,25 +708,7 @@ func (m model) chatView() tea.View {
 				lines = append(lines, s.muted("["+plain(message.Role)+"]"))
 			}
 			if message.Role == "assistant" {
-				for _, line := range strings.Split(message.Thinking, "\n") {
-					line = plain(line)
-					if inner, ok := strings.CutPrefix(strings.TrimSpace(line), "**"); ok {
-						if inner, ok := strings.CutSuffix(inner, "**"); ok {
-							line = inner
-						}
-					}
-					if strings.TrimSpace(line) == "" {
-						continue
-					}
-					prefix, indent := "", ""
-					if mainWidth >= 4 {
-						prefix, indent = "· ", "  "
-					}
-					for _, wrapped := range strings.Split(ansi.Hardwrap(line, mainWidth-len(indent), true), "\n") {
-						lines = append(lines, s.mutedItalic(prefix+wrapped))
-						prefix = indent
-					}
-				}
+				lines = append(lines, s.thinkingLines(message.Thinking, mainWidth, false)...)
 				if strings.TrimSpace(message.Content) == "" {
 					delete(c.markdown.entries, index)
 				} else {

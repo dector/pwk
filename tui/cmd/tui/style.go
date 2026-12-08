@@ -33,9 +33,36 @@ func (s *screen) paint(text string, attrs ...ansi.Attr) string {
 }
 
 func (s *screen) mutedItalic(text string) string { return s.paint(text, 2, 3) }
-func (s *screen) bold(text string) string        { return s.paint(text, 1) }
-func (s *screen) muted(text string) string       { return s.paint(text, 2) }
-func (s *screen) accent(text string) string      { return s.paint(text, 1, 36) }
+func (s *screen) thinkingLines(text string, width int, compact bool) []string {
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		line = plain(line)
+		if inner, ok := strings.CutPrefix(strings.TrimSpace(line), "**"); ok {
+			if inner, ok := strings.CutSuffix(inner, "**"); ok {
+				line = inner
+			}
+		}
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		prefix, indent := "", ""
+		if width >= 4 {
+			prefix, indent = "· ", "  "
+		}
+		if compact {
+			return []string{s.mutedItalic(ansi.Truncate(prefix+line, width, "…"))}
+		}
+		for _, wrapped := range strings.Split(ansi.Hardwrap(line, width-len(indent), true), "\n") {
+			lines = append(lines, s.mutedItalic(prefix+wrapped))
+			prefix = indent
+		}
+	}
+	return lines
+}
+
+func (s *screen) bold(text string) string   { return s.paint(text, 1) }
+func (s *screen) muted(text string) string  { return s.paint(text, 2) }
+func (s *screen) accent(text string) string { return s.paint(text, 1, 36) }
 func (s *screen) failure(err error) string {
 	return s.paint("! Error: "+plain(err.Error()), 1, 31)
 }

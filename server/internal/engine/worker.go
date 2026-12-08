@@ -541,7 +541,7 @@ func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview,
 	if r.HistoryPreview == nil {
 		return HistoryPreview{}, &Error{"engine_error", "worker returned no history preview"}
 	}
-	return *r.HistoryPreview, nil
+	return w.historyWithLiveActivity(id, *r.HistoryPreview), nil
 }
 
 // WorkingSessions reads the live projection without activating any sessions.

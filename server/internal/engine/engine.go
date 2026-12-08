@@ -7,12 +7,13 @@ import (
 )
 
 type Message struct {
-	ID        string     `json:"id"`
-	Role      string     `json:"role"`
-	Content   string     `json:"content"`
-	Thinking  string     `json:"thinking,omitempty"`
-	Timestamp int64      `json:"timestamp,omitempty"`
-	ToolCalls []ToolCall `json:"toolCalls,omitempty"`
+	ID             string     `json:"id"`
+	Role           string     `json:"role"`
+	Content        string     `json:"content"`
+	Thinking       string     `json:"thinking,omitempty"`
+	LatestActivity string     `json:"latestActivity,omitempty"`
+	Timestamp      int64      `json:"timestamp,omitempty"`
+	ToolCalls      []ToolCall `json:"toolCalls,omitempty"`
 }
 
 // ToolCall is a lightweight projection; result content is fetched separately.
@@ -44,9 +45,15 @@ type HistoryExcerpt struct {
 	Text string `json:"text"`
 }
 
+type HistoryActivity struct {
+	Thinking string    `json:"thinking,omitempty"`
+	ToolCall *ToolCall `json:"toolCall,omitempty"`
+}
+
 type HistoryPreview struct {
-	First *HistoryExcerpt `json:"first,omitempty"`
-	Last  *HistoryExcerpt `json:"last,omitempty"`
+	First    *HistoryExcerpt  `json:"first,omitempty"`
+	Last     *HistoryExcerpt  `json:"last,omitempty"`
+	Activity *HistoryActivity `json:"activity,omitempty"`
 }
 
 type ContextUsage struct {

@@ -19,16 +19,23 @@ type historyExcerpt struct {
 	Text string `json:"text"`
 }
 
+type historyActivity struct {
+	Thinking string    `json:"thinking"`
+	ToolCall *toolCall `json:"toolCall"`
+}
+
 type historyPreview struct {
-	First *historyExcerpt `json:"first"`
-	Last  *historyExcerpt `json:"last"`
+	First    *historyExcerpt  `json:"first"`
+	Last     *historyExcerpt  `json:"last"`
+	Activity *historyActivity `json:"activity"`
 }
 
 type historySelection struct {
 	historyPreview
-	request uint64
-	cancel  context.CancelFunc
-	err     error
+	request    uint64
+	cancel     context.CancelFunc
+	refreshing bool
+	err        error
 }
 
 func (p *historySelection) stop() {
@@ -36,6 +43,7 @@ func (p *historySelection) stop() {
 		p.cancel()
 		p.cancel = nil
 	}
+	p.refreshing = false
 }
 
 type historyPreviewLoaded struct {
@@ -46,24 +54,34 @@ type historyPreviewLoaded struct {
 
 func (m *model) loadHistoryPreview() tea.Cmd {
 	m.preview.stop()
-	m.preview.request++
 	m.preview.historyPreview, m.preview.err = historyPreview{}, nil
-	if len(m.sessions) == 0 || m.sessions[m.selected].Lifecycle == "created" {
+	return m.requestHistoryPreview(false)
+}
+
+func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
+	if m.preview.cancel != nil || len(m.sessions) == 0 || m.sessions[m.selected].Lifecycle == "created" {
+		return nil
+	}
+	if refresh && m.historyLayout().previewRows == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.preview.cancel = cancel
+	m.preview.refreshing = refresh
+	m.preview.request++
 	request := m.preview.request
 	client := m.client
 	endpoint := m.serverURL + "/sessions/" + url.PathEscape(m.sessions[m.selected].UID) + "/history-preview"
 	return func() tea.Msg {
-		// Holding down a navigation key should not fetch every intermediate row.
-		timer := time.NewTimer(120 * time.Millisecond)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			return nil
+		if !refresh {
+			// Holding down a navigation key should not fetch every intermediate row.
+			timer := time.NewTimer(120 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				return nil
+			}
 		}
 		result := historyPreviewLoaded{request: request}
 		result.err = fetchHistoryPreview(ctx, client, endpoint, &result.preview)
@@ -85,6 +103,10 @@ func fetchHistoryPreview(ctx context.Context, client *http.Client, endpoint stri
 		return fmt.Errorf("history preview: server returned %s", res.Status)
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(preview)
+}
+
+func (m model) selectedSessionWorking() bool {
+	return m.selected < len(m.sessions) && m.workingSessions[m.sessions[m.selected].UID]
 }
 
 type historyWorkingTick struct{}
@@ -279,17 +301,43 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []string {
 	lines := []string{s.paint("Conversation preview", 1, 33)}
 	switch {
-	case m.preview.cancel != nil:
+	case m.preview.cancel != nil && !m.preview.refreshing:
 		return append(lines, s.muted("Loading preview…"))
 	case m.preview.err != nil:
 		return append(lines, s.muted("Preview unavailable · r to retry"))
 	}
 	first, last := m.preview.First, m.preview.Last
-	if first == nil && last == nil {
-		return append(lines, s.muted("No messages yet"))
-	}
 	if first == nil {
 		first, last = last, nil
+	}
+	var activity []string
+	if latest := m.preview.Activity; latest != nil && m.selectedSessionWorking() {
+		if latest.ToolCall != nil {
+			activity = s.toolSummaryLines(*latest.ToolCall, width)
+		} else {
+			activity = s.thinkingLines(latest.Thinking, width, true)
+		}
+		// On the shortest preview, keep the latest excerpt instead of losing
+		// the blank line or the activity to the first excerpt.
+		if len(activity) > 0 && rows == 4 && last != nil {
+			first, last = last, nil
+		}
+		// Reserve room for the heading, excerpts, and the blank line.
+		room := rows - 3
+		if last != nil {
+			room--
+		}
+		activity = activity[:min(len(activity), max(0, room))]
+		if len(activity) > 0 {
+			activity = append([]string{""}, activity...)
+			rows -= len(activity)
+		}
+	}
+	if first == nil {
+		if len(activity) != 0 {
+			return append(append(lines, s.accent("Assistant")), activity...)
+		}
+		return append(lines, s.muted("No messages yet"))
 	}
 	budget := 1
 	if last == nil {
@@ -297,11 +345,15 @@ func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []stri
 			lines = append(lines, "")
 			budget = min(5, rows-2)
 		}
-		return append(lines, previewExcerpt(s, first, width, budget)...)
+		lines = append(lines, previewExcerpt(s, first, width, budget)...)
+		return append(lines, activity...)
 	}
-	separator := []string{s.muted("...")}
-	if rows >= 6 {
+	var separator []string
+	switch {
+	case rows >= 6:
 		separator = []string{"", s.muted("..."), ""}
+	case rows >= 4:
+		separator = []string{s.muted("...")}
 	}
 	if wide && rows >= 9 {
 		lines = append(lines, "")
@@ -309,7 +361,8 @@ func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []stri
 	}
 	lines = append(lines, previewExcerpt(s, first, width, budget)...)
 	lines = append(lines, separator...)
-	return append(lines, previewExcerpt(s, last, width, budget)...)
+	lines = append(lines, previewExcerpt(s, last, width, budget)...)
+	return append(lines, activity...)
 }
 
 func previewExcerpt(s *screen, excerpt *historyExcerpt, width, rows int) []string {

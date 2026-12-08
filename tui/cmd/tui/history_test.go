@@ -125,3 +125,40 @@ func TestHistoryMarksOnlyWorkingSessions(t *testing.T) {
 		t.Fatalf("working markers should clear when no sessions are reported:\n%s", view)
 	}
 }
+
+func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sessions/one/history-preview" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		io.WriteString(w, `{"first":{"role":"user","text":"Prompt"},"last":{"role":"assistant","text":"Latest reply"},"activity":{"toolCall":{"name":"read","status":"running","arguments":{"path":"file"}}}}`)
+	}))
+	defer server.Close()
+	m := model{serverURL: server.URL, client: server.Client(), width: 100, height: 24,
+		sessions: []session{{UID: "one", Lifecycle: "started"}},
+	}
+	m.preview.Last = &historyExcerpt{Role: "assistant", Text: "Prior reply"}
+	updated, batch := m.Update(historyWorkingLoaded{sessions: map[string]bool{"one": true}})
+	m = updated.(model)
+	if view := m.View().Content; !strings.Contains(view, "Prior reply") || strings.Contains(view, "Loading preview") {
+		t.Fatalf("background refresh should keep the old preview visible:\n%s", view)
+	}
+	updated, _ = m.Update(batch().(tea.BatchMsg)[1]())
+	m = updated.(model)
+	check := func(rows int, want string) {
+		t.Helper()
+		lines := m.historyPreviewLines(newScreen(50), 50, rows, true)
+		if len(lines) < 3 || len(lines) > rows || !strings.Contains(lines[len(lines)-3], "Latest reply") || lines[len(lines)-2] != "" || lines[len(lines)-1] != want {
+			t.Fatalf("expected one blank line between the latest reply and %q, got %q", want, lines)
+		}
+	}
+	check(16, "· read file")
+	check(4, "· read file")
+	m.preview.Activity = &historyActivity{Thinking: "**Checking results**"}
+	check(16, "· Checking results")
+	updated, _ = m.Update(historyWorkingLoaded{})
+	if view := updated.(model).View().Content; strings.Contains(view, "Checking results") {
+		t.Fatal("activity should disappear when the session stops working")
+	}
+}

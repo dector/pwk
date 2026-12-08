@@ -129,12 +129,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nextHistoryWorkingTick()
 	case historyWorkingLoaded:
+		wasWorking := m.selectedSessionWorking()
 		m.workingSessions = msg.sessions
-		return m, nextHistoryWorkingTick()
+		var refresh tea.Cmd
+		if m.chat == nil && m.form == nil && !m.loading && (wasWorking || m.selectedSessionWorking() || m.preview.Activity != nil) {
+			refresh = m.requestHistoryPreview(true)
+		}
+		return m, tea.Batch(nextHistoryWorkingTick(), refresh)
 	case historyPreviewLoaded:
 		if msg.request == m.preview.request && m.preview.cancel != nil {
+			refreshing := m.preview.refreshing
 			m.preview.stop()
-			m.preview.historyPreview, m.preview.err = msg.preview, msg.err
+			if msg.err == nil || !refreshing {
+				m.preview.historyPreview, m.preview.err = msg.preview, msg.err
+			}
 		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)

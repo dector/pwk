@@ -8,7 +8,7 @@ export type ToolCall = {
   status: "pending" | "running" | "sleeping" | "waiting" | "succeeded" | "failed" | "interrupted" | "unknown";
   resultEntryId?: string;
 };
-export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; timestamp: number; toolCalls?: ToolCall[] };
+export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
 export type ContextUsage = { tokens: number; contextWindow: number };
 export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; contextUsage?: ContextUsage };
 const MAX_MESSAGES = 200;
@@ -46,6 +46,18 @@ function toolCalls(content: unknown, streaming = false): ToolCall[] | undefined 
   return calls.length ? calls : undefined;
 }
 
+// Preserve ordering between thinking and tools, which are projected into separate fields.
+function latestActivity(content: unknown): Message["latestActivity"] {
+  if (!Array.isArray(content)) return undefined;
+  for (let i = content.length - 1; i >= 0; i--) {
+    const part = content[i];
+    if (!part || typeof part !== "object") continue;
+    if (part.type === "thinking" && !part.redacted && typeof part.thinking === "string" && part.thinking.trim()) return "thinking";
+    if (part.type === "toolCall" && typeof part.id === "string" && typeof part.name === "string") return "tool";
+  }
+  return undefined;
+}
+
 export function snapshot(view: ConversationView, contextUsage?: ContextUsage): State {
   const messages: Message[] = [];
   const results = new Map<string, { entryId: string; status: ToolCall["status"] }>();
@@ -68,6 +80,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
       messages.push({
         id: `${entry.id}:${index}`, role, content: messageText(model.content),
         thinking: role === "assistant" ? thinking(model.content) : undefined,
+        latestActivity: role === "assistant" ? latestActivity(model.content) : undefined,
         toolCalls: role === "assistant" ? toolCalls(model.content) : undefined,
         timestamp: model.timestamp,
       });
@@ -80,6 +93,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
     role: "assistant",
     content: messageText(partial.content),
     thinking: thinking(partial.content),
+    latestActivity: latestActivity(partial.content),
     toolCalls: toolCalls(partial.content, true),
     timestamp: partial.timestamp,
   });
