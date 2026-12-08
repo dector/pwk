@@ -26,12 +26,18 @@ type sessionConfig struct {
 	ThinkingLevel string   `json:"thinking_level"`
 }
 
+type systemNotice struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
+}
+
 type session struct {
 	UID       string         `json:"uid"`
 	Title     string         `json:"title"`
 	CWD       string         `json:"cwd"`
 	Lifecycle string         `json:"lifecycle"`
 	Config    *sessionConfig `json:"config"`
+	Notices   []systemNotice `json:"notices"`
 }
 
 type sessionsLoaded struct {

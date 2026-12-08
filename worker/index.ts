@@ -1,7 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { Harness, createRegistry, ConversationBusy, type Conversation, type ConversationWatch } from "@earendil-works/pi-durable";
+import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch } from "@earendil-works/pi-durable";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage } from "./sqlite.ts";
@@ -33,18 +34,19 @@ type Config = {
   tools: string[];
   skills: string[];
   system_prompt: string;
-  thinking_level: "off";
+  thinking_level: ModelThinkingLevel;
 };
 type Command = {
   id: string;
-  method: "preview" | "activate" | "submit" | "interrupt";
+  method: "preview" | "activate" | "configure" | "submit" | "interrupt";
   sessionId: string;
   cwd?: string;
   config?: Config;
   content?: string;
   requestId?: string;
 };
-type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State; config: Config };
+type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State; config: Config; catalog: { models: ReturnType<typeof createWorkerModels> } };
+const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 function safeError(error: unknown): string {
   let message = error instanceof Error ? error.message : "Worker operation failed";
@@ -93,8 +95,9 @@ async function activate(command: Command): Promise<Session> {
     const readTool = createReadTool();
     const workerTools = { name: "worker-tools", tools: [readTool] };
     registry.install(workerTools);
+    const catalog = { models: createWorkerModels(config) };
     harness = await Harness.open(storage, {
-      models: createWorkerModels(config),
+      models: () => catalog.models,
       registry,
       env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? config.cwd }),
       onReport(report) {
@@ -112,9 +115,11 @@ async function activate(command: Command): Promise<Session> {
       instructions: config.system_prompt || null,
     };
     const root = await harness.root(context, { agent });
-    // Existing roots retain their persisted agent configuration on resume.
+    // The session store is authoritative after a crash between worker and store commits.
+    // Reconcile before scheduling any recovered work, without replacing conversation history.
+    await root.configure(agent, context);
     const watch = await root.watch(context, { min: 200, max: 200 });
-    const session: Session = { harness, root, watch, state: snapshot(watch.value), config };
+    const session: Session = { harness, root, watch, state: snapshot(watch.value), config, catalog };
     sessions.set(command.sessionId, session);
     // Initial state must be delivered before the activate reply and before resuming lost work.
     await publish(command.sessionId, session);
@@ -151,7 +156,7 @@ function parseConfig(input: unknown): Config {
   for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
     if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
   }
-  if (value.provider !== providerId || value.thinking_level !== "off") throw new CommandError("configuration", "Unsupported provider or thinking level");
+  if (value.provider !== providerId || !thinkingLevels.includes(value.thinking_level as ModelThinkingLevel)) throw new CommandError("configuration", "Unsupported provider or thinking level");
   if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
   let url: URL;
   try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
@@ -175,7 +180,7 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.sessionId))) {
     throw new CommandError("invalid_request", "Invalid sessionId");
   }
-  if (value.method !== "preview" && value.method !== "activate" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "activate" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
@@ -204,6 +209,24 @@ async function execute(command: Command): Promise<void> {
     }
     const session = sessions.get(command.sessionId);
     if (!session) throw new CommandError("not_active", "Activate the session first");
+    if (command.method === "configure") {
+      const config = command.config!;
+      requireSameConfig(session, { ...config, model: session.config.model, thinking_level: session.config.thinking_level });
+      const models = createWorkerModels(config);
+      await session.root.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, session.root.id);
+        const inbox = await tx.doc(InboxDoc, session.root.id);
+        if (live.run || inbox.items.length) throw new CommandError("busy", "Session is busy");
+        await configureAgent(tx, session.root.id, {
+          model: { provider: config.provider, modelId: config.model },
+          thinkingLevel: config.thinking_level,
+        });
+      }, context);
+      session.catalog.models = models;
+      session.config = config;
+      await emit({ id: command.id, ok: true });
+      return;
+    }
     requireSameConfig(session, command.config!);
     if (command.method === "interrupt") {
       await session.root.abort(context);

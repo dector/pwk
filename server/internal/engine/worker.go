@@ -355,6 +355,35 @@ func (w *Worker) activate(ctx context.Context, id string, config Config) (*proce
 		return nil, ctx.Err()
 	}
 }
+
+// Configure activates the stored configuration before atomically applying runtime settings.
+func (w *Worker) Configure(ctx context.Context, id string, oldConfig, newConfig Config) error {
+	p, err := w.activate(ctx, id, oldConfig)
+	if err != nil {
+		return err
+	}
+	newConfig.Tools = slices.Clone(newConfig.Tools)
+	newConfig.Skills = slices.Clone(newConfig.Skills)
+	_, err = w.call(ctx, p, command{Method: "configure", SessionID: id, Config: &newConfig})
+	if err != nil {
+		// Cancellation may race a committed worker reply. Restart so activation
+		// reconciles durable agent settings with the authoritative session store.
+		if ctx.Err() != nil {
+			w.fail(p, err)
+		}
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.process != p {
+		return &Error{"worker_unavailable", "worker unavailable"}
+	}
+	if a := p.active[id]; a != nil {
+		a.config = newConfig
+	}
+	return nil
+}
+
 func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subscription, error) {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {

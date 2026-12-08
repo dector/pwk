@@ -139,7 +139,13 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "title must be a non-empty string")
 		return
 	}
+	unlock, err := h.store.lockSession(r.Context(), r.PathValue("uid"))
+	if err != nil {
+		internalError(w, err)
+		return
+	}
 	session, err := h.store.Rename(r.Context(), r.PathValue("uid"), strings.TrimSpace(*input.Title))
+	unlock()
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return
@@ -152,7 +158,13 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
-	err := h.store.Delete(r.Context(), r.PathValue("uid"))
+	unlock, err := h.store.lockSession(r.Context(), r.PathValue("uid"))
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	err = h.store.Delete(r.Context(), r.PathValue("uid"))
+	unlock()
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return

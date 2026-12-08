@@ -82,10 +82,14 @@ func sessionHelp(requestID string, session Session) helpFrame {
 	commands := []helpCommand{
 		{Command: "/help", Description: "Show commands available in this session state"},
 		{Command: "/info", Description: "Show session configuration"},
+		{Command: "/set", Description: "Show current model, reasoning level, and settings usage"},
+		{Command: "/set model <model>", Description: "Change the model"},
+		{Command: "/set reason <level>", Description: "Change the reasoning level"},
+		{Command: "/set mod <model> <reason>", Description: "Change model and reasoning together"},
 	}
 	if session.Lifecycle == "created" {
 		commands = append(commands,
-			helpCommand{Command: "/start", Description: "Freeze configuration and start the session"},
+			helpCommand{Command: "/start", Description: "Start the session"},
 			helpCommand{Command: "/+tool read", Description: "Enable the read tool"})
 	}
 	return helpFrame{Type: "help", RequestID: requestID, Lifecycle: session.Lifecycle, Commands: commands}
@@ -172,26 +176,34 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	refresh := func() error {
 		callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 		defer stop()
-		session, err := h.configuredSession(callCtx, uid)
+		unlock, err := h.store.lockSession(callCtx, uid)
 		if err != nil {
 			return err
 		}
+		session, err := h.configuredSession(callCtx, uid)
+		var snapshot *engine.Frame
+		if err == nil && session.Lifecycle == "created" {
+			snapshot = &engine.Frame{Type: "snapshot", State: engine.State{Messages: []engine.Message{}, Status: "created"}}
+		} else if err == nil && sub == nil {
+			sub, err = h.engine.Subscribe(callCtx, uid, *session.Config)
+			if err == nil {
+				frame := sub.Snapshot
+				snapshot = &frame
+				sub.Snapshot = engine.Frame{}
+			}
+		}
+		unlock()
+		if err != nil {
+			return err
+		}
+		// Network writes must not block other viewers' session mutations.
 		if err := writeFrame(ctx, conn, sessionFrame{Type: "session", Session: session}); err != nil {
 			return err
 		}
-		if session.Lifecycle == "created" {
-			return writeFrame(ctx, conn, engine.Frame{Type: "snapshot", State: engine.State{Messages: []engine.Message{}, Status: "created"}})
+		if snapshot != nil {
+			return writeFrame(ctx, conn, *snapshot)
 		}
-		if sub != nil {
-			return nil
-		}
-		sub, err = h.engine.Subscribe(callCtx, uid, *session.Config)
-		if err != nil {
-			return err
-		}
-		err = writeFrame(ctx, conn, sub.Snapshot)
-		sub.Snapshot = engine.Frame{}
-		return err
+		return nil
 	}
 	if err := refresh(); err != nil {
 		_ = writeFrame(ctx, conn, engineError("", err))
@@ -280,8 +292,8 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
 			continue
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "help") || (cmd.Type == "submit" && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit requires content; add_tool requires tool"})
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "help" && cmd.Type != "set") || ((cmd.Type == "submit" || cmd.Type == "set") && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit and set require content; add_tool requires tool"})
 			continue
 		}
 		select {
@@ -304,6 +316,12 @@ func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan 
 			func() {
 				callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 				defer stop()
+				unlock, err := h.store.lockSession(callCtx, uid)
+				if err != nil {
+					send(engineError(cmd.RequestID, err))
+					return
+				}
+				defer unlock()
 				if cmd.Type == "help" {
 					session, err := h.store.Get(callCtx, uid)
 					if err != nil {
@@ -316,6 +334,10 @@ func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan 
 				session, err := h.configuredSession(callCtx, uid)
 				if err != nil {
 					send(engineError(cmd.RequestID, err))
+					return
+				}
+				if cmd.Type == "set" {
+					h.setSettings(callCtx, uid, session, cmd, send)
 					return
 				}
 				if cmd.Type == "add_tool" {
@@ -333,8 +355,8 @@ func (h *Chat) processCommands(ctx context.Context, uid string, commands <-chan 
 						send(engineError(cmd.RequestID, err))
 						return
 					}
-					// Persist the frozen configuration before any durable activation. A failed
-					// activation can be retried with /start without changing that configuration.
+					// Persist the lifecycle before durable activation. Failed activation
+					// can be retried with /start.
 					h.notifyChanged(uid)
 					sub, err := h.engine.Subscribe(callCtx, uid, *session.Config)
 					if err != nil {

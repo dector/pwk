@@ -39,6 +39,7 @@ type serverEvent struct {
 	SubmissionID string        `json:"submissionId"`
 	Code         string        `json:"code"`
 	Message      string        `json:"message"`
+	Content      string        `json:"content"`
 }
 type command struct {
 	Type      string `json:"type"`
@@ -67,6 +68,7 @@ type chatScreen struct {
 	writing    bool
 	pending    *command
 	notice     string
+	ghost      string
 	markdown   markdownCache
 }
 type dialResult struct {
@@ -217,6 +219,15 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.showHelp, c.showInfo, c.infoScroll = true, false, 0
 				c.notice = ""
 			}
+		case "notice":
+			c.ghost = e.Content
+			if c.pending != nil && e.RequestID == c.pending.RequestID {
+				if c.draft == c.pending.Content {
+					c.draft, c.cursor = "", 0
+				}
+				c.pending = nil
+				c.notice = ""
+			}
 		case "ack":
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				if c.draft == c.pending.Content {
@@ -232,7 +243,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.notice = e.Code + ": " + e.Message
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				switch e.Code {
-				case "busy", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen":
+				case "busy", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration":
 					c.pending = nil
 				default:
 					// A timeout or worker failure can follow a durable admission.
@@ -355,9 +366,15 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if text == "" {
 			return m, nil
 		}
+		if c.state.Status == "running" {
+			c.notice = "Session is running; Esc interrupts. Input kept."
+			return m, nil
+		}
 		kind, tool := "submit", ""
 		parts := strings.Fields(text)
-		if text == "/help" {
+		if parts[0] == "/set" {
+			kind = "set"
+		} else if text == "/help" {
 			kind = "help"
 		} else if parts[0] == "/+tool" {
 			if len(parts) != 2 || parts[1] != "read" {
@@ -370,9 +387,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else if c.session.Lifecycle == "created" {
 			c.notice = "Preview only; type /start to start this session"
 			return m, nil
-		} else if c.state.Status == "running" {
-			c.notice = "Session is running; Esc interrupts"
-			return m, nil
 		}
 		cmd := command{Type: kind, RequestID: newRequestID(), Content: c.draft, Tool: tool}
 		encoded, err := json.Marshal(cmd)
@@ -382,6 +396,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		c.pending = &cmd
 		c.showInfo, c.showHelp = false, false
+		c.ghost = ""
 		c.notice, c.scroll = "Sending…", 0
 		return m, writeSocket(c, *c.pending)
 	default:
@@ -395,7 +410,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (c *chatScreen) configLines() []string {
 	mode := "preview"
 	if c.session.Lifecycle == "started" {
-		mode = "frozen"
+		mode = "started (model and reasoning adjustable)"
 	}
 	lines := []string{"Lifecycle: " + c.session.Lifecycle, "Configuration: " + mode}
 	config := c.session.Config
@@ -419,7 +434,7 @@ func (c *chatScreen) configLines() []string {
 		"Tools: "+names(config.Tools),
 		"Skills: "+names(config.Skills),
 		"System prompt: "+prompt,
-		"Thinking: "+config.ThinkingLevel)
+		"Reasoning: "+config.ThinkingLevel)
 }
 
 func (m model) chatView() tea.View {
@@ -429,7 +444,7 @@ func (m model) chatView() tea.View {
 	var lines []string
 	if c.session.Lifecycle == "created" && !c.showInfo && !c.showHelp {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
-		preview = append(preview, "", "Type /+tool read to enable reading files; /start to freeze this configuration and start chatting.", "")
+		preview = append(preview, "", "Type /set for model and reasoning settings; /+tool read to enable reading files; /start to start chatting.", "")
 		for _, line := range preview {
 			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
 		}
@@ -454,6 +469,20 @@ func (m model) chatView() tea.View {
 				wrapped := ansi.Hardwrap(plain(line), max(1, m.width), true)
 				lines = append(lines, strings.Split(wrapped, "\n")...)
 			}
+		}
+		lines = append(lines, "")
+	}
+	for _, notice := range c.session.Notices {
+		lines = append(lines, s.muted("[system notice]"))
+		for _, line := range strings.Split(notice.Content, "\n") {
+			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+		}
+		lines = append(lines, "")
+	}
+	if c.ghost != "" {
+		lines = append(lines, s.muted("[system notice · ghost]"))
+		for _, line := range strings.Split(c.ghost, "\n") {
+			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
 		}
 		lines = append(lines, "")
 	}
