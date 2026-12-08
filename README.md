@@ -1,3 +1,12 @@
+## Preview presets
+
+New TUI sessions start in **Bare**: the default model, reasoning off, no tools,
+and no `AGENTS.md` discovery. Before `/start`, press **Ctrl+P** to switch to
+**Basic**: `read`, `bash`, `edit`, and `write` tools, normal mode, model `sol`,
+and medium reasoning. Press it again to return to Bare. The preview shows the
+confirmed preset and its settings; switching doesn't send a chat message or
+start the session.
+
 ## Session modes
 
 Choose a mode in preview, before `/start`:

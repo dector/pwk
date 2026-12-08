@@ -130,6 +130,7 @@ func sessionHelp(requestID string, session Session) helpFrame {
 type sessionFrame struct {
 	Type    string  `json:"type"`
 	Session Session `json:"session"`
+	Preset  string  `json:"preset,omitempty"`
 }
 
 func (h *Chat) configuredSession(ctx context.Context, uid string) (Session, error) {
@@ -284,7 +285,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		send(sessionFrame{Type: "session", Session: session})
+		send(sessionFrame{Type: "session", Session: session, Preset: previewPreset(session)})
 		if snapshot != nil {
 			send(*snapshot)
 		}
@@ -369,7 +370,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
 			continue
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "help" && cmd.Type != "set") || ((cmd.Type == "submit" || cmd.Type == "set") && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set") || ((cmd.Type == "submit" || cmd.Type == "set") && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit and set require content; add_tool requires tool"})
 			continue
 		}
@@ -415,14 +416,14 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			cmd.Type = "mode"
 		}
 	}
-	if cmd.Type == "set" || cmd.Type == "mode" {
+	if cmd.Type == "set" || cmd.Type == "mode" || cmd.Type == "toggle_preset" {
 		h.setSettings(callCtx, uid, session, cmd, send)
 		return
 	}
 	if cmd.Type == "add_tool" || cmd.Type == "add_basic" {
 		tools := []string{strings.TrimSpace(cmd.Tool)}
 		if cmd.Type == "add_basic" {
-			tools = []string{"read", "bash", "edit", "write"}
+			tools = basicTools
 		}
 		if _, err := h.store.AddTools(callCtx, uid, tools...); err != nil {
 			send(engineError(cmd.RequestID, err))

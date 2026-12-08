@@ -44,6 +44,7 @@ type serverEvent struct {
 	Message      string        `json:"message"`
 	Content      string        `json:"content"`
 	Activity     string        `json:"activity"`
+	Preset       string        `json:"preset"`
 }
 type command struct {
 	Type      string `json:"type"`
@@ -65,6 +66,7 @@ type chatScreen struct {
 	infoScroll int
 	state      chatState
 	activity   string
+	preset     string
 	revision   uint64
 	ready      bool
 	connecting bool
@@ -209,7 +211,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "activity":
 			c.activity = e.Activity
 		case "session":
-			c.session = e.Session
+			c.session, c.preset = e.Session, e.Preset
 			for i := range m.sessions {
 				if m.sessions[i].UID == e.Session.UID {
 					m.sessions[i] = e.Session
@@ -241,7 +243,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "ack":
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
-				if c.draft == c.pending.Content {
+				if c.pending.Type != "toggle_preset" && c.draft == c.pending.Content {
 					c.draft, c.cursor = "", 0
 				}
 				c.notice = "Accepted"
@@ -249,6 +251,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					c.notice = "Tool enabled: " + c.pending.Tool
 				} else if c.pending.Type == "add_basic" {
 					c.notice = "Basic tools enabled: read, bash, edit, write"
+				} else if c.pending.Type == "toggle_preset" {
+					c.notice = ""
 				}
 				c.pending = nil
 			}
@@ -367,7 +371,11 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "ctrl+u":
 		c.draft, c.cursor = "", 0
-	case "enter", "ctrl+t", "esc":
+	case "enter", "ctrl+t", "ctrl+p", "esc":
+		if key.String() == "ctrl+p" && c.session.Lifecycle != "created" {
+			c.notice = "Presets can only be switched before /start"
+			return m, nil
+		}
 		if c.activity == "preparing" {
 			c.notice = "Session is preparing; wait before sending. Input kept."
 			return m, nil
@@ -398,6 +406,11 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if c.pending != nil {
 			c.notice = "Awaiting acknowledgement; Ctrl+T retries the same request"
 			return m, nil
+		}
+		if key.String() == "ctrl+p" {
+			c.pending = &command{Type: "toggle_preset", RequestID: newRequestID()}
+			c.notice = "Switching preset…"
+			return m, writeSocket(c, *c.pending)
 		}
 		text := strings.TrimSpace(c.draft)
 		if text == "" {
@@ -613,7 +626,7 @@ func (m model) chatView() tea.View {
 	}
 	status := c.state.Status
 	if c.session.Lifecycle == "created" {
-		status = "created · preview"
+		status = "Preview"
 	}
 	if !c.ready {
 		status = "offline"
@@ -623,6 +636,9 @@ func (m model) chatView() tea.View {
 	}
 	if c.activity == "preparing" {
 		status = "preparing"
+	}
+	if c.ready && c.session.Lifecycle == "created" && c.preset != "" {
+		status += " · Preset: " + c.preset + " · Ctrl+P to switch"
 	}
 	if c.pending != nil {
 		if c.activity == "preparing" {

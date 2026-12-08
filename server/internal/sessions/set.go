@@ -70,7 +70,7 @@ func parseSettings(content string, old engine.Config) (engine.Config, bool, erro
 }
 
 func (s *Store) Notices(ctx context.Context, uid string) ([]Notice, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, content, created_at FROM session_notices WHERE session_uid = ? ORDER BY created_at, id`, uid)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, content, created_at FROM session_notices WHERE session_uid = ? AND content <> '' ORDER BY created_at, id`, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +93,7 @@ func (s *Store) hasNotice(ctx context.Context, uid, id string) (bool, error) {
 }
 
 // saveConfigNotice commits the configuration and its idempotency record together.
+// Empty content records a request without adding a visible system notice.
 // The caller holds the session lock across engine configuration and this commit.
 func (s *Store) saveConfigNotice(ctx context.Context, uid, requestID string, config engine.Config, notice string) error {
 	data, err := json.Marshal(config)
@@ -137,14 +138,21 @@ func (h *Chat) setSettings(ctx context.Context, uid string, session Session, cmd
 	var next engine.Config
 	var ghost bool
 	var notice string
-	if cmd.Type == "mode" {
+	switch cmd.Type {
+	case "toggle_preset":
+		if session.Lifecycle != "created" {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "config_frozen", Message: "presets can only be switched before /start"})
+			return
+		}
+		next, err = h.togglePreset(ctx, old)
+	case "mode":
 		if session.Lifecycle != "created" {
 			send(engineError(cmd.RequestID, &engine.Error{Code: "config_frozen", Message: "mode can only be changed before /start"}))
 			return
 		}
 		next, err = selectMode(cmd.Content, old)
 		notice = "Mode: " + next.Mode
-	} else {
+	default:
 		next, ghost, err = parseSettings(cmd.Content, old)
 		notice = "Settings updated\n" + settingsSummary(next)
 	}
