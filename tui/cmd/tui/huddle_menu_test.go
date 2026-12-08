@@ -37,6 +37,9 @@ func TestHuddleMenuKeys(t *testing.T) {
 	}
 	for _, key := range []tea.KeyPressMsg{{Code: 'a', Text: "a"}, {Code: 'A', Text: "A"}, {Code: tea.KeyEnter}} {
 		press(toggle)
+		if key.Code == tea.KeyEnter {
+			press(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
 		if cmd := press(key); !m.confirmArchive || cmd != nil {
 			t.Fatalf("%s did not open confirmation without archiving", key)
 		}
@@ -54,8 +57,9 @@ func TestHuddleMenuKeys(t *testing.T) {
 	defer server.Close()
 	m.client, m.serverURL = server.Client(), server.URL
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	archive := tea.KeyPressMsg{Code: 'a', Text: "a"}
 	press(toggle)
-	press(enter)
+	press(archive)
 	press(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.menuIndex != 1 {
 		t.Fatal("Down did not select Archive")
@@ -68,7 +72,7 @@ func TestHuddleMenuKeys(t *testing.T) {
 		t.Fatal("Enter on Cancel did not close the menu without archiving")
 	}
 	press(toggle)
-	press(enter)
+	press(archive)
 	press(tea.KeyPressMsg{Code: 'j'})
 	cmd := press(enter)
 	if cmd == nil || !m.archiving {
@@ -88,8 +92,9 @@ func TestHuddleMenuOverlay(t *testing.T) {
 	m.menuUID = "one"
 	content := m.View().Content
 	lines := strings.Split(content, "\n")
-	if len(lines) != 24 || !strings.Contains(lines[11], "› Archive ›") || !strings.Contains(lines[11], "A ··   ┃") {
-		t.Fatalf("missing archive action or shortcut:\n%s", content)
+	if len(lines) != 24 || !strings.Contains(lines[11], "› Rename") || !strings.Contains(lines[11], "r      ┃") ||
+		!strings.Contains(lines[12], "Archive ›") || !strings.Contains(lines[12], "A ··   ┃") {
+		t.Fatalf("expected Rename before Archive with aligned shortcuts:\n%s", content)
 	}
 	if !strings.Contains(lines[13], "┃"+strings.Repeat(" ", menuWidth-2)+"┃") || !strings.Contains(lines[14], "┃   ↑/↓ Select") {
 		t.Fatalf("expected a blank line before navigation hints:\n%s", content)

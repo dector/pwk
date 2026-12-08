@@ -149,44 +149,56 @@ func (m model) renderRenameDialog(s *screen, view tea.View) tea.View {
 		rows = append(rows, text)
 		space--
 	}
-	if space > 1 {
-		row(s.bold("Title"))
-	}
-	inputRow := len(rows)
-	title := []rune(d.title)
-	input, column := composerCursorLine(string(title[:d.cursor]), string(title[d.cursor:]), inner)
-	row(s.paint(input+strings.Repeat(" ", inner-ansi.StringWidth(input)), 4))
-
 	var status string
 	if d.saving {
 		status = s.muted("Saving…")
 	} else if d.err != nil {
 		status = s.failure(d.err)
 	}
-	previewRows := space
+	statusRows := 0
 	if status != "" {
-		previewRows--
+		statusRows = 1
 	}
-	if previewRows > 0 {
-		switch {
-		case m.preview.First != nil && m.preview.First.Role == "user":
-			text := plain(m.preview.First.Text)
-			lines := strings.Split(ansi.Wrap(text, inner, ""), "\n")
-			limit := min(6, previewRows)
-			if len(lines) > limit {
-				lines = lines[:limit]
-				lines[limit-1] = ansi.Truncate(lines[limit-1], inner-1, "") + "…"
-			}
-			for _, line := range lines {
-				row(line)
-			}
-		case m.preview.cancel != nil:
-			row(s.muted("Loading first message…"))
-		case m.preview.err != nil:
-			row(s.muted("First message unavailable"))
-		default:
-			row(s.muted("No messages yet"))
+	fieldRows, cursor := s.textFieldRows(textField{label: "Title", value: d.title}, inner, inner >= 9 && space-statusRows >= 4, !d.saving, d.cursor)
+	if space == 1 {
+		fieldRows = fieldRows[1:] // Keep the editable row when there's no room for a label.
+		if cursor != nil {
+			cursor.Y--
 		}
+	}
+	var preview []string
+	hasPrompt := m.preview.First != nil && m.preview.First.Role == "user"
+	previewRoom := space - len(fieldRows) - statusRows
+	if previewRoom > 0 {
+		switch {
+		case hasPrompt:
+			preview = s.renamePromptRows(m.preview.First.Text, inner, previewRoom)
+		case m.preview.cancel != nil:
+			preview = []string{s.muted("Loading first message…")}
+		case m.preview.err != nil:
+			preview = []string{s.muted("First message unavailable")}
+		default:
+			preview = []string{s.muted("No messages yet")}
+		}
+	}
+	spare := previewRoom - len(preview)
+	if spare > 0 {
+		row("") // Before the Title field.
+	}
+	if cursor != nil {
+		cursor.Y += len(rows)
+	}
+	for _, line := range fieldRows {
+		row(line)
+	}
+	if len(preview) > 0 && spare > 1 && (!hasPrompt || spare > 2) {
+		row("")
+	}
+	for _, line := range preview {
+		row(line)
+	}
+	if spare > 1 && hasPrompt {
+		row("") // After the prompt block.
 	}
 	if status != "" && space > 0 {
 		row(status)
@@ -197,9 +209,55 @@ func (m model) renderRenameDialog(s *screen, view tea.View) tea.View {
 	x, y := (s.width-width)/2, (height-len(rows))/2
 	popup := lipgloss.NewLayer(strings.Join(rows, "\n")).X(x).Y(y).Z(1)
 	view.Content = lipgloss.NewCompositor(lipgloss.NewLayer(view.Content), popup).Render()
-	if !d.saving {
-		view.Cursor = tea.NewCursor(x+inset+column, y+inputRow)
-		view.Cursor.Shape, view.Cursor.Blink = tea.CursorBar, false
+	if cursor != nil {
+		cursor.X += x + inset
+		cursor.Y += y
+		view.Cursor = cursor
 	}
 	return view
+}
+
+func (s *screen) renamePromptRows(text string, width, room int) []string {
+	padding := min(2, max(0, (width-6)/2))
+	inner := width - 2*padding
+	pad := strings.Repeat(" ", padding)
+	line := func(text string, header bool) string {
+		text = ansi.Truncate(text, inner, "…")
+		text = pad + text + strings.Repeat(" ", width-padding-ansi.StringWidth(text))
+		if !s.styled {
+			return text
+		}
+		style := userMessageStyle
+		if header {
+			style = style.Bold().ForegroundColor(historyPreviewColor)
+		}
+		return style.Styled(text)
+	}
+
+	wrapped := strings.Split(ansi.Wrap(plain(text), inner, ""), "\n")
+	limit := min(10, room)
+	if len(wrapped) > limit {
+		wrapped = wrapped[:limit]
+		dots := strings.Repeat(".", min(3, inner))
+		wrapped[limit-1] = ansi.Truncate(wrapped[limit-1], inner-len(dots), "") + dots
+	}
+	spare := room - len(wrapped)
+	showHeader := spare > 0 && inner >= ansi.StringWidth(previewUserLabel)
+	if showHeader {
+		spare--
+	}
+	var rows []string
+	if spare >= 2 {
+		rows = append(rows, line("", false))
+	}
+	if showHeader {
+		rows = append(rows, line(previewUserLabel, true))
+	}
+	for _, text := range wrapped {
+		rows = append(rows, line(text, false))
+	}
+	if spare >= 2 {
+		rows = append(rows, line("", false))
+	}
+	return rows
 }

@@ -332,7 +332,8 @@ func historyConnector(s *screen, row, selectedRow, end int) string {
 	return ansi.NewStyle(1).ForegroundColor(ansi.RGBColor{R: 128, G: 107, B: 84}).Styled(connector)
 }
 
-var historyPreviewStyle = ansi.NewStyle(1).ForegroundColor(ansi.RGBColor{R: 168, G: 132, B: 74})
+var historyPreviewColor = ansi.RGBColor{R: 168, G: 132, B: 74}
+var historyPreviewStyle = ansi.NewStyle(1).ForegroundColor(historyPreviewColor)
 
 func historyPreviewAccent(s *screen, text string) string {
 	if !s.styled {

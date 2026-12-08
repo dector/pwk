@@ -161,65 +161,18 @@ func (m model) createFormView() tea.View {
 	}
 
 	var cursor *tea.Cursor
-	for i, field := range []struct {
-		label, placeholder, value string
-		required                  bool
-	}{
+	for i, field := range []textField{
 		{"Working directory", "Path on the server", f.cwd, true},
 		{"Title", "Name this chat", f.title, false},
 	} {
-		focused := f.field == i && !f.submitting
-		inputWidth, labelWidth := width, width
-		border := s.muted
-		if focused {
-			border = accent
+		fieldRows, fieldCursor := s.textFieldRows(field, width, boxed, f.field == i && !f.submitting, f.cursor)
+		if fieldCursor != nil {
+			cursor = fieldCursor
+			cursor.X += left
+			cursor.Y += rows
 		}
-		if boxed {
-			inputWidth -= 2
-			labelWidth -= 6 // Leave room for both corners, gaps, and at least one stroke on each side.
-		}
-		var marker string
-		if field.required {
-			marker = s.paint("*", 31)
-			labelWidth--
-		}
-		label := ansi.Truncate(field.label, labelWidth, "…")
-		if focused && s.styled {
-			label = gold.Bold().Styled(label)
-		} else {
-			label = s.bold(label)
-		}
-		label += marker
-		if boxed {
-			tail := strings.Repeat("─", width-5-ansi.StringWidth(label))
-			row(border("╭─ ") + label + border(" "+tail+"╮"))
-		} else {
-			row(label)
-		}
-		padding := min(2, (inputWidth-1)/2)
-		inner := inputWidth - 2*padding
-		content := ansi.Truncate(plain(field.value), inner, "…")
-		if focused {
-			runes := []rune(field.value)
-			before, after := plain(string(runes[:f.cursor])), plain(string(runes[f.cursor:]))
-			var column int
-			content, column = composerCursorLine(before, after, inner)
-			cursor = tea.NewCursor(left+(width-inputWidth)/2+padding+column, rows)
-			cursor.Shape, cursor.Blink = tea.CursorBar, false
-			if s.styled {
-				cursor.Color = composerGold
-			}
-		}
-		if field.value == "" {
-			content = s.muted(ansi.Truncate(field.placeholder, inner, "…"))
-		}
-		input := strings.Repeat(" ", padding) + content
-		if boxed {
-			input += strings.Repeat(" ", inputWidth-ansi.StringWidth(input))
-			row(border("│") + input + border("│"))
-			row(border("╰" + strings.Repeat("─", inputWidth) + "╯"))
-		} else {
-			row(input)
+		for _, line := range fieldRows {
+			row(line)
 		}
 		if spacious {
 			row("")

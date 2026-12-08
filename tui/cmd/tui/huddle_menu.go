@@ -49,7 +49,7 @@ func (m model) huddleMenuItems() []huddleMenuItem {
 	if m.confirmArchive {
 		return []huddleMenuItem{{"Cancel", "N", cancelArchiveAction}, {"Archive", "Y", archiveAction}}
 	}
-	return []huddleMenuItem{{"Archive", "A", confirmArchiveAction}, {"Rename", "r", renameAction}}
+	return []huddleMenuItem{{"Rename", "r", renameAction}, {"Archive", "A", confirmArchiveAction}}
 }
 
 func (m *model) closeHuddleMenu() {

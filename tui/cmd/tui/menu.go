@@ -153,6 +153,12 @@ func (v menuView) render(s *screen, height int, background string) string {
 		selected := clamp(v.selected, 0, len(v.items)-1)
 		first := max(0, selected-capacity+1)
 		previousGroup = ""
+		hasSubmenu, shortcutWidth := false, 0
+		for _, item := range v.items {
+			hasSubmenu = hasSubmenu || item.opensMenu
+			shortcutWidth = max(shortcutWidth, ansi.StringWidth(item.hotkey))
+		}
+		showDots := hasSubmenu && inner > shortcutWidth+4
 		for i := first; i < min(first+capacity, len(v.items)); i++ {
 			item := v.items[i]
 			if showGroups && item.group != "" && item.group != previousGroup {
@@ -169,7 +175,9 @@ func (v menuView) render(s *screen, height int, background string) string {
 			}
 			if item.opensMenu {
 				label += " " + menuChevron
-				if inner > ansi.StringWidth(item.hotkey)+4 {
+			}
+			if showDots {
+				if item.opensMenu {
 					dots := "··"
 					if !active {
 						dots = muted.Styled(dots)
@@ -178,6 +186,8 @@ func (v menuView) render(s *screen, height int, background string) string {
 						right += " "
 					}
 					right += dots
+				} else if right != "" {
+					right += "   "
 				}
 			}
 			if inner >= 6 {
