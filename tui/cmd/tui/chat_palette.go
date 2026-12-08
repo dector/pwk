@@ -11,6 +11,7 @@ type chatAction struct {
 	label, hotkey, group string
 	submenu              *chatPaletteLevel
 	run                  func(model) tea.Cmd
+	available            func(*chatScreen) bool
 }
 
 type chatPaletteLevel struct {
@@ -35,10 +36,12 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 				{label: "Archive", hotkey: "y", run: archiveChat},
 			},
 		}},
+		{label: "Interrupt", hotkey: "x", run: interruptFromPalette, available: (*chatScreen).canInterrupt},
 	}}},
 }}
 
 type chatPalette struct {
+	chat      *chatScreen
 	levels    []*chatPaletteLevel
 	index     int
 	searching bool
@@ -51,13 +54,12 @@ func (p *chatPalette) level() *chatPaletteLevel {
 }
 
 func (p *chatPalette) items() []chatAction {
-	items := p.level().items
 	query := strings.ToLower(strings.TrimSpace(p.query))
-	if query == "" {
-		return items
-	}
 	var matches []chatAction
-	for _, item := range items {
+	for _, item := range p.level().items {
+		if item.available != nil && !item.available(p.chat) {
+			continue
+		}
 		if strings.Contains(strings.ToLower(item.label), query) {
 			matches = append(matches, item)
 		}
@@ -84,7 +86,7 @@ func (m model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	if pressed == menuKey {
 		if p == nil {
 			c.showShortcuts = false
-			c.palette = &chatPalette{levels: []*chatPaletteLevel{&chatActions}}
+			c.palette = &chatPalette{chat: c, levels: []*chatPaletteLevel{&chatActions}}
 		} else {
 			c.palette = nil
 		}
@@ -121,7 +123,11 @@ func (m model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	}
 
 	items := p.items()
-	if len(items) == 0 || moveMenuSelection(pressed, &p.index, len(items)) {
+	if len(items) == 0 {
+		return nil
+	}
+	p.index = min(p.index, len(items)-1)
+	if moveMenuSelection(pressed, &p.index, len(items)) {
 		return nil
 	}
 	switch pressed {

@@ -105,6 +105,10 @@ type chatScreen struct {
 	palette              *chatPalette
 	stash                stashedDraft
 
+	interruptUntil       time.Time
+	interruptNoticeUntil time.Time
+	interruptRequestID   string
+
 	animationFrame    int
 	animationPending  bool
 	composerBusySince time.Time
@@ -226,6 +230,8 @@ func (c *chatScreen) disconnect() {
 	c.startup = nil
 	c.seenReplyID = 0
 	c.animationFrame, c.animationPending = 0, false
+	c.interruptUntil, c.interruptNoticeUntil = time.Time{}, time.Time{}
+	c.interruptRequestID = ""
 	c.stopComposerBusyTimer()
 }
 func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
@@ -353,7 +359,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
-		var busyTimer tea.Cmd
+		var busyTimer, interruptTimer tea.Cmd
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
@@ -396,6 +402,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.notice = ""
 			}
 		case "ack":
+			if c.interruptRequestID != "" && e.RequestID == c.interruptRequestID {
+				interruptTimer = c.confirmInterrupt()
+			}
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				if c.pending.Type != "toggle_preset" && c.draft == c.pending.Content {
 					c.draft, c.cursor = "", 0
@@ -411,6 +420,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.pending = nil
 			}
 		case "error":
+			if e.RequestID == c.interruptRequestID {
+				c.interruptRequestID = ""
+			}
 			c.notice = e.Code + ": " + e.Message
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				switch e.Code {
@@ -423,7 +435,10 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer)
+		if !c.canInterrupt() {
+			c.interruptUntil = time.Time{}
+		}
+		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer)
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -431,7 +446,11 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.writing = false
 		if msg.err != nil {
 			c.disconnect()
-			c.notice = "Send uncertain: " + msg.err.Error() + " · reconnect then Ctrl+T to retry same request"
+			if msg.command.Type == "interrupt" {
+				c.notice = "Interrupt uncertain: " + msg.err.Error() + " · Ctrl+R reconnect"
+			} else {
+				c.notice = "Send uncertain: " + msg.err.Error() + " · reconnect then Ctrl+T to retry same request"
+			}
 		}
 	}
 	return m, nil
@@ -475,6 +494,9 @@ func (m model) completeHuddle(uid string) tea.Cmd {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
+	if key.String() != "ctrl+x" {
+		c.interruptUntil = time.Time{}
+	}
 	if c.completing {
 		return m, nil
 	}
@@ -487,6 +509,12 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if c.palette != nil || key.String() == menuKey {
 		return m, m.updateChatPalette(key)
+	}
+	if key.String() == "ctrl+x" && !c.showShortcuts {
+		if key.IsRepeat {
+			return m, nil
+		}
+		return m, c.tapInterrupt()
 	}
 	if m.handleShortcutKey(key) || m.handleSidebarKey(key.String()) {
 		return m, nil
@@ -609,7 +637,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c", "ctrl+u":
 		c.draft, c.cursor = "", 0
 		c.composerTop, c.composerManualScroll = 0, false
-	case "enter", "ctrl+t", "ctrl+p", "esc":
+	case "enter", "ctrl+t", "ctrl+p":
 		if key.String() == "ctrl+p" && c.huddle.Lifecycle != "created" {
 			c.notice = "Presets can only be switched before /start"
 			return m, nil
@@ -625,12 +653,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if c.writing {
 			c.notice = "Write in progress; wait before sending"
 			return m, nil
-		}
-		if key.String() == "esc" {
-			if c.huddle.Lifecycle == "created" {
-				return m, nil
-			}
-			return m, writeSocket(c, command{Type: "interrupt", RequestID: newRequestID()})
 		}
 		if key.String() == "ctrl+t" {
 			if c.pending == nil {
@@ -655,7 +677,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if c.state.Status == "running" {
-			c.notice = "Huddle is running; Esc interrupts. Input kept."
+			c.notice = "Huddle is running; press Ctrl+X twice to interrupt. Input kept."
 			return m, nil
 		}
 		kind, tool := "submit", ""
@@ -974,10 +996,10 @@ func (m model) chatView() tea.View {
 		}
 		s.line(line)
 	}
-	if m.height >= 3 {
+	if composer.y-room == 2 {
 		s.line(status)
 	}
-	if m.height >= 2 {
+	if composer.y > room {
 		s.line(notice)
 	}
 	glyphColor := composerLabelColor
@@ -985,7 +1007,11 @@ func (m model) chatView() tea.View {
 		glyphColor = composerRainbow[c.animationFrame]
 	}
 	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage())
+	if composer.interruptFeedback {
+		s.line(c.interruptFeedbackLine(s))
+	}
 	view := s.view()
+	view.KeyboardEnhancements.ReportEventTypes = true
 	if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)
 	} else if c.showShortcuts {

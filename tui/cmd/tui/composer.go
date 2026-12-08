@@ -79,16 +79,20 @@ func (c *chatScreen) moveDraftCursor(r []rune, key string) {
 }
 
 type composerViewport struct {
-	lines                   []string
-	cursorRow, cursorColumn int // Column is a byte offset within the cursor row.
-	top, rows               int
-	y, height               int // Screen coordinates, including borders.
-	boxed                   bool
+	lines                    []string
+	cursorRow, cursorColumn  int // Column is a byte offset within the cursor row.
+	top, rows                int
+	y, height                int // Screen coordinates, including borders.
+	boxed, interruptFeedback bool
 }
 
 func (m model) chatLayout() (room int, v composerViewport) {
 	c := m.chat
 	height := max(1, m.height)
+	v.interruptFeedback = height > 1 && (!c.interruptUntil.IsZero() || !c.interruptNoticeUntil.IsZero())
+	if v.interruptFeedback {
+		height--
+	}
 	footerRows := min(height, 3) // Status, notice, and one composer row.
 	v.boxed = m.width >= 5 && height >= 7
 	if v.boxed {

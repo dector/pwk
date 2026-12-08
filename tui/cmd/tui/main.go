@@ -224,8 +224,20 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c := m.chat; c != nil && c.generation == msg.generation && c.composerBusySince == msg.busySince {
 			return m, m.syncComposerAnimation()
 		}
+	case interruptExpired:
+		if c := m.chat; c != nil {
+			if c.interruptUntil == msg.deadline {
+				c.interruptUntil = time.Time{}
+			}
+			if c.interruptNoticeUntil == msg.deadline {
+				c.interruptNoticeUntil = time.Time{}
+			}
+		}
 	case tea.FocusMsg, tea.BlurMsg:
 		_, m.terminalBlurred = msg.(tea.BlurMsg)
+		if m.terminalBlurred && m.chat != nil {
+			m.chat.interruptUntil = time.Time{}
+		}
 		return m, m.syncComposerAnimation()
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
