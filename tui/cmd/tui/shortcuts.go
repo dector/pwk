@@ -10,6 +10,7 @@ import (
 
 var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+? / F1", "Toggle this dialog"},
+	{"Ctrl+,", "Open chat actions"},
 	{"Enter", "Send / open selected tool"},
 	{"Shift+Enter", "Insert a newline"},
 	{"↑ / ↓", "Move in draft / select a tool"},

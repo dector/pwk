@@ -183,7 +183,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.PasteMsg:
 		if m.chat != nil {
-			if !m.chat.showShortcuts {
+			if p := m.chat.palette; p != nil {
+				if p.searching {
+					p.setQuery(p.query + plain(msg.Content))
+				}
+			} else if !m.chat.showShortcuts {
 				m.chat.insert(msg.Content)
 			}
 		} else if m.form != nil && !m.form.submitting {
@@ -217,7 +221,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.MouseWheelMsg:
-		if m.chat != nil {
+		if m.chat != nil && m.chat.palette == nil {
 			delta := 0
 			switch msg.Button {
 			case tea.MouseWheelUp:

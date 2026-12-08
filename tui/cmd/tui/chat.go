@@ -91,6 +91,8 @@ type chatScreen struct {
 	composerManualScroll bool
 	showShortcuts        bool
 	shortcutsTop         int
+	palette              *chatPalette
+	stash                stashedDraft
 
 	animationFrame   int
 	animationPending bool
@@ -362,7 +364,7 @@ func (c *chatScreen) scrollBy(lines int) {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if m.handleShortcutKey(key) {
+	if c.handleChatPalette(key) || m.handleShortcutKey(key) {
 		return m, nil
 	}
 	draft, cursor := c.draft, c.cursor
@@ -532,7 +534,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else if text == "/start" {
 			kind = "start"
 		} else if parts[0] != "/mode" && c.session.Lifecycle == "created" {
-			c.notice = "Preview only; type /start to start this session"
+			c.notice = "Type /start first · Ctrl+, then s s to stash this draft"
 			return m, nil
 		}
 		cmd := command{Type: kind, RequestID: newRequestID(), Content: c.draft, Tool: tool}
@@ -839,7 +841,9 @@ func (m model) chatView() tea.View {
 	}
 	cursor := s.composer(composer, c.session.Config, glyphColor, backgroundWorking)
 	view := s.view()
-	if c.showShortcuts {
+	if c.palette != nil {
+		view.Content = m.renderChatPalette(s, view.Content)
+	} else if c.showShortcuts {
 		view.Content = m.renderShortcutDialog(s, view.Content)
 	} else {
 		view.Cursor = cursor

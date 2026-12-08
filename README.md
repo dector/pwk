@@ -16,6 +16,15 @@ from the remote. Press **r** to refresh.
 Press **Ctrl+?** (or **F1** if your terminal doesn't send Ctrl+?) to open the
 keyboard shortcuts dialog. Press **Esc** to close it.
 
+Press **Ctrl+,** in chat to open the actions palette. Use **/** to search the
+current menu, **j/k** to move outside search, or the hotkey shown on the right.
+**Esc** exits search or goes back one menu level.
+
+To set a draft aside while you run `/start`, press **Ctrl+,**, then **s**, **s**
+(**Stash >** → **Save draft...**). Once `/start` clears the composer, press
+**Ctrl+,**, then **s**, **r** to restore it. Each session has one stash in memory
+until you quit the TUI. Saving and restoring never overwrite existing text.
+
 ## Preview presets
 
 New TUI sessions start in **Bare**: the default model, reasoning off, no tools,
