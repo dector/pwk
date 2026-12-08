@@ -23,10 +23,10 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+R", "Reconnect"},
 	{"Ctrl+T", "Retry unacknowledged request"},
 	{"Ctrl+P", "Switch preset before /start"},
-	{"Ctrl+Q", "Return to session history"},
+	{"Ctrl+Q", "Return to huddle history"},
 	{"Ctrl+D", "Quit with an empty draft"},
-	{"/help", "List session commands"},
-	{"/info", "Show session info"},
+	{"/help", "List huddle commands"},
+	{"/info", "Show huddle info"},
 	{"/tools", "Show tool results"},
 }
 

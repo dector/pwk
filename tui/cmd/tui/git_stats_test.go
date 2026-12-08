@@ -15,9 +15,9 @@ func TestGitStatsFollowUnstartedSelection(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/sessions/two/git-stats":
+		case "/huddles/two/git-stats":
 			io.WriteString(w, `{"git":{"added":7,"removed":3,"ahead":2,"behind":0}}`)
-		case "/sessions/one/git-stats":
+		case "/huddles/one/git-stats":
 			io.WriteString(w, `{"git":null}`)
 		default:
 			t.Errorf("unexpected request: %s", r.URL.Path)
@@ -25,7 +25,7 @@ func TestGitStatsFollowUnstartedSelection(t *testing.T) {
 	}))
 	defer server.Close()
 	m := model{serverURL: server.URL, client: server.Client(), width: 90, height: 24}
-	next, stale := m.Update(sessionsLoaded{sessions: []session{{UID: "one", Lifecycle: "created"}, {UID: "two", Lifecycle: "created"}}})
+	next, stale := m.Update(huddlesLoaded{huddles: []huddle{{UID: "one", Lifecycle: "created"}, {UID: "two", Lifecycle: "created"}}})
 	m = next.(model)
 	old := m.git.request
 	next, fetch := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})

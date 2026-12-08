@@ -1,4 +1,4 @@
-// Package gitstats reads a session's local Git worktree without changing it.
+// Package gitstats reads a huddle's local Git worktree without changing it.
 package gitstats
 
 import (

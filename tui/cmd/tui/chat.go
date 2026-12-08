@@ -41,7 +41,7 @@ type serverEvent struct {
 	Lifecycle    string        `json:"lifecycle"`
 	Commands     []helpCommand `json:"commands"`
 	Type         string        `json:"type"`
-	Session      session       `json:"session"`
+	Huddle       huddle        `json:"huddle"`
 	Revision     uint64        `json:"revision"`
 	State        chatState     `json:"state"`
 	RequestID    string        `json:"requestId"`
@@ -59,7 +59,7 @@ type command struct {
 	Tool      string `json:"tool,omitempty"`
 }
 type chatScreen struct {
-	session    session
+	huddle     huddle
 	motto      string
 	draft      string
 	cursor     int
@@ -165,7 +165,7 @@ func (c *chatScreen) disconnect() {
 	c.activity = ""
 	c.animationFrame, c.animationPending = 0, false
 }
-func (m model) openSession(s session) (tea.Model, tea.Cmd) {
+func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	m.preview.stop()
 	m.git.stop()
 	if m.drafts == nil {
@@ -176,7 +176,7 @@ func (m model) openSession(s session) (tea.Model, tea.Cmd) {
 		c = &chatScreen{motto: pickStartupMotto()}
 		m.drafts[s.UID] = c
 	}
-	c.session = s
+	c.huddle = s
 	m.chat = c
 	// Fall back to uploading here if the terminal didn't answer the
 	// startup keyboard query.
@@ -198,7 +198,7 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 	} else {
 		u.Scheme = "ws"
 	}
-	endpoint := u.String() + "/sessions/" + url.PathEscape(c.session.UID) + "/connect"
+	endpoint := u.String() + "/huddles/" + url.PathEscape(c.huddle.UID) + "/connect"
 	return m, func() tea.Msg {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
@@ -272,11 +272,11 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
-		case "session":
-			c.session, c.preset = e.Session, e.Preset
-			for i := range m.sessions {
-				if m.sessions[i].UID == e.Session.UID {
-					m.sessions[i] = e.Session
+		case "huddle":
+			c.huddle, c.preset = e.Huddle, e.Preset
+			for i := range m.huddles {
+				if m.huddles[i].UID == e.Huddle.UID {
+					m.huddles[i] = e.Huddle
 				}
 			}
 		case "snapshot", "update":
@@ -364,7 +364,7 @@ func (c *chatScreen) scrollBy(lines int) {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if c.palette != nil || key.String() == chatPaletteKey {
+	if c.palette != nil || key.String() == menuKey {
 		return m, m.updateChatPalette(key)
 	}
 	if m.handleShortcutKey(key) {
@@ -414,20 +414,20 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "ctrl+q":
 		if c.ready {
-			// Use the latest chat snapshot until the session list polls again.
-			if m.workingSessions == nil {
-				m.workingSessions = make(map[string]bool)
+			// Use the latest chat snapshot until the huddle list polls again.
+			if m.workingHuddles == nil {
+				m.workingHuddles = make(map[string]bool)
 			}
 			if c.state.Status == "running" {
-				m.workingSessions[c.session.UID] = true
+				m.workingHuddles[c.huddle.UID] = true
 			} else {
-				delete(m.workingSessions, c.session.UID)
+				delete(m.workingHuddles, c.huddle.UID)
 			}
 		}
 		c.disconnect()
 		m.chat = nil
 		if m.showArchived {
-			// Sending a message in an archived session can move it back to the active list.
+			// Sending a message in an archived huddle can move it back to the active list.
 			return m.refreshHistory()
 		}
 		cmd := m.loadHistorySelection()
@@ -468,12 +468,12 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.draft, c.cursor = "", 0
 		c.composerTop, c.composerManualScroll = 0, false
 	case "enter", "ctrl+t", "ctrl+p", "esc":
-		if key.String() == "ctrl+p" && c.session.Lifecycle != "created" {
+		if key.String() == "ctrl+p" && c.huddle.Lifecycle != "created" {
 			c.notice = "Presets can only be switched before /start"
 			return m, nil
 		}
 		if c.activity == "preparing" {
-			c.notice = "Session is preparing; wait before sending. Input kept."
+			c.notice = "Huddle is preparing; wait before sending. Input kept."
 			return m, nil
 		}
 		if !c.ready || c.conn == nil {
@@ -485,7 +485,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if key.String() == "esc" {
-			if c.session.Lifecycle == "created" {
+			if c.huddle.Lifecycle == "created" {
 				return m, nil
 			}
 			return m, writeSocket(c, command{Type: "interrupt", RequestID: newRequestID()})
@@ -513,7 +513,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if c.state.Status == "running" {
-			c.notice = "Session is running; Esc interrupts. Input kept."
+			c.notice = "Huddle is running; Esc interrupts. Input kept."
 			return m, nil
 		}
 		kind, tool := "submit", ""
@@ -536,7 +536,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			kind = "add_basic"
 		} else if text == "/start" {
 			kind = "start"
-		} else if parts[0] != "/mode" && c.session.Lifecycle == "created" {
+		} else if parts[0] != "/mode" && c.huddle.Lifecycle == "created" {
 			c.notice = "Type /start first · Ctrl+, then s s to stash this draft"
 			return m, nil
 		}
@@ -561,11 +561,11 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (c *chatScreen) configLines() []string {
 	mode := "preview"
-	if c.session.Lifecycle == "started" {
+	if c.huddle.Lifecycle == "started" {
 		mode = "started (model and reasoning adjustable)"
 	}
-	lines := []string{"Lifecycle: " + c.session.Lifecycle, "Configuration: " + mode}
-	config := c.session.Config
+	lines := []string{"Lifecycle: " + c.huddle.Lifecycle, "Configuration: " + mode}
+	config := c.huddle.Config
 	if config == nil {
 		return append(lines, "Configuration unavailable")
 	}
@@ -581,7 +581,7 @@ func (c *chatScreen) configLines() []string {
 	}
 	prompt := config.SystemPrompt
 	skills := names(config.Skills)
-	if c.session.Lifecycle == "created" && agentMode == "normal" {
+	if c.huddle.Lifecycle == "created" && agentMode == "normal" {
 		prompt = "AGENTS.md instructions will be loaded at /start"
 		if slices.Contains(config.Tools, "read") {
 			skills = "discover ~/.agents/skills at /start (server)"
@@ -601,8 +601,8 @@ func (c *chatScreen) configLines() []string {
 }
 
 const (
-	sessionSidebarWidth = 30
-	sessionSidebarGap   = 2
+	huddleSidebarWidth = 30
+	huddleSidebarGap   = 2
 )
 
 func compactTokens(tokens int64) string {
@@ -616,25 +616,25 @@ func compactTokens(tokens int64) string {
 	}
 }
 
-func (c *chatScreen) sessionSidebar(s *screen, logoReady bool) []string {
+func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 	field := func(label, value string) string {
 		if value == "" {
 			value = "—"
 		}
 		return s.muted(label+": ") + plain(value)
 	}
-	status, directory := c.session.Lifecycle, c.session.CWD
+	status, directory := c.huddle.Lifecycle, c.huddle.CWD
 	if status == "created" {
 		status = "preview"
 	}
 	var model, reasoning, skills string
-	if config := c.session.Config; config != nil {
+	if config := c.huddle.Config; config != nil {
 		model, reasoning = config.Model, config.ThinkingLevel
 		if config.Provider != "" && model != "" {
 			model = config.Provider + "/" + model
 		}
 		skills = fmt.Sprint(len(config.Skills))
-		if c.session.Lifecycle == "created" && config.Mode == "normal" && slices.Contains(config.Tools, "read") {
+		if c.huddle.Lifecycle == "created" && config.Mode == "normal" && slices.Contains(config.Tools, "read") {
 			skills = "pending /start"
 		}
 	}
@@ -646,7 +646,7 @@ func (c *chatScreen) sessionSidebar(s *screen, logoReady bool) []string {
 	return []string{
 		s.galaxyLogo(logoReady) + " " + s.pwkWordmark(),
 		"",
-		field("ID", c.session.UID),
+		field("ID", c.huddle.UID),
 		field("Status", status),
 		field("Model", model),
 		field("Reasoning", reasoning),
@@ -666,18 +666,18 @@ func (m model) chatView() tea.View {
 	mainWidth := s.width
 	var sidebar []string
 	if s.width >= 75 && room > 0 && !fullPanel {
-		mainWidth -= sessionSidebarWidth + sessionSidebarGap
-		sidebar = c.sessionSidebar(s, logoReady)
+		mainWidth -= huddleSidebarWidth + huddleSidebarGap
+		sidebar = c.huddleSidebar(s, logoReady)
 	}
 
 	var lines []string
 	if !fullPanel {
 		lines = append(lines, "", ansi.Truncate(s.startupBanner(c.motto, logoReady), mainWidth, "…"))
-		if c.session.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.session.Notices) > 0 || c.ghost != "" {
+		if c.huddle.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.huddle.Notices) > 0 || c.ghost != "" {
 			lines = append(lines, "")
 		}
 	}
-	if c.session.Lifecycle == "created" && !fullPanel {
+	if c.huddle.Lifecycle == "created" && !fullPanel {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
 		preview = append(preview, "", "Type /mode <mini|normal> for instructions; /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
 		for _, line := range preview {
@@ -710,8 +710,8 @@ func (m model) chatView() tea.View {
 		for index, message := range c.state.Messages {
 			// Notices arrive in creation order. Merge them without reordering the
 			// durable transcript or changing markdown cache indexes.
-			for noticeIndex < len(c.session.Notices) && message.Timestamp > 0 && !c.session.Notices[noticeIndex].CreatedAt.After(time.UnixMilli(message.Timestamp)) {
-				appendNotice(c.session.Notices[noticeIndex])
+			for noticeIndex < len(c.huddle.Notices) && message.Timestamp > 0 && !c.huddle.Notices[noticeIndex].CreatedAt.After(time.UnixMilli(message.Timestamp)) {
+				appendNotice(c.huddle.Notices[noticeIndex])
 				noticeIndex++
 			}
 			if message.Role != "assistant" && message.Role != "user" {
@@ -739,8 +739,8 @@ func (m model) chatView() tea.View {
 				lines = append(lines, s.toolSummaryLines(call, mainWidth)...)
 			}
 		}
-		for ; noticeIndex < len(c.session.Notices); noticeIndex++ {
-			appendNotice(c.session.Notices[noticeIndex])
+		for ; noticeIndex < len(c.huddle.Notices); noticeIndex++ {
+			appendNotice(c.huddle.Notices[noticeIndex])
 		}
 		if c.ghost != "" {
 			lines = append(lines, s.muted("[system notice · ghost]"))
@@ -751,7 +751,7 @@ func (m model) chatView() tea.View {
 	}
 	if c.showInfo || c.showHelp {
 		lines = nil
-		info := append([]string{"Session info — Esc closes", "", "ID: " + c.session.UID}, c.configLines()...)
+		info := append([]string{"Huddle info — Esc closes", "", "ID: " + c.huddle.UID}, c.configLines()...)
 		if c.showHelp {
 			info = []string{"Available commands — " + c.helpState + " — Esc closes", ""}
 			for _, command := range c.help {
@@ -791,8 +791,8 @@ func (m model) chatView() tea.View {
 		if sidebar != nil {
 			line = ansi.Truncate(line, mainWidth, "…")
 			if row < len(sidebar) && sidebar[row] != "" {
-				line += strings.Repeat(" ", mainWidth+sessionSidebarGap-ansi.StringWidth(line))
-				line += ansi.Truncate(sidebar[row], sessionSidebarWidth, "…")
+				line += strings.Repeat(" ", mainWidth+huddleSidebarGap-ansi.StringWidth(line))
+				line += ansi.Truncate(sidebar[row], huddleSidebarWidth, "…")
 			}
 		}
 		s.line(line)
@@ -802,7 +802,7 @@ func (m model) chatView() tea.View {
 	if status == "idle" || status == "running" {
 		status = ""
 	}
-	if c.session.Lifecycle == "created" {
+	if c.huddle.Lifecycle == "created" {
 		status = "Preview"
 	}
 	if !c.ready {
@@ -818,7 +818,7 @@ func (m model) chatView() tea.View {
 	if status != "" {
 		statusParts = append(statusParts, status)
 	}
-	if c.ready && c.session.Lifecycle == "created" && c.preset != "" {
+	if c.ready && c.huddle.Lifecycle == "created" && c.preset != "" {
 		statusParts = append(statusParts, "Preset: "+c.preset, "Ctrl+P to switch")
 	}
 	if c.pending != nil {
@@ -842,7 +842,7 @@ func (m model) chatView() tea.View {
 	if m.composerAnimating() {
 		glyphColor = composerRainbow[c.animationFrame]
 	}
-	cursor := s.composer(composer, c.session.Config, glyphColor, backgroundWorking)
+	cursor := s.composer(composer, c.huddle.Config, glyphColor, backgroundWorking)
 	view := s.view()
 	if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)

@@ -11,13 +11,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestCreatedSessionVisibleAfterClosingChat(t *testing.T) {
+func TestCreatedHuddleVisibleAfterClosingChat(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/sessions/new/git-stats" {
+		if r.Method == http.MethodGet && r.URL.Path == "/huddles/new/git-stats" {
 			fmt.Fprint(w, `{"git":{"added":1,"removed":0}}`)
 			return
 		}
-		if r.Method != http.MethodPost || r.URL.Path != "/sessions" {
+		if r.Method != http.MethodPost || r.URL.Path != "/huddles" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -32,7 +32,7 @@ func TestCreatedSessionVisibleAfterClosingChat(t *testing.T) {
 		client:    server.Client(),
 		width:     80,
 		height:    11,
-		sessions:  []session{{UID: "first"}, {UID: "second"}},
+		huddles:  []huddle{{UID: "first"}, {UID: "second"}},
 		selected:  1,
 		offset:    1,
 		form:      &createForm{cwd: "project"},
@@ -44,7 +44,7 @@ func TestCreatedSessionVisibleAfterClosingChat(t *testing.T) {
 		t.Fatal("creation should close the form and open chat")
 	}
 	t.Cleanup(m.chat.disconnect)
-	if s := m.chat.session; s.UID != "new" || s.Config == nil || s.Config.Model != "test-model" {
+	if s := m.chat.huddle; s.UID != "new" || s.Config == nil || s.Config.Model != "test-model" {
 		t.Fatalf("chat did not open with the server response: %+v", s)
 	}
 
@@ -54,10 +54,10 @@ func TestCreatedSessionVisibleAfterClosingChat(t *testing.T) {
 		t.Fatal("Ctrl+Q should return to the list immediately and refresh Git stats")
 	}
 	if result, ok := cmd().(gitStatsLoaded); !ok || result.stats == nil || result.stats.Added != 1 {
-		t.Fatalf("expected a Git stats refresh for the new session, got %+v", result)
+		t.Fatalf("expected a Git stats refresh for the new huddle, got %+v", result)
 	}
-	if len(m.sessions) != 3 || m.selected != 0 || m.offset != 0 || m.sessions[0].UID != "new" {
-		t.Fatalf("new session should be selected at the top: selected=%d offset=%d sessions=%+v", m.selected, m.offset, m.sessions)
+	if len(m.huddles) != 3 || m.selected != 0 || m.offset != 0 || m.huddles[0].UID != "new" {
+		t.Fatalf("new huddle should be selected at the top: selected=%d offset=%d huddles=%+v", m.selected, m.offset, m.huddles)
 	}
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, "┃ project") || !strings.Contains(view, "┃ /workspace/project") {

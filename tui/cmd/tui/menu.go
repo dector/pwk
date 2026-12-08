@@ -1,0 +1,206 @@
+package main
+
+import (
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+const (
+	menuKey     = "ctrl+,"
+	menuWidth   = 47
+	menuChevron = "›"
+)
+
+type menuItem struct {
+	label, hotkey, group string
+	opensMenu            bool
+}
+
+type menuSearch struct {
+	query   string
+	editing bool
+}
+
+// menuView draws the shared popup. Callers own actions, search state, and hotkey matching.
+type menuView struct {
+	items                                     []menuItem
+	selected                                  int
+	title, section, prompt, status, extraHint string
+	showHints                                 bool
+	search                                    *menuSearch
+}
+
+func moveMenuSelection(key string, selected *int, count int) bool {
+	if count == 0 {
+		return false
+	}
+	switch key {
+	case "j", "down":
+		*selected = (*selected + 1) % count
+	case "k", "up":
+		*selected = (*selected + count - 1) % count
+	default:
+		return false
+	}
+	return true
+}
+
+func (v menuView) render(s *screen, height int, background string) string {
+	width, height := min(menuWidth, s.width), max(1, height)
+	boxed := width >= 8 && height >= 3
+	inner, capacity, padding := width, height, 0
+	var rows []string
+	border := func(text string) string { return s.paint(text, ansi.AttrBrightWhiteForegroundColor) }
+	// Match the dim and muted foregrounds in pi-x's night-dark theme.
+	dim, muted := ansi.NewStyle(), ansi.NewStyle()
+	if s.styled {
+		dim = dim.ForegroundColor(ansi.RGBColor{R: 92, G: 92, B: 92})        // #5C5C5C
+		muted = muted.ForegroundColor(ansi.RGBColor{R: 125, G: 125, B: 125}) // #7D7D7D
+	}
+	if boxed {
+		padding = min(3, (width-4)/4)
+		inner -= 2 + 2*padding
+		capacity -= 2
+		top := border("╭" + strings.Repeat("━", width-2) + "╮")
+		if width >= 16 {
+			title := v.title
+			if v.search != nil {
+				title += " / Search"
+			} else if v.section != "" {
+				title += " / " + v.section
+			}
+			label := " " + ansi.Truncate(title, width-7, "…") + " "
+			fill := strings.Repeat("━", width-5-ansi.StringWidth(label))
+			top = border("╭━╾") + s.paint(label, 1, ansi.AttrBrightWhiteForegroundColor) + border("╼"+fill+"╮")
+		}
+		rows = append(rows, top)
+	}
+	pad := strings.Repeat(" ", padding)
+	row := func(label, right string, selected bool) {
+		rightWidth := ansi.StringWidth(right)
+		if inner <= rightWidth+1 {
+			right, rightWidth = "", 0
+		}
+		available := inner - rightWidth
+		labelWidth := available
+		if right != "" {
+			labelWidth--
+		}
+		label = ansi.Truncate(label, labelWidth, "…")
+		label += strings.Repeat(" ", available-ansi.StringWidth(label))
+		text := pad + label + right + pad
+		if selected && s.styled {
+			text = ansi.NewStyle().ForegroundColor(ansi.BrightWhite).
+				BackgroundColor(ansi.RGBColor{}).Styled(text)
+		}
+		if boxed {
+			text = border("┃") + text + border("┃")
+		}
+		rows = append(rows, text)
+	}
+	itemCount := max(1, len(v.items))
+	if v.prompt != "" && capacity > itemCount {
+		row(s.muted(v.prompt), "", false)
+		capacity--
+	} else if v.search != nil && capacity > 1 {
+		query := v.search.query
+		if v.search.editing && inner > 2 {
+			query, _ = composerCursorLine(query, "", inner-2)
+			query += "▏"
+		}
+		row(s.muted("/ ")+query, "", false)
+		capacity--
+		if boxed && capacity > itemCount {
+			rows = append(rows, border("┣"+strings.Repeat("━", width-2)+"┫"))
+			capacity--
+		}
+	}
+
+	// Drop decoration before cutting action rows on short terminals.
+	footer := v.showHints && capacity >= itemCount+2
+	if footer {
+		capacity -= 2
+	}
+	groupRows := 0
+	previousGroup := ""
+	if v.search == nil {
+		for _, item := range v.items {
+			if item.group != "" && item.group != previousGroup {
+				if previousGroup != "" {
+					groupRows++
+				}
+				groupRows++
+				previousGroup = item.group
+			}
+		}
+	}
+	showGroups := groupRows > 0 && capacity >= itemCount+groupRows
+	if showGroups {
+		capacity -= groupRows
+	}
+	if boxed && v.search == nil && v.prompt == "" && v.status == "" && capacity > itemCount {
+		row("", "", false)
+		capacity--
+	}
+	switch {
+	case v.status != "":
+		row(s.muted(v.status), "", false)
+	case len(v.items) == 0:
+		row(s.muted("No matching actions"), "", false)
+	default:
+		selected := clamp(v.selected, 0, len(v.items)-1)
+		first := max(0, selected-capacity+1)
+		previousGroup = ""
+		for i := first; i < min(first+capacity, len(v.items)); i++ {
+			item := v.items[i]
+			if showGroups && item.group != "" && item.group != previousGroup {
+				if previousGroup != "" {
+					row("", "", false)
+				}
+				row(dim.Styled(strings.ToUpper(item.group)), "", false)
+				previousGroup = item.group
+			}
+			active := i == selected
+			label, right := item.label, item.hotkey
+			if !active && right != "" {
+				right = dim.Styled(right)
+			}
+			if item.opensMenu {
+				label += " " + menuChevron
+				if inner > ansi.StringWidth(item.hotkey)+4 {
+					dots := "··"
+					if !active {
+						dots = muted.Styled(dots)
+					}
+					if right != "" {
+						right += " "
+					}
+					right += dots
+				}
+			}
+			if inner >= 6 {
+				if active {
+					label = menuChevron + " " + label
+				} else {
+					label = "  " + label
+				}
+			}
+			row(label, right, active)
+		}
+	}
+	if footer {
+		hints := "↑/↓ Select"
+		if v.extraHint != "" {
+			hints += " · " + v.extraHint
+		}
+		row("", "", false)
+		row(s.muted(hints), "", false)
+	}
+	if boxed {
+		rows = append(rows, border("╰"+strings.Repeat("━", width-2)+"╯"))
+	}
+	popup := lipgloss.NewLayer(strings.Join(rows, "\n")).X((s.width - width) / 2).Y((height - len(rows)) / 2).Z(1)
+	return lipgloss.NewCompositor(lipgloss.NewLayer(background), popup).Render()
+}

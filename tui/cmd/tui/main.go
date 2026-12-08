@@ -16,7 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-type sessionConfig struct {
+type huddleConfig struct {
 	Provider      string   `json:"provider"`
 	Model         string   `json:"model"`
 	BaseURL       string   `json:"base_url"`
@@ -34,25 +34,25 @@ type systemNotice struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type session struct {
+type huddle struct {
 	UID       string         `json:"uid"`
 	Title     string         `json:"title"`
 	CWD       string         `json:"cwd"`
 	Lifecycle string         `json:"lifecycle"`
-	Config    *sessionConfig `json:"config"`
+	Config    *huddleConfig  `json:"config"`
 	Notices   []systemNotice `json:"notices"`
 	CreatedAt time.Time      `json:"created_at"`
 }
 
-type sessionsLoaded struct {
-	sessions []session
-	err      error
+type huddlesLoaded struct {
+	huddles []huddle
+	err     error
 }
 
 type model struct {
 	serverURL       string
 	client          *http.Client
-	sessions        []session
+	huddles         []huddle
 	showArchived    bool
 	archivePrefix   bool
 	loading         bool
@@ -71,47 +71,46 @@ type model struct {
 	drafts          map[string]*chatScreen
 	generation      uint64
 	menuUID         string
-	menuTitle       string
 	menuIndex       int
 	confirmArchive  bool
 	archiving       bool
 	preview         historySelection
 	git             gitStatsSelection
-	workingSessions map[string]bool
+	workingHuddles  map[string]bool
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.fetchSessions(), m.fetchWorkingSessions())
+	return tea.Batch(m.fetchHuddles(), m.fetchWorkingHuddles())
 }
 
-func (m model) fetchSessions() tea.Cmd {
-	endpoint := m.serverURL + "/sessions"
+func (m model) fetchHuddles() tea.Cmd {
+	endpoint := m.serverURL + "/huddles"
 	if m.showArchived {
 		endpoint += "?archived=true"
 	}
 	return func() tea.Msg {
 		response, err := m.client.Get(endpoint)
 		if err != nil {
-			return sessionsLoaded{err: err}
+			return huddlesLoaded{err: err}
 		}
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusOK {
-			return sessionsLoaded{err: fmt.Errorf("server returned %s", response.Status)}
+			return huddlesLoaded{err: fmt.Errorf("server returned %s", response.Status)}
 		}
 		// Bound memory use even if the server sends an unexpectedly large list.
 		const maxBody = 8 << 20
 		body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
 		if err != nil {
-			return sessionsLoaded{err: err}
+			return huddlesLoaded{err: err}
 		}
 		if len(body) > maxBody {
-			return sessionsLoaded{err: fmt.Errorf("session list exceeds 8 MiB")}
+			return huddlesLoaded{err: fmt.Errorf("huddle list exceeds 8 MiB")}
 		}
-		var sessions []session
-		if err := json.Unmarshal(body, &sessions); err != nil {
-			return sessionsLoaded{err: fmt.Errorf("invalid session response: %w", err)}
+		var huddles []huddle
+		if err := json.Unmarshal(body, &huddles); err != nil {
+			return huddlesLoaded{err: fmt.Errorf("invalid huddle response: %w", err)}
 		}
-		return sessionsLoaded{sessions: sessions}
+		return huddlesLoaded{huddles: huddles}
 	}
 }
 
@@ -132,14 +131,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.kittyLogo = m.kittyLogo && msg.Profile.Convert(ansi.IndexedColor(kittyLogoID)) == ansi.IndexedColor(kittyLogoID)
 	case historyWorkingTick:
 		if m.chat == nil && m.form == nil {
-			return m, m.fetchWorkingSessions()
+			return m, m.fetchWorkingHuddles()
 		}
 		return m, nextHistoryWorkingTick()
 	case historyWorkingLoaded:
-		wasWorking := m.selectedSessionWorking()
-		m.workingSessions = msg.sessions
+		wasWorking := m.selectedHuddleWorking()
+		m.workingHuddles = msg.huddles
 		var refresh tea.Cmd
-		if m.chat == nil && m.form == nil && !m.loading && (wasWorking || m.selectedSessionWorking() || m.preview.Activity != nil) {
+		if m.chat == nil && m.form == nil && !m.loading && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil) {
 			refresh = m.requestHistoryPreview(true)
 		}
 		return m, tea.Batch(nextHistoryWorkingTick(), refresh)
@@ -168,7 +167,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.keepSelectionVisible()
-	case sessionCreated:
+	case huddleCreated:
 		if m.form == nil {
 			return m, nil
 		}
@@ -176,10 +175,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.err = msg.err
 		if msg.err == nil {
 			m.form, m.err = nil, nil
-			m.sessions = slices.Insert(m.sessions, 0, msg.session)
+			m.huddles = slices.Insert(m.huddles, 0, msg.huddle)
 			m.selected = 0
 			m.keepSelectionVisible()
-			return m.openSession(msg.session)
+			return m.openHuddle(msg.huddle)
 		}
 	case tea.PasteMsg:
 		if m.chat != nil {
@@ -195,7 +194,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case chatArchived:
 		c := m.chat
-		if c == nil || c.session.UID != msg.uid || c.palette == nil || !c.palette.archiving {
+		if c == nil || c.huddle.UID != msg.uid || c.palette == nil || !c.palette.archiving {
 			return m, nil
 		}
 		c.palette = nil
@@ -206,24 +205,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.disconnect()
 		m.chat = nil
 		return m.refreshHistory()
-	case sessionArchived:
+	case huddleArchived:
 		m.archiving = false
-		m.closeSessionMenu()
+		m.closeHuddleMenu()
 		m.err = msg.err
 		if msg.err == nil {
 			return m.refreshHistory()
 		}
-	case sessionsLoaded:
+	case huddlesLoaded:
 		m.loading = false
 		m.err = msg.err
 		if msg.err == nil {
 			uid := m.selectUID
-			if uid == "" && m.selected < len(m.sessions) {
-				uid = m.sessions[m.selected].UID
+			if uid == "" && m.selected < len(m.huddles) {
+				uid = m.huddles[m.selected].UID
 			}
-			m.sessions = msg.sessions
-			for i, session := range m.sessions {
-				if session.UID == uid {
+			m.huddles = msg.huddles
+			for i, huddle := range m.huddles {
+				if huddle.UID == uid {
 					m.selected = i
 					break
 				}
@@ -256,7 +255,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateCreateForm(msg)
 		}
 		if m.menuUID != "" {
-			return m.updateSessionMenu(msg)
+			return m.updateHuddleMenu(msg)
 		}
 		key := msg.String()
 		archivePrefix := m.archivePrefix
@@ -272,10 +271,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.showArchived && !m.loading {
 				return m.switchHistory(false)
 			}
-		case sessionMenuKey:
-			if !m.showArchived && !m.loading && !m.archiving && len(m.sessions) > 0 {
-				selected := m.sessions[m.selected]
-				m.menuUID, m.menuTitle = selected.UID, selected.Title
+		case menuKey:
+			if !m.showArchived && !m.loading && !m.archiving && len(m.huddles) > 0 {
+				m.menuUID = m.huddles[m.selected].UID
 			}
 		case "N":
 			if !m.loading && !m.showArchived {
@@ -291,8 +289,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.refreshHistory()
 			}
 		case "enter":
-			if !m.loading && len(m.sessions) > 0 {
-				return m.openSession(m.sessions[m.selected])
+			if !m.loading && len(m.huddles) > 0 {
+				return m.openHuddle(m.huddles[m.selected])
 			}
 		case "down", "j", "up", "k":
 			if m.loading {
@@ -325,8 +323,8 @@ func plain(text string) string {
 }
 
 func (m *model) keepSelectionVisible() {
-	m.selected = max(0, min(m.selected, len(m.sessions)-1))
-	m.offset = min(m.offset, m.selected, max(0, len(m.sessions)-m.pageSize()))
+	m.selected = max(0, min(m.selected, len(m.huddles)-1))
+	m.offset = min(m.offset, m.selected, max(0, len(m.huddles)-m.pageSize()))
 	m.offset = max(m.offset, m.selected-m.pageSize()+1)
 }
 

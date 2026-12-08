@@ -1,0 +1,63 @@
+package huddles
+
+import (
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"testing"
+)
+
+func TestMigrateHuddleStore(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "pwk.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `
+		CREATE TABLE sessions (
+			uid TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, cwd TEXT NOT NULL,
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
+			lifecycle TEXT NOT NULL DEFAULT 'started', config TEXT, archived INTEGER NOT NULL DEFAULT 0
+		);
+		CREATE TABLE session_notices (
+			session_uid TEXT NOT NULL, id TEXT NOT NULL, content TEXT NOT NULL,
+			created_at TEXT NOT NULL, PRIMARY KEY (session_uid, id)
+		);
+		INSERT INTO sessions VALUES
+			('saved', 'Saved', '/work', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', NULL, 'started', '{"model":"test"}', 1),
+			('deleted', 'Deleted', '/work', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'started', NULL, 0);
+		INSERT INTO session_notices VALUES ('saved', 'notice', 'Kept', '2026-01-01T00:00:00Z');
+		PRAGMA user_version = 4;
+	`)
+	closeErr := db.Close()
+	if err != nil || closeErr != nil {
+		t.Fatal(errors.Join(err, closeErr))
+	}
+
+	// The first open upgrades the database; the second must leave it intact.
+	for _, name := range []string{"upgrade", "reopen"} {
+		t.Run(name, func(t *testing.T) {
+			store, err := Open(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			huddle, err := store.Get(ctx, "saved")
+			if err != nil || huddle.UID != "saved" || huddle.Title != "Saved" || huddle.Lifecycle != "started" || !huddle.Archived ||
+				huddle.Config == nil || huddle.Config.Model != "test" || len(huddle.Notices) != 1 || huddle.Notices[0].Content != "Kept" {
+				t.Fatalf("existing huddle was not preserved: %+v, %v", huddle, err)
+			}
+			if _, err := store.Get(ctx, "deleted"); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("deleted huddle should stay hidden, got %v", err)
+			}
+			var version, legacyTables int
+			if err := store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 5 {
+				t.Fatalf("expected schema version 5, got %d: %v", version, err)
+			}
+			if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name IN ('sessions', 'session_notices')`).Scan(&legacyTables); err != nil || legacyTables != 0 {
+				t.Fatalf("expected no legacy tables, got %d: %v", legacyTables, err)
+			}
+		})
+	}
+}

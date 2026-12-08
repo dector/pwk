@@ -133,7 +133,7 @@ func composerCursorLine(before, after string, width int) (content string, column
 	return before + ansi.Truncate(after, width-column, ""), column
 }
 
-func (s *screen) composer(v composerViewport, config *sessionConfig, glyphColor ansi.RGBColor, backgroundWorking bool) *tea.Cursor {
+func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, backgroundWorking bool) *tea.Cursor {
 	gold := ansi.NewStyle().ForegroundColor(composerGold)
 	paint := func(text string) string {
 		if !s.styled {
@@ -203,7 +203,7 @@ func (s *screen) composer(v composerViewport, config *sessionConfig, glyphColor 
 	return cursor
 }
 
-func (s *screen) composerTopBorder(config *sessionConfig, glyphColor ansi.RGBColor, backgroundWorking bool, paint func(string) string) {
+func (s *screen) composerTopBorder(config *huddleConfig, glyphColor ansi.RGBColor, backgroundWorking bool, paint func(string) string) {
 	const topLeft, topRight = "╭━╾ ", " ╼"
 	const sparkle = "󰙴" // Nerd Font glyph from reference.txt.
 	const working = "[working]"
@@ -233,7 +233,7 @@ func (s *screen) composerTopBorder(config *sessionConfig, glyphColor ansi.RGBCol
 	s.line(paint(topLeft) + indicator + label + paint(topRight+tail+"╮"))
 }
 
-func composerModelLabel(config *sessionConfig, width int, indicator string) (string, string) {
+func composerModelLabel(config *huddleConfig, width int, indicator string) (string, string) {
 	if config == nil || width < 2 {
 		return "", ""
 	}

@@ -5,34 +5,30 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
-const chatPaletteKey = "ctrl+,"
-
 type chatAction struct {
-	label, hotkey string
-	submenu       *chatPaletteLevel
-	run           func(model) tea.Cmd
+	label, hotkey, group string
+	submenu              *chatPaletteLevel
+	run                  func(model) tea.Cmd
 }
 
 type chatPaletteLevel struct {
-	prompt string
-	items  []chatAction
+	section, prompt string
+	items           []chatAction
 }
 
 var chatActions = chatPaletteLevel{items: []chatAction{
-	{label: "Stash >", hotkey: "s", submenu: &chatPaletteLevel{items: []chatAction{
-		{label: "Save draft...", hotkey: "s", run: stashDraft},
-		{label: "Restore draft...", hotkey: "r", run: restoreDraft},
+	{label: "Notes", hotkey: "n", group: "INPUT", submenu: &chatPaletteLevel{section: "Notes", items: []chatAction{
+		{label: "Save draft", hotkey: "s", run: stashDraft},
+		{label: "Restore draft", hotkey: "r", run: restoreDraft},
 	}}},
-	{label: "Chat...", hotkey: "c", submenu: &chatPaletteLevel{items: []chatAction{
-		{label: "Archive...", hotkey: "A", submenu: &chatPaletteLevel{
-			prompt: "Archive this chat?",
+	{label: "Huddle", hotkey: "h", group: "MANAGE", submenu: &chatPaletteLevel{items: []chatAction{
+		{label: "Archive", hotkey: "A", submenu: &chatPaletteLevel{
+			prompt: "Archive this huddle?",
 			items: []chatAction{
 				{label: "Cancel", hotkey: "n"},
-				{label: "Archive...", hotkey: "y", run: archiveChat},
+				{label: "Archive", hotkey: "y", run: archiveChat},
 			},
 		}},
 	}}},
@@ -81,7 +77,7 @@ func (m model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	if p != nil && p.archiving {
 		return nil
 	}
-	if pressed == chatPaletteKey {
+	if pressed == menuKey {
 		if p == nil {
 			c.showShortcuts = false
 			c.palette = &chatPalette{levels: []*chatPaletteLevel{&chatActions}}
@@ -121,14 +117,10 @@ func (m model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	}
 
 	items := p.items()
-	if len(items) == 0 {
+	if len(items) == 0 || moveMenuSelection(pressed, &p.index, len(items)) {
 		return nil
 	}
 	switch pressed {
-	case "j", "down":
-		p.index = (p.index + 1) % len(items)
-	case "k", "up":
-		p.index = (p.index + len(items) - 1) % len(items)
 	case "enter":
 		return m.selectChatAction(items[p.index])
 	default:
@@ -156,11 +148,11 @@ func (m model) selectChatAction(item chatAction) tea.Cmd {
 	return nil
 }
 
-type chatArchived struct{ sessionArchived }
+type chatArchived struct{ huddleArchived }
 
 func archiveChat(m model) tea.Cmd {
 	m.chat.palette.archiving = true
-	uid := m.chat.session.UID
+	uid := m.chat.huddle.UID
 	return func() tea.Msg { return chatArchived{m.postArchive(uid)} }
 }
 
@@ -181,7 +173,7 @@ func stashDraft(m model) tea.Cmd {
 		c.stash = stashedDraft{text: c.draft, cursor: c.cursor}
 		c.draft, c.cursor = "", 0
 		c.composerTop, c.composerManualScroll = 0, false
-		c.notice = "Draft stashed · Ctrl+, then s r to restore"
+		c.notice = "Draft stashed · Ctrl+, then n r to restore"
 	}
 	return nil
 }
@@ -207,72 +199,20 @@ func restoreDraft(m model) tea.Cmd {
 
 func (m model) renderChatPalette(s *screen, chat string) string {
 	p := m.chat.palette
-	width, height := min(38, s.width), max(1, m.height)
-	boxed := width >= 8 && height >= 3
-	inner, capacity := width, height
-	var rows []string
-	if boxed {
-		inner -= 4
-		capacity -= 2
-		rows = append(rows, s.accent("╭"+strings.Repeat("─", width-2)+"╮"))
-	}
-	row := func(label, hotkey string, selected bool) {
-		if inner <= len(hotkey)+1 {
-			hotkey = ""
-		}
-		available := inner - len(hotkey)
-		labelWidth := available
-		if hotkey != "" {
-			labelWidth--
-		}
-		label = ansi.Truncate(label, labelWidth, "…")
-		label += strings.Repeat(" ", available-ansi.StringWidth(label))
-		if boxed {
-			label, hotkey = " "+label, hotkey+" "
-		}
-		if selected {
-			label = s.paint(label, 1, 30, 46)
-			hotkey = s.paint(hotkey, 2, 30, 46)
-		} else {
-			hotkey = s.muted(hotkey)
-		}
-		text := label + hotkey
-		if boxed {
-			text = s.accent("│") + text + s.accent("│")
-		}
-		rows = append(rows, text)
-	}
 	if p.archiving {
-		row(s.muted("Archiving…"), "", false)
-	} else {
-		if prompt := p.level().prompt; prompt != "" && capacity > 1 {
-			row(s.muted(prompt), "", false)
-			capacity--
-		} else if capacity > 1 && (p.searching || p.query != "") {
-			query := p.query
-			if p.searching && inner > 2 {
-				query, _ = composerCursorLine(query, "", inner-2)
-				query += "▏"
-			}
-			row(s.muted("/ ")+query, "", false)
-			capacity--
-		}
-		items := p.items()
-		if len(items) == 0 {
-			row(s.muted("No matching actions"), "", false)
-		} else {
-			first := max(0, p.index-capacity+1)
-			for i := first; i < min(first+capacity, len(items)); i++ {
-				row(items[i].label, items[i].hotkey, i == p.index)
-			}
-		}
-		if p.level().prompt == "" && !p.searching && p.query == "" && capacity > len(items) {
-			row(s.muted("/ Search · j/k Move"), "", false)
-		}
+		return (menuView{title: "Huddle", status: "Archiving…"}).render(s, m.height, chat)
 	}
-	if boxed {
-		rows = append(rows, s.accent("╰"+strings.Repeat("─", width-2)+"╯"))
+	v := menuView{title: "Huddle", selected: p.index, section: p.level().section, prompt: p.level().prompt}
+	for _, item := range p.items() {
+		v.items = append(v.items, menuItem{
+			label: item.label, hotkey: item.hotkey, group: item.group,
+			opensMenu: item.submenu != nil,
+		})
 	}
-	popup := lipgloss.NewLayer(strings.Join(rows, "\n")).X((s.width - width) / 2).Y((height - len(rows)) / 2).Z(1)
-	return lipgloss.NewCompositor(lipgloss.NewLayer(chat), popup).Render()
+	if p.searching || p.query != "" {
+		v.search = &menuSearch{query: p.query, editing: p.searching}
+	} else if v.prompt == "" {
+		v.showHints, v.extraHint = true, "/ Search"
+	}
+	return v.render(s, m.height, chat)
 }

@@ -1,4 +1,4 @@
-package sessions
+package huddles
 
 import (
 	"context"
@@ -26,11 +26,11 @@ func isBasic(config engine.Config) bool {
 	return true
 }
 
-func previewPreset(session Session) string {
-	if session.Lifecycle != "created" || session.Config == nil {
+func previewPreset(huddle Huddle) string {
+	if huddle.Lifecycle != "created" || huddle.Config == nil {
 		return ""
 	}
-	config := *session.Config
+	config := *huddle.Config
 	if isBasic(config) {
 		return "Basic"
 	}
@@ -40,7 +40,7 @@ func previewPreset(session Session) string {
 	return "Custom"
 }
 
-// The caller holds the session lock, so the toggle uses the latest saved config.
+// The caller holds the huddle lock, so the toggle uses the latest saved config.
 func (h *Chat) togglePreset(ctx context.Context, old engine.Config) (engine.Config, error) {
 	next := old
 	if isBasic(old) {

@@ -59,7 +59,7 @@ func (m *model) loadHistoryPreview() tea.Cmd {
 }
 
 func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
-	if m.preview.cancel != nil || len(m.sessions) == 0 || m.sessions[m.selected].Lifecycle == "created" {
+	if m.preview.cancel != nil || len(m.huddles) == 0 || m.huddles[m.selected].Lifecycle == "created" {
 		return nil
 	}
 	if refresh && m.historyLayout().previewRows == 0 {
@@ -71,7 +71,7 @@ func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
 	m.preview.request++
 	request := m.preview.request
 	client := m.client
-	endpoint := m.serverURL + "/sessions/" + url.PathEscape(m.sessions[m.selected].UID) + "/history-preview"
+	endpoint := m.serverURL + "/huddles/" + url.PathEscape(m.huddles[m.selected].UID) + "/history-preview"
 	return func() tea.Msg {
 		if !refresh {
 			// Holding down a navigation key should not fetch every intermediate row.
@@ -105,21 +105,21 @@ func fetchHistoryPreview(ctx context.Context, client *http.Client, endpoint stri
 	return json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(preview)
 }
 
-func (m model) selectedSessionWorking() bool {
-	return m.selected < len(m.sessions) && m.workingSessions[m.sessions[m.selected].UID]
+func (m model) selectedHuddleWorking() bool {
+	return m.selected < len(m.huddles) && m.workingHuddles[m.huddles[m.selected].UID]
 }
 
 type historyWorkingTick struct{}
 
-type historyWorkingLoaded struct{ sessions map[string]bool }
+type historyWorkingLoaded struct{ huddles map[string]bool }
 
 func nextHistoryWorkingTick() tea.Cmd {
 	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return historyWorkingTick{} })
 }
 
-func (m model) fetchWorkingSessions() tea.Cmd {
+func (m model) fetchWorkingHuddles() tea.Cmd {
 	return func() tea.Msg {
-		res, err := m.client.Get(m.serverURL + "/sessions/working")
+		res, err := m.client.Get(m.serverURL + "/huddles/working")
 		if err != nil {
 			return historyWorkingLoaded{}
 		}
@@ -132,7 +132,7 @@ func (m model) fetchWorkingSessions() tea.Cmd {
 		for _, id := range ids {
 			working[id] = true
 		}
-		return historyWorkingLoaded{sessions: working}
+		return historyWorkingLoaded{huddles: working}
 	}
 }
 
@@ -152,7 +152,7 @@ func (m model) historyLayout() historyLayout {
 		l.listWidth = min(50, m.width*2/5)
 		l.previewRows = l.bodyRows
 	case m.height >= 12:
-		// Reserve two rows for the selected session. The preview uses up to
+		// Reserve two rows for the selected huddle. The preview uses up to
 		// six rows, including a blank line on each side of the dots.
 		l.previewRows = min(6, l.bodyRows-2)
 	}
@@ -200,12 +200,12 @@ func (m model) refreshHistory() (tea.Model, tea.Cmd) {
 	m.loading, m.err = true, nil
 	m.preview.stop()
 	m.git.stop()
-	return m, m.fetchSessions()
+	return m, m.fetchHuddles()
 }
 
 func (m model) switchHistory(archived bool) (tea.Model, tea.Cmd) {
 	m.showArchived = archived
-	m.sessions, m.selected, m.offset = nil, 0, 0
+	m.huddles, m.selected, m.offset = nil, 0, 0
 	return m.refreshHistory()
 }
 
@@ -217,7 +217,7 @@ func (m model) historyView() tea.View {
 			heading += s.muted(" (" + plain(label) + ")")
 		}
 		if m.showArchived {
-			heading += s.muted(" · Archived sessions")
+			heading += s.muted(" · Archived huddles")
 		}
 		s.line(m.git.stats.appendToHeader(s, heading))
 	}
@@ -228,16 +228,16 @@ func (m model) historyView() tea.View {
 	var list []string
 	switch {
 	case m.loading:
-		list = []string{s.accent("◌ Loading sessions…")}
+		list = []string{s.accent("◌ Loading huddles…")}
 	case m.err != nil:
 		list = []string{s.failure(m.err)}
-	case len(m.sessions) == 0:
+	case len(m.huddles) == 0:
 		list = m.historyEmptyLines(s, l.bodyRows)
 	default:
 		list = m.historyList(s, l)
 	}
 	wide := l.listWidth < m.width
-	hasSelection := !m.loading && m.err == nil && len(m.sessions) > 0
+	hasSelection := !m.loading && m.err == nil && len(m.huddles) > 0
 	var preview []string
 	if hasSelection && l.previewRows > 0 {
 		width := s.width
@@ -262,7 +262,7 @@ func (m model) historyView() tea.View {
 		s.line(line)
 	}
 	if hasSelection {
-		s.line(s.muted(fmt.Sprintf("%d of %d sessions", m.selected+1, len(m.sessions))))
+		s.line(s.muted(fmt.Sprintf("%d of %d huddles", m.selected+1, len(m.huddles))))
 	} else {
 		s.line("")
 	}
@@ -283,7 +283,7 @@ func (m model) historyView() tea.View {
 	}
 	view.Content = strings.Join(lines, "\n")
 	if m.menuUID != "" {
-		view.Content = m.renderSessionMenu(s, view.Content)
+		view.Content = m.renderHuddleMenu(s, view.Content)
 	}
 	return view
 }
@@ -292,9 +292,9 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 	hint := func(key, label string) string {
 		return s.paint(key, 94) + s.muted(" - "+label)
 	}
-	lines := []string{s.bold("No sessions available"), hint("N", "create"), hint("va", "view archived")}
+	lines := []string{s.bold("No huddles available"), hint("N", "create"), hint("va", "view archived")}
 	if m.showArchived {
-		lines = []string{s.bold("No archived sessions"), hint("Esc", "back")}
+		lines = []string{s.bold("No archived huddles"), hint("Esc", "back")}
 	}
 	lines = lines[:min(rows, len(lines))]
 	centered := make([]string, (rows-len(lines))/2)
@@ -307,12 +307,12 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 
 func (m model) historyList(s *screen, l historyLayout) []string {
 	var lines []string
-	end := min(len(m.sessions), m.offset+m.pageSize())
+	end := min(len(m.huddles), m.offset+m.pageSize())
 	for i := m.offset; i < end; i++ {
-		item := m.sessions[i]
+		item := m.huddles[i]
 		title := strings.TrimSpace(plain(item.Title))
 		if title == "" {
-			title = "Untitled session"
+			title = "Untitled huddle"
 		}
 		date, titleWidth := "", max(0, l.listWidth-2)
 		if l.listWidth >= 28 && !item.CreatedAt.IsZero() {
@@ -320,7 +320,7 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			titleWidth -= len(date) + 2
 		}
 		var indicator string
-		if m.workingSessions[item.UID] && titleWidth >= 3 {
+		if m.workingHuddles[item.UID] && titleWidth >= 3 {
 			indicator = s.paint("●", 32) + " "
 			titleWidth -= 2
 		}
@@ -357,7 +357,7 @@ func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []stri
 		first, last = last, nil
 	}
 	var activity []string
-	if latest := m.preview.Activity; latest != nil && m.selectedSessionWorking() {
+	if latest := m.preview.Activity; latest != nil && m.selectedHuddleWorking() {
 		if latest.ToolCall != nil {
 			activity = s.toolSummaryLines(*latest.ToolCall, width)
 		} else {

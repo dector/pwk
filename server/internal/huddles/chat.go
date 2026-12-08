@@ -1,4 +1,4 @@
-package sessions
+package huddles
 
 import (
 	"context"
@@ -29,7 +29,7 @@ type Chat struct {
 
 func RegisterChat(mux *http.ServeMux, store *Store, e engine.Engine) *Chat {
 	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool), viewers: make(map[string]map[uint64]func(any)), preparing: make(map[string]bool)}
-	mux.HandleFunc("GET /sessions/{uid}/connect", h.connect)
+	mux.HandleFunc("GET /huddles/{uid}/connect", h.connect)
 	return h
 }
 func (h *Chat) Close() {
@@ -58,7 +58,7 @@ type activityFrame struct {
 	Activity string `json:"activity"`
 }
 
-// The caller holds the session operation lock until the deferred restoration.
+// The caller holds the huddle operation lock until the deferred restoration.
 func (h *Chat) prepareActivity(uid string) func() {
 	h.setActivity(uid, true)
 	return func() { h.setActivity(uid, false) }
@@ -107,40 +107,40 @@ type helpFrame struct {
 	Commands  []helpCommand `json:"commands"`
 }
 
-func sessionHelp(requestID string, session Session) helpFrame {
+func huddleHelp(requestID string, huddle Huddle) helpFrame {
 	commands := []helpCommand{
-		{Command: "/help", Description: "Show commands available in this session state"},
-		{Command: "/info", Description: "Show session configuration"},
+		{Command: "/help", Description: "Show commands available in this huddle state"},
+		{Command: "/info", Description: "Show huddle configuration"},
 		{Command: "/tools", Description: "Browse tool calls and load completed results (TUI)"},
 		{Command: "/set", Description: "Show current model, reasoning level, and settings usage"},
 		{Command: "/set model <model>", Description: "Change the model"},
 		{Command: "/set reason <level>", Description: "Change the reasoning level"},
 		{Command: "/set mod <model> <reason>", Description: "Change model and reasoning together"},
 	}
-	if session.Lifecycle == "created" {
+	if huddle.Lifecycle == "created" {
 		commands = append(commands,
-			helpCommand{Command: "/start", Description: "Start the session"},
+			helpCommand{Command: "/start", Description: "Start the huddle"},
 			helpCommand{Command: modeCommand, Description: "Choose whether to load AGENTS.md at startup"},
 			helpCommand{Command: "/+tool <read|bash|edit|write>", Description: "Enable one basic tool"},
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
 	}
-	return helpFrame{Type: "help", RequestID: requestID, Lifecycle: session.Lifecycle, Commands: commands}
+	return helpFrame{Type: "help", RequestID: requestID, Lifecycle: huddle.Lifecycle, Commands: commands}
 }
 
-type sessionFrame struct {
-	Type    string  `json:"type"`
-	Session Session `json:"session"`
-	Preset  string  `json:"preset,omitempty"`
+type huddleFrame struct {
+	Type   string `json:"type"`
+	Huddle Huddle `json:"huddle"`
+	Preset string `json:"preset,omitempty"`
 }
 
-func (h *Chat) configuredSession(ctx context.Context, uid string) (Session, error) {
+func (h *Chat) configuredHuddle(ctx context.Context, uid string) (Huddle, error) {
 	s, err := h.store.Get(ctx, uid)
 	if err != nil || s.Config != nil {
 		return s, err
 	}
 	config, err := h.engine.Preview(ctx, s.CWD)
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
 	return h.store.EnsureConfig(ctx, uid, config)
 }
@@ -149,7 +149,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	uid := r.PathValue("uid")
 	_, err := h.store.Get(r.Context(), uid)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
@@ -257,23 +257,23 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			sub.Cancel()
 		}
 	}()
-	// Only started sessions subscribe: subscribing activates the durable conversation.
+	// Only started huddles subscribe: subscribing activates the durable conversation.
 	refresh := func() error {
 		callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 		defer stop()
-		unlock, err := h.store.lockSession(callCtx, uid)
+		unlock, err := h.store.lockHuddle(callCtx, uid)
 		if err != nil {
 			return err
 		}
-		session, err := h.configuredSession(callCtx, uid)
+		huddle, err := h.configuredHuddle(callCtx, uid)
 		var snapshot *engine.Frame
-		if err == nil && session.Lifecycle == "created" {
+		if err == nil && huddle.Lifecycle == "created" {
 			snapshot = &engine.Frame{Type: "snapshot", State: engine.State{Messages: []engine.Message{}, Status: "created"}}
 		} else if err == nil && sub == nil {
 			// Resume may initialize a worker; publish while holding admission.
 			func() {
 				defer h.prepareActivity(uid)()
-				sub, err = h.engine.Subscribe(callCtx, uid, *session.Config)
+				sub, err = h.engine.Subscribe(callCtx, uid, *huddle.Config)
 			}()
 			if err == nil {
 				frame := sub.Snapshot
@@ -285,7 +285,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		send(sessionFrame{Type: "session", Session: session, Preset: previewPreset(session)})
+		send(huddleFrame{Type: "huddle", Huddle: huddle, Preset: previewPreset(huddle)})
 		if snapshot != nil {
 			send(*snapshot)
 		}
@@ -354,7 +354,7 @@ func engineError(requestID string, err error) errorFrame {
 		code, message = "timeout", "engine request timed out"
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		code, message = "not_found", "session not found"
+		code, message = "not_found", "huddle not found"
 	}
 	return errorFrame{Type: "error", RequestID: requestID, Code: code, Message: message}
 }
@@ -374,7 +374,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit and set require content; add_tool requires tool"})
 			continue
 		}
-		unlock, err := h.store.tryLockSession(uid)
+		unlock, err := h.store.tryLockHuddle(uid)
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
 			continue
@@ -387,7 +387,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 	}
 }
 
-// The reader holds the session lock across this call, including activity cleanup.
+// The reader holds the huddle lock across this call, including activity cleanup.
 func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, send func(any)) {
 	if ctx.Err() != nil {
 		return
@@ -398,15 +398,15 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		defer h.prepareActivity(uid)()
 	}
 	if cmd.Type == "help" {
-		session, err := h.store.Get(callCtx, uid)
+		huddle, err := h.store.Get(callCtx, uid)
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}
-		send(sessionHelp(cmd.RequestID, session))
+		send(huddleHelp(cmd.RequestID, huddle))
 		return
 	}
-	session, err := h.configuredSession(callCtx, uid)
+	huddle, err := h.configuredHuddle(callCtx, uid)
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
 		return
@@ -417,7 +417,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		}
 	}
 	if cmd.Type == "set" || cmd.Type == "mode" || cmd.Type == "toggle_preset" {
-		h.setSettings(callCtx, uid, session, cmd, send)
+		h.setSettings(callCtx, uid, huddle, cmd, send)
 		return
 	}
 	if cmd.Type == "add_tool" || cmd.Type == "add_basic" {
@@ -434,11 +434,11 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		return
 	}
 	if cmd.Type == "start" {
-		if session.Lifecycle == "started" {
+		if huddle.Lifecycle == "started" {
 			send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
 			return
 		}
-		config, err := resolveStartConfig(*session.Config)
+		config, err := resolveStartConfig(*huddle.Config)
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
@@ -457,7 +457,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			releaseCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			if err := h.engine.Release(releaseCtx, uid, config); err != nil {
-				slog.Error("release failed session preparation", "uid", uid, "error", err)
+				slog.Error("release failed huddle preparation", "uid", uid, "error", err)
 			}
 		}()
 		// Activate before committing lifecycle. No work is submitted by Subscribe.
@@ -476,21 +476,21 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
 		return
 	}
-	if session.Lifecycle != "started" {
-		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "session is in preview; use /start first"})
+	if huddle.Lifecycle != "started" {
+		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "huddle is in preview; use /start first"})
 		return
 	}
 	var submissionID string
 	if cmd.Type == "submit" {
-		submissionID, err = h.engine.Submit(callCtx, uid, *session.Config, cmd.RequestID, cmd.Content)
+		submissionID, err = h.engine.Submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
 	} else {
-		err = h.engine.Interrupt(callCtx, uid, *session.Config, cmd.RequestID)
+		err = h.engine.Interrupt(callCtx, uid, *huddle.Config, cmd.RequestID)
 	}
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
 		return
 	}
-	if cmd.Type == "submit" && session.Archived {
+	if cmd.Type == "submit" && huddle.Archived {
 		if _, err := h.store.SetArchived(callCtx, uid, false); err != nil {
 			send(engineError(cmd.RequestID, err))
 			return

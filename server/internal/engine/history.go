@@ -5,12 +5,12 @@ import (
 	"strings"
 )
 
-// Read the projection without activating the session or holding the worker lock
+// Read the projection without activating the huddle or holding the worker lock
 // while formatting. Published states are replaced, not edited in place.
 func (w *Worker) historyWithLiveActivity(id string, preview HistoryPreview) HistoryPreview {
 	w.mu.Lock()
 	var state State
-	if s := w.sessions[id]; w.process != nil && w.process.active[id] != nil && s != nil {
+	if s := w.huddles[id]; w.process != nil && w.process.active[id] != nil && s != nil {
 		state = s.state
 	}
 	w.mu.Unlock()

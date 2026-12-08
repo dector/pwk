@@ -1,4 +1,4 @@
-package sessions
+package huddles
 
 import (
 	"context"
@@ -98,16 +98,16 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 	}
 	defer store.Close()
 	config := engine.Config{CWD: cwd, Mode: "mini", Model: "test-model", Tools: []string{"read"}, ThinkingLevel: "low"}
-	session, err := store.Create(ctx, "test", cwd, config)
+	huddle, err := store.Create(ctx, "test", cwd, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := &modeTestEngine{}
 	h := &Chat{store: store, engine: e, preparing: make(map[string]bool)}
-	run := func(id, kind, text, wantError string) Session {
+	run := func(id, kind, text, wantError string) Huddle {
 		t.Helper()
 		var reply any
-		h.processCommand(ctx, session.UID, chatCommand{Type: kind, RequestID: id, Content: text}, func(frame any) { reply = frame })
+		h.processCommand(ctx, huddle.UID, chatCommand{Type: kind, RequestID: id, Content: text}, func(frame any) { reply = frame })
 		if wantError == "" {
 			if _, ok := reply.(ackFrame); !ok {
 				t.Fatalf("%q returned %+v", text, reply)
@@ -115,7 +115,7 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 		} else if frame, ok := reply.(errorFrame); !ok || frame.Code != wantError {
 			t.Fatalf("%q returned %+v, want %s", text, reply, wantError)
 		}
-		saved, err := store.Get(ctx, session.UID)
+		saved, err := store.Get(ctx, huddle.UID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,10 +155,10 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 	run("1", "submit", "/mode normal", "")
 	frozen := run("5", "submit", "/mode mini", "config_frozen")
 	if frozen.Config.Mode != "normal" || frozen.Config.SystemPrompt != prompt || len(frozen.Notices) != 1 {
-		t.Fatalf("started session changed modes: %+v", frozen)
+		t.Fatalf("started huddle changed modes: %+v", frozen)
 	}
 
-	session, err = store.Create(ctx, "mini test", cwd, config)
+	huddle, err = store.Create(ctx, "mini test", cwd, config)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,8 +20,8 @@ type createForm struct {
 	err        error
 }
 
-type sessionCreated struct {
-	session session
+type huddleCreated struct {
+	huddle huddle
 	err     error
 }
 
@@ -81,7 +81,7 @@ func (m model) updateCreateForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		f.submitting, f.err = true, nil
-		return m, m.createSession(f.cwd, f.title)
+		return m, m.createHuddle(f.cwd, f.title)
 	default:
 		if msg.Text != "" {
 			f.insertText(msg.Text)
@@ -90,18 +90,18 @@ func (m model) updateCreateForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) createSession(cwd, title string) tea.Cmd {
+func (m model) createHuddle(cwd, title string) tea.Cmd {
 	return func() tea.Msg {
 		body, err := json.Marshal(struct {
 			CWD   string `json:"cwd"`
 			Title string `json:"title"`
 		}{CWD: cwd, Title: title})
 		if err != nil {
-			return sessionCreated{err: err}
+			return huddleCreated{err: err}
 		}
-		response, err := m.client.Post(m.serverURL+"/sessions", "application/json", strings.NewReader(string(body)))
+		response, err := m.client.Post(m.serverURL+"/huddles", "application/json", strings.NewReader(string(body)))
 		if err != nil {
-			return sessionCreated{err: fmt.Errorf("creation could not be confirmed; refresh before retrying: %w", err)}
+			return huddleCreated{err: fmt.Errorf("creation could not be confirmed; refresh before retrying: %w", err)}
 		}
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusCreated {
@@ -110,15 +110,15 @@ func (m model) createSession(cwd, title string) tea.Cmd {
 			}
 			_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&problem)
 			if problem.Error != "" {
-				return sessionCreated{err: fmt.Errorf("%s: %s", response.Status, problem.Error)}
+				return huddleCreated{err: fmt.Errorf("%s: %s", response.Status, problem.Error)}
 			}
-			return sessionCreated{err: fmt.Errorf("server returned %s", response.Status)}
+			return huddleCreated{err: fmt.Errorf("server returned %s", response.Status)}
 		}
-		var created session
+		var created huddle
 		if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&created); err != nil {
-			return sessionCreated{err: fmt.Errorf("created, but response unreadable; cancel and refresh: %w", err)}
+			return huddleCreated{err: fmt.Errorf("created, but response unreadable; cancel and refresh: %w", err)}
 		}
-		return sessionCreated{session: created}
+		return huddleCreated{huddle: created}
 	}
 }
 

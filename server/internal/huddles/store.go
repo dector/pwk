@@ -1,4 +1,4 @@
-package sessions
+package huddles
 
 import (
 	"context"
@@ -22,8 +22,8 @@ const (
 	timestampLayout = "2006-01-02T15:04:05.000000000Z07:00"
 )
 
-// Session is a conversation tied to a server-side working directory.
-type Session struct {
+// Huddle is a conversation tied to a server-side working directory.
+type Huddle struct {
 	UID       string         `json:"uid"`
 	Title     string         `json:"title"`
 	CWD       string         `json:"cwd"`
@@ -40,8 +40,8 @@ type Store struct {
 	locks sync.Map
 }
 
-// lockSession serializes engine operations and configuration changes across viewers.
-func (s *Store) lockSession(ctx context.Context, uid string) (func(), error) {
+// lockHuddle serializes engine operations and configuration changes across viewers.
+func (s *Store) lockHuddle(ctx context.Context, uid string) (func(), error) {
 	value, _ := s.locks.LoadOrStore(uid, make(chan struct{}, 1))
 	lock := value.(chan struct{})
 	select {
@@ -52,15 +52,15 @@ func (s *Store) lockSession(ctx context.Context, uid string) (func(), error) {
 	}
 }
 
-// tryLockSession admits commands without retaining stale mutations behind an operation.
-func (s *Store) tryLockSession(uid string) (func(), error) {
+// tryLockHuddle admits commands without retaining stale mutations behind an operation.
+func (s *Store) tryLockHuddle(uid string) (func(), error) {
 	value, _ := s.locks.LoadOrStore(uid, make(chan struct{}, 1))
 	lock := value.(chan struct{})
 	select {
 	case lock <- struct{}{}:
 		return func() { <-lock }, nil
 	default:
-		return nil, &engine.Error{Code: "busy", Message: "session is busy"}
+		return nil, &engine.Error{Code: "busy", Message: "huddle is busy"}
 	}
 }
 
@@ -74,26 +74,19 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	_, err = db.ExecContext(ctx, `
 		PRAGMA busy_timeout = 5000;
 		PRAGMA journal_mode = WAL;
-		CREATE TABLE IF NOT EXISTS sessions (
-			uid TEXT PRIMARY KEY NOT NULL,
-			title TEXT NOT NULL,
-			cwd TEXT NOT NULL,
-			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL
-		);
 	`)
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("initialize session database: %w", err)
+		return nil, fmt.Errorf("initialize huddle database: %w", err)
 	}
 	if err := migrate(ctx, db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("migrate session database: %w", err)
+		return nil, fmt.Errorf("migrate huddle database: %w", err)
 	}
 	return &Store{db: db}, nil
 }
 
-// Version zero is the original sessions schema without soft-delete support.
+// Versions 0–4 use the legacy table names. Version 5 renames them in place.
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -105,13 +98,19 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 4 {
+	if version > 5 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
 		if _, err := tx.ExecContext(ctx, `
+			CREATE TABLE IF NOT EXISTS sessions (
+				uid TEXT PRIMARY KEY NOT NULL,
+				title TEXT NOT NULL,
+				cwd TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				updated_at TEXT NOT NULL
+			);
 			ALTER TABLE sessions ADD COLUMN deleted_at TEXT;
-			PRAGMA user_version = 1;
 		`); err != nil {
 			return err
 		}
@@ -120,7 +119,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		if _, err := tx.ExecContext(ctx, `
 			ALTER TABLE sessions ADD COLUMN lifecycle TEXT NOT NULL DEFAULT 'started';
 			ALTER TABLE sessions ADD COLUMN config TEXT;
-			PRAGMA user_version = 2;
 		`); err != nil {
 			return err
 		}
@@ -134,7 +132,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				created_at TEXT NOT NULL,
 				PRIMARY KEY (session_uid, id)
 			);
-			PRAGMA user_version = 3;
 		`); err != nil {
 			return err
 		}
@@ -142,7 +139,16 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if version < 4 {
 		if _, err := tx.ExecContext(ctx, `
 			ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
-			PRAGMA user_version = 4;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 5 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE sessions RENAME TO huddles;
+			ALTER TABLE session_notices RENAME TO huddle_notices;
+			ALTER TABLE huddle_notices RENAME COLUMN session_uid TO huddle_uid;
+			PRAGMA user_version = 5;
 		`); err != nil {
 			return err
 		}
@@ -154,47 +160,47 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-func (s *Store) Create(ctx context.Context, title, cwd string, config engine.Config) (Session, error) {
+func (s *Store) Create(ctx context.Context, title, cwd string, config engine.Config) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
-		return Session{}, fmt.Errorf("encode session config: %w", err)
+		return Huddle{}, fmt.Errorf("encode huddle config: %w", err)
 	}
 	now := time.Now().UTC()
-	session := Session{Title: title, CWD: cwd, Lifecycle: "created", Config: &config, Notices: []Notice{}, CreatedAt: now, UpdatedAt: now}
+	huddle := Huddle{Title: title, CWD: cwd, Lifecycle: "created", Config: &config, Notices: []Notice{}, CreatedAt: now, UpdatedAt: now}
 	for range 10 {
 		uid, err := gonanoid.Generate(uidAlphabet, uidLength)
 		if err != nil {
-			return Session{}, fmt.Errorf("generate session UID: %w", err)
+			return Huddle{}, fmt.Errorf("generate huddle UID: %w", err)
 		}
-		session.UID = uid
+		huddle.UID = uid
 		_, err = s.db.ExecContext(ctx,
-			`INSERT INTO sessions (uid, title, cwd, lifecycle, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			uid, title, cwd, session.Lifecycle, string(configJSON), now.Format(timestampLayout), now.Format(timestampLayout))
+			`INSERT INTO huddles (uid, title, cwd, lifecycle, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			uid, title, cwd, huddle.Lifecycle, string(configJSON), now.Format(timestampLayout), now.Format(timestampLayout))
 		if err == nil {
-			return session, nil
+			return huddle, nil
 		}
 		var sqliteErr *sqlite.Error
 		// SQLITE_CONSTRAINT_PRIMARYKEY: retry only UID collisions.
 		if !errors.As(err, &sqliteErr) || sqliteErr.Code() != 1555 {
-			return Session{}, err
+			return Huddle{}, err
 		}
 	}
-	return Session{}, errors.New("could not generate a unique session UID after 10 attempts")
+	return Huddle{}, errors.New("could not generate a unique huddle UID after 10 attempts")
 }
 
-func (s *Store) Get(ctx context.Context, uid string) (Session, error) {
-	session, err := scanSession(s.db.QueryRowContext(ctx,
-		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived FROM sessions WHERE uid = ? AND deleted_at IS NULL`, uid))
+func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
+	huddle, err := scanHuddle(s.db.QueryRowContext(ctx,
+		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived FROM huddles WHERE uid = ? AND deleted_at IS NULL`, uid))
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
-	session.Notices, err = s.Notices(ctx, uid)
-	return session, err
+	huddle.Notices, err = s.Notices(ctx, uid)
+	return huddle, err
 }
 
-// List excludes archived sessions unless explicitly requested. A nil filter lists all.
-func (s *Store) List(ctx context.Context, archived *bool) ([]Session, error) {
-	query := `SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived FROM sessions WHERE deleted_at IS NULL`
+// List excludes archived huddles unless explicitly requested. A nil filter lists all.
+func (s *Store) List(ctx context.Context, archived *bool) ([]Huddle, error) {
+	query := `SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived FROM huddles WHERE deleted_at IS NULL`
 	var args []any
 	if archived != nil {
 		query += ` AND archived = ?`
@@ -206,13 +212,13 @@ func (s *Store) List(ctx context.Context, archived *bool) ([]Session, error) {
 	}
 	defer rows.Close()
 
-	sessions := make([]Session, 0)
+	huddles := make([]Huddle, 0)
 	for rows.Next() {
-		session, err := scanSession(rows)
+		huddle, err := scanHuddle(rows)
 		if err != nil {
 			return nil, err
 		}
-		sessions = append(sessions, session)
+		huddles = append(huddles, huddle)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -220,44 +226,44 @@ func (s *Store) List(ctx context.Context, archived *bool) ([]Session, error) {
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	for i := range sessions {
-		sessions[i].Notices, err = s.Notices(ctx, sessions[i].UID)
+	for i := range huddles {
+		huddles[i].Notices, err = s.Notices(ctx, huddles[i].UID)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return sessions, nil
+	return huddles, nil
 }
 
-func (s *Store) Rename(ctx context.Context, uid, title string) (Session, error) {
+func (s *Store) Rename(ctx context.Context, uid, title string) (Huddle, error) {
 	now := time.Now().UTC().Format(timestampLayout)
-	session, err := scanSession(s.db.QueryRowContext(ctx, `
-		UPDATE sessions SET title = ?, updated_at = ?
+	huddle, err := scanHuddle(s.db.QueryRowContext(ctx, `
+		UPDATE huddles SET title = ?, updated_at = ?
 		WHERE uid = ? AND deleted_at IS NULL
 		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, title, now, uid))
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
-	session.Notices, err = s.Notices(ctx, uid)
-	return session, err
+	huddle.Notices, err = s.Notices(ctx, uid)
+	return huddle, err
 }
 
-// AddTools atomically updates only created sessions, including when Start races it.
-func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Session, error) {
+// AddTools atomically updates only created huddles, including when Start races it.
+func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Huddle, error) {
 	for _, tool := range tools {
 		switch tool {
 		case "read", "bash", "edit", "write":
 		default:
-			return Session{}, &engine.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write"}
+			return Huddle{}, &engine.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write"}
 		}
 	}
 	encoded, err := json.Marshal(tools)
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
 	now := time.Now().UTC().Format(timestampLayout)
-	session, err := scanSession(s.db.QueryRowContext(ctx, `
-		UPDATE sessions SET
+	huddle, err := scanHuddle(s.db.QueryRowContext(ctx, `
+		UPDATE huddles SET
 			config = json_set(config, '$.tools', json((
 				SELECT json_group_array(value) FROM (
 					SELECT DISTINCT value FROM (
@@ -274,22 +280,22 @@ func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Sess
 		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, string(encoded), now, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, lookupErr := s.Get(ctx, uid); lookupErr != nil {
-			return Session{}, lookupErr
+			return Huddle{}, lookupErr
 		}
-		return Session{}, &engine.Error{Code: "config_frozen", Message: "tools can only be added while the session is created"}
+		return Huddle{}, &engine.Error{Code: "config_frozen", Message: "tools can only be added while the huddle is created"}
 	}
-	return session, err
+	return huddle, err
 }
 
 // Start saves the resolved configuration together with the lifecycle transition.
-func (s *Store) Start(ctx context.Context, uid string, config engine.Config) (Session, error) {
+func (s *Store) Start(ctx context.Context, uid string, config engine.Config) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
 	now := time.Now().UTC().Format(timestampLayout)
-	return scanSession(s.db.QueryRowContext(ctx, `
-		UPDATE sessions SET
+	return scanHuddle(s.db.QueryRowContext(ctx, `
+		UPDATE huddles SET
 			updated_at = CASE WHEN lifecycle = 'started' THEN updated_at ELSE ? END,
 			config = CASE WHEN lifecycle = 'started' THEN config ELSE ? END,
 			lifecycle = 'started'
@@ -297,38 +303,38 @@ func (s *Store) Start(ctx context.Context, uid string, config engine.Config) (Se
 		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, now, string(configJSON), uid))
 }
 
-// EnsureConfig freezes a legacy session's preview without overwriting an existing snapshot.
-func (s *Store) EnsureConfig(ctx context.Context, uid string, config engine.Config) (Session, error) {
+// EnsureConfig freezes a legacy huddle's preview without overwriting an existing snapshot.
+func (s *Store) EnsureConfig(ctx context.Context, uid string, config engine.Config) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
-		return Session{}, fmt.Errorf("encode session config: %w", err)
+		return Huddle{}, fmt.Errorf("encode huddle config: %w", err)
 	}
-	return scanSession(s.db.QueryRowContext(ctx, `
-		UPDATE sessions SET config = COALESCE(config, ?)
+	return scanHuddle(s.db.QueryRowContext(ctx, `
+		UPDATE huddles SET config = COALESCE(config, ?)
 		WHERE uid = ? AND deleted_at IS NULL
 		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, string(configJSON), uid))
 }
 
 // SetArchived changes visibility without changing lifecycle or conversation history.
-func (s *Store) SetArchived(ctx context.Context, uid string, archived bool) (Session, error) {
+func (s *Store) SetArchived(ctx context.Context, uid string, archived bool) (Huddle, error) {
 	now := time.Now().UTC().Format(timestampLayout)
-	session, err := scanSession(s.db.QueryRowContext(ctx, `
-		UPDATE sessions SET
+	huddle, err := scanHuddle(s.db.QueryRowContext(ctx, `
+		UPDATE huddles SET
 			updated_at = CASE WHEN archived = ? THEN updated_at ELSE ? END,
 			archived = ?
 		WHERE uid = ? AND deleted_at IS NULL
 		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, archived, now, archived, uid))
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
-	session.Notices, err = s.Notices(ctx, uid)
-	return session, err
+	huddle.Notices, err = s.Notices(ctx, uid)
+	return huddle, err
 }
 
 func (s *Store) Delete(ctx context.Context, uid string) error {
 	now := time.Now().UTC().Format(timestampLayout)
 	result, err := s.db.ExecContext(ctx, `
-		UPDATE sessions SET deleted_at = ?, updated_at = ?
+		UPDATE huddles SET deleted_at = ?, updated_at = ?
 		WHERE uid = ? AND deleted_at IS NULL`, now, now, uid)
 	if err != nil {
 		return err
@@ -343,24 +349,24 @@ func (s *Store) Delete(ctx context.Context, uid string) error {
 	return nil
 }
 
-func scanSession(row interface{ Scan(...any) error }) (Session, error) {
-	session := Session{Notices: []Notice{}}
+func scanHuddle(row interface{ Scan(...any) error }) (Huddle, error) {
+	huddle := Huddle{Notices: []Notice{}}
 	var createdAt, updatedAt string
 	var configJSON sql.NullString
-	if err := row.Scan(&session.UID, &session.Title, &session.CWD, &session.Lifecycle, &configJSON, &createdAt, &updatedAt, &session.Archived); err != nil {
-		return Session{}, err
+	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived); err != nil {
+		return Huddle{}, err
 	}
 	if configJSON.Valid {
-		session.Config = new(engine.Config)
-		if err := json.Unmarshal([]byte(configJSON.String), session.Config); err != nil {
-			return Session{}, fmt.Errorf("decode session config: %w", err)
+		huddle.Config = new(engine.Config)
+		if err := json.Unmarshal([]byte(configJSON.String), huddle.Config); err != nil {
+			return Huddle{}, fmt.Errorf("decode huddle config: %w", err)
 		}
 	}
 	var err error
-	session.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
+	huddle.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
-	session.UpdatedAt, err = time.Parse(time.RFC3339Nano, updatedAt)
-	return session, err
+	huddle.UpdatedAt, err = time.Parse(time.RFC3339Nano, updatedAt)
+	return huddle, err
 }

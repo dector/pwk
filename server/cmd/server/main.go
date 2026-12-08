@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"pwk/server/internal/engine"
-	"pwk/server/internal/sessions"
+	"pwk/server/internal/huddles"
 )
 
 func main() {
@@ -41,7 +41,7 @@ func run() error {
 	if databasePath == "" {
 		databasePath = "pwk.db"
 	}
-	store, err := sessions.Open(ctx, databasePath)
+	store, err := huddles.Open(ctx, databasePath)
 	if err != nil {
 		return err
 	}
@@ -53,8 +53,8 @@ func run() error {
 	}
 	defer worker.Close()
 	mux := http.NewServeMux()
-	sessions.Register(mux, store, worker)
-	chat := sessions.RegisterChat(mux, store, worker)
+	huddles.Register(mux, store, worker)
+	chat := huddles.RegisterChat(mux, store, worker)
 	defer chat.Close()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

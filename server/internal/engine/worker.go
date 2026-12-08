@@ -19,7 +19,7 @@ import (
 type command struct {
 	ID        string  `json:"id"`
 	Method    string  `json:"method"`
-	SessionID string  `json:"sessionId"`
+	HuddleID string  `json:"huddleId"`
 	CWD       string  `json:"cwd,omitempty"`
 	Config    *Config `json:"config,omitempty"`
 	Content   string  `json:"content,omitempty"`
@@ -33,7 +33,7 @@ type reply struct {
 	Code           string          `json:"code"`
 	Error          string          `json:"error"`
 	Event          string          `json:"event"`
-	SessionID      string          `json:"sessionId"`
+	HuddleID      string          `json:"huddleId"`
 	State          State           `json:"state"`
 	Config         *Config         `json:"config"`
 	ToolResult     *ToolResult     `json:"toolResult"`
@@ -56,7 +56,7 @@ type listener struct {
 	frames chan Frame
 	done   chan struct{}
 }
-type sessionState struct {
+type huddleState struct {
 	state     State
 	revision  uint64
 	listeners map[*listener]bool
@@ -69,7 +69,7 @@ type Worker struct {
 	cancel        context.CancelFunc
 	path, dataDir string
 	process       *process
-	sessions      map[string]*sessionState
+	huddles      map[string]*huddleState
 	next          uint64
 	closed        bool
 }
@@ -115,7 +115,7 @@ func NewWorker(ctx context.Context, path, dataDir string) (*Worker, error) {
 		return nil, err
 	}
 	childCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	w := &Worker{ctx: childCtx, cancel: cancel, path: path, dataDir: dataDir, sessions: make(map[string]*sessionState)}
+	w := &Worker{ctx: childCtx, cancel: cancel, path: path, dataDir: dataDir, huddles: make(map[string]*huddleState)}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -189,15 +189,15 @@ func (w *Worker) writeLoop(p *process) {
 		}
 	}
 }
-func (w *Worker) stateLocked(id string) *sessionState {
-	s := w.sessions[id]
+func (w *Worker) stateLocked(id string) *huddleState {
+	s := w.huddles[id]
 	if s == nil {
-		s = &sessionState{state: State{Messages: []Message{}, Status: "idle"}, listeners: make(map[*listener]bool)}
-		w.sessions[id] = s
+		s = &huddleState{state: State{Messages: []Message{}, Status: "idle"}, listeners: make(map[*listener]bool)}
+		w.huddles[id] = s
 	}
 	return s
 }
-func (w *Worker) publishLocked(s *sessionState, state State) {
+func (w *Worker) publishLocked(s *huddleState, state State) {
 	if state.Messages == nil {
 		state.Messages = []Message{}
 	}
@@ -225,8 +225,8 @@ func (w *Worker) receive(p *process, r reply) {
 		return
 	}
 	if r.Event == "state" {
-		if r.SessionID != "" {
-			w.publishLocked(w.stateLocked(r.SessionID), r.State)
+		if r.HuddleID != "" {
+			w.publishLocked(w.stateLocked(r.HuddleID), r.State)
 		}
 		return
 	}
@@ -313,7 +313,7 @@ func (w *Worker) Preview(ctx context.Context, cwd string) (Config, error) {
 	return *r.Config, nil
 }
 
-// Prepare validates provider metadata without activating or persisting a session.
+// Prepare validates provider metadata without activating or persisting a huddle.
 func (w *Worker) Prepare(ctx context.Context, id string, config Config) error {
 	config.Tools = slices.Clone(config.Tools)
 	config.Skills = slices.Clone(config.Skills)
@@ -323,7 +323,7 @@ func (w *Worker) Prepare(ctx context.Context, id string, config Config) error {
 	if err != nil {
 		return err
 	}
-	_, err = w.call(ctx, p, command{Method: "prepare", SessionID: id, Config: &config})
+	_, err = w.call(ctx, p, command{Method: "prepare", HuddleID: id, Config: &config})
 	return err
 }
 
@@ -346,7 +346,7 @@ func (w *Worker) activate(ctx context.Context, id string, config Config) (*proce
 	a := p.active[id]
 	if a != nil && !sameConfig(a.config, config) {
 		w.mu.Unlock()
-		return nil, &Error{"configuration", "session config differs from active config"}
+		return nil, &Error{"configuration", "huddle config differs from active config"}
 	}
 	if a == nil {
 		a = &activation{done: make(chan struct{}), config: config}
@@ -354,10 +354,10 @@ func (w *Worker) activate(ctx context.Context, id string, config Config) (*proce
 		go func() {
 			activationCtx, cancel := context.WithTimeout(w.ctx, 60*time.Second)
 			defer cancel()
-			_, err := w.call(activationCtx, p, command{Method: "activate", SessionID: id, Config: &config})
+			_, err := w.call(activationCtx, p, command{Method: "activate", HuddleID: id, Config: &config})
 			if err != nil && activationCtx.Err() != nil {
 				// The worker may finish opening the root after the call expires.
-				// Discard the process rather than forgetting a still-live session.
+				// Discard the process rather than forgetting a still-live huddle.
 				w.fail(p, err)
 			}
 			w.mu.Lock()
@@ -378,7 +378,7 @@ func (w *Worker) activate(ctx context.Context, id string, config Config) (*proce
 	}
 }
 
-// Release discards an idle initialized session, preserving its durable history.
+// Release discards an idle initialized huddle, preserving its durable history.
 // Activation outlives Subscribe cancellation, so wait for it before releasing.
 func (w *Worker) Release(ctx context.Context, id string, config Config) error {
 	config.Tools = slices.Clone(config.Tools)
@@ -392,7 +392,7 @@ func (w *Worker) Release(ctx context.Context, id string, config Config) error {
 	a := p.active[id]
 	if !sameConfig(a.config, config) {
 		w.mu.Unlock()
-		return &Error{"configuration", "session config differs from active config"}
+		return &Error{"configuration", "huddle config differs from active config"}
 	}
 	w.mu.Unlock()
 	select {
@@ -408,12 +408,12 @@ func (w *Worker) Release(ctx context.Context, id string, config Config) error {
 	}
 	if p.active[id] != a || !sameConfig(a.config, config) {
 		w.mu.Unlock()
-		return &Error{"configuration", "session config differs from active config"}
+		return &Error{"configuration", "huddle config differs from active config"}
 	}
 	w.mu.Unlock()
-	_, err := w.call(ctx, p, command{Method: "release", SessionID: id, Config: &config})
+	_, err := w.call(ctx, p, command{Method: "release", HuddleID: id, Config: &config})
 	if err != nil && ctx.Err() != nil {
-		// An unobserved release could otherwise leave a cached dead session.
+		// An unobserved release could otherwise leave a cached dead huddle.
 		w.fail(p, err)
 	}
 	w.mu.Lock()
@@ -427,7 +427,7 @@ func (w *Worker) Release(ctx context.Context, id string, config Config) error {
 	if p.active[id] == a {
 		delete(p.active, id)
 	}
-	// Keep sessionState and its listeners: subscriptions own their cancellation,
+	// Keep huddleState and its listeners: subscriptions own their cancellation,
 	// and the next activation publishes a fresh state to the same subscribers.
 	return nil
 }
@@ -440,10 +440,10 @@ func (w *Worker) Configure(ctx context.Context, id string, oldConfig, newConfig 
 	}
 	newConfig.Tools = slices.Clone(newConfig.Tools)
 	newConfig.Skills = slices.Clone(newConfig.Skills)
-	_, err = w.call(ctx, p, command{Method: "configure", SessionID: id, Config: &newConfig})
+	_, err = w.call(ctx, p, command{Method: "configure", HuddleID: id, Config: &newConfig})
 	if err != nil {
 		// Cancellation may race a committed worker reply. Restart so activation
-		// reconciles durable agent settings with the authoritative session store.
+		// reconciles durable agent settings with the authoritative huddle store.
 		if ctx.Err() != nil {
 			w.fail(p, err)
 		}
@@ -489,7 +489,7 @@ func (w *Worker) Submit(ctx context.Context, id string, config Config, requestID
 	if err != nil {
 		return "", err
 	}
-	r, err := w.call(ctx, p, command{Method: "submit", SessionID: id, Config: &config, RequestID: requestID, Content: content})
+	r, err := w.call(ctx, p, command{Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content})
 	return r.SubmissionID, err
 }
 func (w *Worker) Interrupt(ctx context.Context, id string, config Config, requestID string) error {
@@ -497,7 +497,7 @@ func (w *Worker) Interrupt(ctx context.Context, id string, config Config, reques
 	if err != nil {
 		return err
 	}
-	_, err = w.call(ctx, p, command{Method: "interrupt", SessionID: id, Config: &config, RequestID: requestID})
+	_, err = w.call(ctx, p, command{Method: "interrupt", HuddleID: id, Config: &config, RequestID: requestID})
 	return err
 }
 func (w *Worker) ToolResult(ctx context.Context, id string, config Config, entryID string) (ToolResult, error) {
@@ -508,7 +508,7 @@ func (w *Worker) ToolResult(ctx context.Context, id string, config Config, entry
 	if err != nil {
 		return ToolResult{}, err
 	}
-	r, err := w.call(ctx, p, command{Method: "tool_result", SessionID: id, Config: &config, EntryID: entryID})
+	r, err := w.call(ctx, p, command{Method: "tool_result", HuddleID: id, Config: &config, EntryID: entryID})
 	if err != nil {
 		return ToolResult{}, err
 	}
@@ -526,7 +526,7 @@ func (w *Worker) ToolResult(ctx context.Context, id string, config Config, entry
 	return *r.ToolResult, nil
 }
 
-// HistoryPreview does not activate a session: browsing must not resume work.
+// HistoryPreview does not activate a huddle: browsing must not resume work.
 func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview, error) {
 	w.mu.Lock()
 	p, err := w.startLocked()
@@ -534,7 +534,7 @@ func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview,
 	if err != nil {
 		return HistoryPreview{}, err
 	}
-	r, err := w.call(ctx, p, command{Method: "history_preview", SessionID: id})
+	r, err := w.call(ctx, p, command{Method: "history_preview", HuddleID: id})
 	if err != nil {
 		return HistoryPreview{}, err
 	}
@@ -544,13 +544,13 @@ func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview,
 	return w.historyWithLiveActivity(id, *r.HistoryPreview), nil
 }
 
-// WorkingSessions reads the live projection without activating any sessions.
-func (w *Worker) WorkingSessions() []string {
+// WorkingHuddles reads the live projection without activating any huddles.
+func (w *Worker) WorkingHuddles() []string {
 	ids := []string{}
 	w.mu.Lock()
 	if w.process != nil && !w.closed {
 		for id := range w.process.active {
-			if s := w.sessions[id]; s != nil && s.state.Status == "running" {
+			if s := w.huddles[id]; s != nil && s.state.Status == "running" {
 				ids = append(ids, id)
 			}
 		}
@@ -568,14 +568,14 @@ func (w *Worker) Close() error {
 	}
 	w.closed = true
 	p := w.process
-	for _, s := range w.sessions {
+	for _, s := range w.huddles {
 		for l := range s.listeners {
 			close(l.done)
 			delete(s.listeners, l)
 		}
 	}
 	w.mu.Unlock()
-	// EOF lets the worker dispose sessions before the context kills it.
+	// EOF lets the worker dispose huddles before the context kills it.
 	if p != nil {
 		_ = p.input.Close()
 		select {

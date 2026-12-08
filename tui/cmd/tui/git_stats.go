@@ -42,7 +42,7 @@ type gitStatsLoaded struct {
 
 func (m *model) loadGitStats() tea.Cmd {
 	m.git.stop()
-	if len(m.sessions) == 0 {
+	if len(m.huddles) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -50,7 +50,7 @@ func (m *model) loadGitStats() tea.Cmd {
 	m.git.request++
 	result := gitStatsLoaded{request: m.git.request}
 	client := m.client
-	endpoint := m.serverURL + "/sessions/" + url.PathEscape(m.sessions[m.selected].UID) + "/git-stats"
+	endpoint := m.serverURL + "/huddles/" + url.PathEscape(m.huddles[m.selected].UID) + "/git-stats"
 	return func() tea.Msg {
 		// Avoid scanning repos for intermediate rows when scrolling quickly.
 		timer := time.NewTimer(120 * time.Millisecond)

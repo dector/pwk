@@ -26,17 +26,18 @@ func TestChatPaletteStashAndRestore(t *testing.T) {
 	const draft = "  first line\n第二行\n"
 	c := &chatScreen{
 		draft: draft, cursor: 15, composerManualScroll: true,
-		session: session{Lifecycle: "created"}, ready: true, conn: &websocket.Conn{},
+		huddle: huddle{Lifecycle: "created"}, ready: true, conn: &websocket.Conn{},
 	}
 	m := model{chat: c, width: 80, height: 24}
+	n := tea.KeyPressMsg{Code: 'n', Text: "n"}
 	s, r := tea.KeyPressMsg{Code: 's', Text: "s"}, tea.KeyPressMsg{Code: 'r', Text: "r"}
-	pressChatKeys(t, m, toggleChatPalette, s, s)
+	pressChatKeys(t, m, toggleChatPalette, n, s)
 	if c.palette != nil || c.draft != "" || c.cursor != 0 || c.composerManualScroll || c.stash.text != draft {
 		t.Fatalf("did not move draft out of composer: draft %q, stash %+v", c.draft, c.stash)
 	}
 	m.Update(tea.PasteMsg{Content: "/start"})
-	pressChatKeys(t, m, toggleChatPalette, s, s)
-	pressChatKeys(t, m, toggleChatPalette, s, r)
+	pressChatKeys(t, m, toggleChatPalette, n, s)
+	pressChatKeys(t, m, toggleChatPalette, n, r)
 	if c.draft != "/start" || c.stash.text != draft {
 		t.Fatal("an occupied composer or stash was overwritten")
 	}
@@ -44,7 +45,7 @@ func TestChatPaletteStashAndRestore(t *testing.T) {
 		t.Fatal("expected to send /start, not the stashed text")
 	}
 	m.Update(socketEvent{event: serverEvent{Type: "ack", RequestID: c.pending.RequestID}})
-	pressChatKeys(t, m, toggleChatPalette, s, r)
+	pressChatKeys(t, m, toggleChatPalette, n, r)
 	if c.palette != nil || c.draft != draft || c.cursor != 15 || c.stash.text != "" {
 		t.Fatalf("did not restore exact draft and cursor: draft %q, cursor %d, stash %+v", c.draft, c.cursor, c.stash)
 	}
@@ -56,25 +57,28 @@ func TestChatPaletteNavigationAndSearch(t *testing.T) {
 	m := model{chat: c, width: 80, height: 24}
 	esc, enter := tea.KeyPressMsg{Code: tea.KeyEscape}, tea.KeyPressMsg{Code: tea.KeyEnter}
 	pressChatKeys(t, m, toggleChatPalette)
-	if v := m.View(); v.Cursor != nil || !strings.Contains(v.Content, "│ Stash >") || !strings.Contains(v.Content, "s │") {
+	if v := m.View(); v.Cursor != nil || !strings.Contains(v.Content, "› Notes ›") || !strings.Contains(v.Content, "n ··   ┃") {
 		t.Fatalf("missing palette item or hotkey:\n%s", v.Content)
 	}
 	m.Update(tea.PasteMsg{Content: "ignored"})
-	pressChatKeys(t, m, enter, tea.KeyPressMsg{Code: 'j'})
-	if c.palette.index != 1 {
-		t.Fatal("j did not select Restore")
-	}
-	pressChatKeys(t, m, tea.KeyPressMsg{Code: 'k'})
-	if c.palette.index != 0 {
-		t.Fatal("k did not select Save")
+	pressChatKeys(t, m, enter)
+	for _, keys := range [][2]rune{{tea.KeyDown, tea.KeyUp}, {'j', 'k'}} {
+		pressChatKeys(t, m, tea.KeyPressMsg{Code: keys[0]})
+		if c.palette.index != 1 {
+			t.Fatalf("key %v did not select Restore", keys[0])
+		}
+		pressChatKeys(t, m, tea.KeyPressMsg{Code: keys[1]})
+		if c.palette.index != 0 {
+			t.Fatalf("key %v did not select Save", keys[1])
+		}
 	}
 	pressChatKeys(t, m, tea.KeyPressMsg{Code: '/', Text: "/"}, tea.KeyPressMsg{Code: 'k', Text: "k"})
-	if c.palette.query != "k" || !strings.Contains(m.View().Content, "No matching actions") {
+	if content := m.View().Content; c.palette.query != "k" || !strings.Contains(content, "Huddle / Search") || !strings.Contains(content, "No matching actions") {
 		t.Fatal("search treated k as navigation or did not handle zero matches")
 	}
 	pressChatKeys(t, m, enter, tea.KeyPressMsg{Code: tea.KeyBackspace})
 	m.Update(tea.PasteMsg{Content: "RESTORE"})
-	if v := m.View().Content; !strings.Contains(v, "Restore draft...") || strings.Contains(v, "Save draft...") {
+	if v := m.View().Content; !strings.Contains(v, "Restore draft") || strings.Contains(v, "Save draft") {
 		t.Fatalf("search did not filter submenu actions:\n%s", v)
 	}
 	pressChatKeys(t, m, esc, esc)
@@ -90,35 +94,36 @@ func TestChatPaletteNavigationAndSearch(t *testing.T) {
 func TestChatPaletteArchive(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/sessions/current/archive" {
+		if r.Method != http.MethodPost || r.URL.Path != "/huddles/current/archive" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	c := &chatScreen{session: session{UID: "current"}, draft: "keep this", cursor: 3}
+	c := &chatScreen{huddle: huddle{UID: "current"}, draft: "keep this", cursor: 3}
 	m := model{chat: c, client: server.Client(), serverURL: server.URL, width: 80, height: 24}
-	chatKey := tea.KeyPressMsg{Code: 'c', Text: "c"}
+	huddleKey := tea.KeyPressMsg{Code: 'h', Text: "h"}
 	shiftA := tea.KeyPressMsg{Code: 'a', Mod: tea.ModShift}
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	yes := tea.KeyPressMsg{Code: 'y', Text: "y"}
 	pressChatKeys(t, m, toggleChatPalette)
-	if view := m.View().Content; !strings.Contains(view, "│ Chat...") || !strings.Contains(view, "c │") {
-		t.Fatalf("missing Chat submenu and hotkey:\n%s", view)
+	if view := m.View().Content; !strings.Contains(view, "Huddle ›") || !strings.Contains(view, "h ··   ┃") {
+		t.Fatalf("missing Huddle submenu and hotkey:\n%s", view)
 	}
-	pressChatKeys(t, m, chatKey, tea.KeyPressMsg{Code: 'a', Text: "a"})
-	if view := m.View().Content; len(c.palette.items()) != 1 || !strings.Contains(view, "│ Archive...") || !strings.Contains(view, "A │") || strings.Contains(view, "Archive this chat?") {
+	pressChatKeys(t, m, huddleKey, tea.KeyPressMsg{Code: 'a', Text: "a"})
+	if view := m.View().Content; len(c.palette.items()) != 1 || !strings.Contains(view, "› Archive ›") || !strings.Contains(view, "A ··   ┃") || strings.Contains(view, "Archive this huddle?") {
 		t.Fatalf("expected the Archive submenu after lowercase a:\n%s", view)
 	}
 	pressChatKeys(t, m, shiftA)
-	if view := m.View().Content; !strings.Contains(view, "Archive this chat?") || !strings.Contains(view, "Cancel") {
-		t.Fatalf("Shift+A did not ask for confirmation:\n%s", view)
+	if view := m.View().Content; !strings.Contains(view, "Archive this huddle?") || !strings.Contains(view, "Cancel") ||
+		!strings.Contains(view, "y   ┃") || strings.Contains(view, "Archive ›") || strings.Contains(view, "Archive...") {
+		t.Fatalf("expected confirmation with an unmarked Archive action:\n%s", view)
 	}
 	pressChatKeys(t, m, enter)
 	if c.palette != nil || c.draft != "keep this" {
 		t.Fatal("Enter should select Cancel by default without changing the draft")
 	}
-	pressChatKeys(t, m, toggleChatPalette, chatKey, tea.KeyPressMsg{Code: 'A', Text: "A"})
+	pressChatKeys(t, m, toggleChatPalette, huddleKey, tea.KeyPressMsg{Code: 'A', Text: "A"})
 	_, cmd := m.Update(yes)
 	if cmd == nil || !c.palette.archiving || !strings.Contains(m.View().Content, "Archiving…") {
 		t.Fatal("confirmed archive did not start")
@@ -130,9 +135,38 @@ func TestChatPaletteArchive(t *testing.T) {
 	}
 }
 
+func TestChatPaletteStyle(t *testing.T) {
+	m := model{chat: &chatScreen{}, width: menuWidth, height: 10}
+	pressChatKeys(t, m, toggleChatPalette)
+	s := &screen{width: m.width, styled: true}
+	content := m.renderChatPalette(s, "")
+	lines := strings.Split(ansi.Strip(content), "\n")
+	blank := "┃" + strings.Repeat(" ", menuWidth-2) + "┃"
+	if len(lines) != 10 || !strings.HasPrefix(lines[0], "╭━╾ Huddle ╼") ||
+		lines[1] != blank || !strings.HasPrefix(lines[2], "┃   INPUT") || !strings.HasPrefix(lines[3], "┃   › Notes ›") ||
+		lines[4] != blank || !strings.HasPrefix(lines[5], "┃   MANAGE") || !strings.Contains(lines[6], "Huddle ›") ||
+		lines[7] != blank || !strings.Contains(lines[8], "↑/↓ Select · / Search") {
+		t.Fatalf("expected title, grouped actions, and a spaced footer:\n%s", content)
+	}
+	if !strings.HasPrefix(content, "\x1b[97m╭") || !strings.Contains(content, "48;2;0;0;0m   › Notes") {
+		t.Fatalf("expected a white frame and black selection: %q", content)
+	}
+	const dim = "\x1b[38;2;92;92;92m"
+	const muted = "\x1b[38;2;125;125;125m"
+	if !strings.Contains(content, dim+"INPUT") || !strings.Contains(content, dim+"MANAGE") ||
+		!strings.Contains(content, dim+"h") || !strings.Contains(content, muted+"··") {
+		t.Fatalf("expected night-dark colors for groups, unselected hotkeys, and dots: %q", content)
+	}
+
+	m.height = 5
+	if compact := ansi.Strip(m.renderChatPalette(s, "")); !strings.Contains(compact, "Notes") || !strings.Contains(compact, "Huddle ›") || strings.Contains(compact, "↑/↓ Select") {
+		t.Fatalf("expected both actions and no footer when space is tight:\n%s", compact)
+	}
+}
+
 func TestChatPaletteSmallTerminal(t *testing.T) {
 	m := model{chat: &chatScreen{}}
-	pressChatKeys(t, m, toggleChatPalette, tea.KeyPressMsg{Code: 's'}, tea.KeyPressMsg{Code: '/', Text: "/"})
+	pressChatKeys(t, m, toggleChatPalette, tea.KeyPressMsg{Code: 'n'}, tea.KeyPressMsg{Code: '/', Text: "/"})
 	m.Update(tea.PasteMsg{Content: strings.Repeat("草", 40)})
 	for _, size := range [][2]int{{38, 6}, {20, 3}, {10, 4}, {4, 2}, {1, 1}} {
 		m.width, m.height = size[0], size[1]

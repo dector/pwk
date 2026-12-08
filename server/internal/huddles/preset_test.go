@@ -1,4 +1,4 @@
-package sessions
+package huddles
 
 import (
 	"context"
@@ -34,16 +34,16 @@ func TestTogglePreviewPreset(t *testing.T) {
 	}
 	defer store.Close()
 	bare := engine.Config{Provider: "pwk", BaseURL: "http://example.test/v1", CWD: cwd, Mode: "mini", Model: "default-model", Tools: []string{}, Skills: []string{}, ThinkingLevel: "off"}
-	session, err := store.Create(ctx, "test", cwd, bare)
+	huddle, err := store.Create(ctx, "test", cwd, bare)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := &presetTestEngine{defaults: bare}
 	h := &Chat{store: store, engine: e, preparing: make(map[string]bool)}
-	toggle := func(id, wantError string) Session {
+	toggle := func(id, wantError string) Huddle {
 		t.Helper()
 		var reply any
-		h.processCommand(ctx, session.UID, chatCommand{Type: "toggle_preset", RequestID: id}, func(frame any) { reply = frame })
+		h.processCommand(ctx, huddle.UID, chatCommand{Type: "toggle_preset", RequestID: id}, func(frame any) { reply = frame })
 		if wantError == "" {
 			if _, ok := reply.(ackFrame); !ok {
 				t.Fatalf("toggle returned %+v", reply)
@@ -51,7 +51,7 @@ func TestTogglePreviewPreset(t *testing.T) {
 		} else if frame, ok := reply.(errorFrame); !ok || frame.Code != wantError {
 			t.Fatalf("toggle returned %+v, want %s", reply, wantError)
 		}
-		saved, err := store.Get(ctx, session.UID)
+		saved, err := store.Get(ctx, huddle.UID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,13 +60,13 @@ func TestTogglePreviewPreset(t *testing.T) {
 		}
 		return saved
 	}
-	if preset := previewPreset(session); preset != "Bare" {
+	if preset := previewPreset(huddle); preset != "Bare" {
 		t.Fatalf("initial preset = %q", preset)
 	}
 	basic := bare
 	basic.Mode, basic.Model, basic.ThinkingLevel = "normal", "sol", "medium"
 	basic.Tools = []string{"read", "bash", "edit", "write"}
-	assertPreset := func(saved Session, label string, config engine.Config) {
+	assertPreset := func(saved Huddle, label string, config engine.Config) {
 		t.Helper()
 		if !reflect.DeepEqual(*saved.Config, config) || previewPreset(saved) != label || saved.Lifecycle != "created" {
 			t.Fatalf("expected %s preview with %+v, got %q with %+v", label, config, previewPreset(saved), saved.Config)
@@ -82,11 +82,11 @@ func TestTogglePreviewPreset(t *testing.T) {
 	if len(e.prepared) != 3 {
 		t.Fatalf("expected one preparation per new request, got %d", len(e.prepared))
 	}
-	if _, err := store.Start(ctx, session.UID, bare); err != nil {
+	if _, err := store.Start(ctx, huddle.UID, bare); err != nil {
 		t.Fatal(err)
 	}
 	started := toggle("after-start", "config_frozen")
 	if started.Lifecycle != "started" || !reflect.DeepEqual(*started.Config, bare) || previewPreset(started) != "" {
-		t.Fatalf("toggle changed the started session: %+v", started)
+		t.Fatalf("toggle changed the started huddle: %+v", started)
 	}
 }

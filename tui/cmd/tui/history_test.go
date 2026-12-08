@@ -13,14 +13,14 @@ import (
 
 func TestHistoryPreviewFollowsSelection(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/sessions/two/history-preview" {
+		if r.URL.Path != "/huddles/two/history-preview" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
-		io.WriteString(w, `{"first":{"role":"user","text":"Second session prompt"}}`)
+		io.WriteString(w, `{"first":{"role":"user","text":"Second huddle prompt"}}`)
 	}))
 	defer server.Close()
 	m := model{serverURL: server.URL, client: server.Client(), width: 90, height: 24}
-	updated, first := m.Update(sessionsLoaded{sessions: []session{{UID: "one"}, {UID: "two"}}})
+	updated, first := m.Update(huddlesLoaded{huddles: []huddle{{UID: "one"}, {UID: "two"}}})
 	m = updated.(model)
 	old := m.preview.request
 	updated, second := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
@@ -40,7 +40,7 @@ func TestHistoryPreviewFollowsSelection(t *testing.T) {
 	}
 	updated, _ = m.Update(second().(tea.BatchMsg)[0]())
 	m = updated.(model)
-	if !strings.Contains(m.View().Content, "Second session prompt") || m.preview.cancel != nil {
+	if !strings.Contains(m.View().Content, "Second huddle prompt") || m.preview.cancel != nil {
 		t.Fatal("preview did not settle on the new selection")
 	}
 }
@@ -48,8 +48,8 @@ func TestHistoryPreviewFollowsSelection(t *testing.T) {
 func TestHistoryLayout(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for _, size := range [][2]int{{100, 24}, {49, 16}, {10, 7}, {1, 1}} {
-		m := model{width: size[0], height: size[1], sessions: make([]session, 20), selected: 19}
-		m.sessions[19] = session{Title: "Selected session", CWD: "/selected"}
+		m := model{width: size[0], height: size[1], huddles: make([]huddle, 20), selected: 19}
+		m.huddles[19] = huddle{Title: "Selected huddle", CWD: "/selected"}
 		m.preview.First = &historyExcerpt{Role: "user", Text: "First\n  \x1b[31mprompt\x1b[0m"}
 		m.preview.Last = &historyExcerpt{Role: "assistant", Text: "Latest reply"}
 		m.keepSelectionVisible()
@@ -70,7 +70,7 @@ func TestHistoryLayout(t *testing.T) {
 			t.Errorf("%v: selection isn't visible", size)
 		}
 		if m.width >= 49 {
-			if !strings.Contains(view, "┃ Selected session") || !strings.Contains(view, "┃ /selected") {
+			if !strings.Contains(view, "┃ Selected huddle") || !strings.Contains(view, "┃ /selected") {
 				t.Errorf("%v: selection bar should mark both rows:\n%s", size, view)
 			}
 			if l := m.historyLayout(); l.listWidth < m.width {
@@ -92,7 +92,7 @@ func TestHistoryEmptyState(t *testing.T) {
 	m := model{width: 80, height: 24}
 	s := &screen{width: m.width, styled: true}
 	lines := m.historyEmptyLines(s, m.historyLayout().bodyRows)
-	for i, want := range []string{"No sessions available", "N - create", "va - view archived"} {
+	for i, want := range []string{"No huddles available", "N - create", "va - view archived"} {
 		line := lines[8+i]
 		if plain := ansi.Strip(line); plain != strings.Repeat(" ", (m.width-len(want))/2)+want {
 			t.Errorf("empty state row %d not centered: %q", i, plain)
@@ -114,7 +114,7 @@ func TestHistoryEmptyState(t *testing.T) {
 
 func TestHistoryViewArchivedShortcut(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/sessions" {
+		if r.URL.Path != "/huddles" {
 			t.Errorf("unexpected request: %s", r.URL)
 		}
 		if r.URL.Query().Get("archived") == "true" {
@@ -131,7 +131,7 @@ func TestHistoryViewArchivedShortcut(t *testing.T) {
 		return cmd
 	}
 	if press('a') != nil || press('v') != nil || m.showArchived {
-		t.Fatal("single keys should not switch to archived sessions")
+		t.Fatal("single keys should not switch to archived huddles")
 	}
 	press(tea.KeyDown)
 	if press('a') != nil || m.showArchived {
@@ -140,12 +140,12 @@ func TestHistoryViewArchivedShortcut(t *testing.T) {
 	press('v')
 	load := press('a')
 	if load == nil || !m.showArchived || !m.loading {
-		t.Fatal("va should load archived sessions")
+		t.Fatal("va should load archived huddles")
 	}
 	next, _ := m.Update(load())
 	m = next.(model)
 	if view := m.View().Content; !strings.Contains(view, "Archived chat") || !strings.Contains(view, "Esc back") {
-		t.Fatalf("expected archived sessions and a way back:\n%s", view)
+		t.Fatalf("expected archived huddles and a way back:\n%s", view)
 	}
 	load = press(tea.KeyEscape)
 	if load == nil || m.showArchived || !m.loading {
@@ -153,7 +153,7 @@ func TestHistoryViewArchivedShortcut(t *testing.T) {
 	}
 	next, _ = m.Update(load())
 	m = next.(model)
-	if view := m.View().Content; !strings.Contains(ansi.Strip(view), "No sessions available") {
+	if view := m.View().Content; !strings.Contains(ansi.Strip(view), "No huddles available") {
 		t.Fatalf("expected the active empty state:\n%s", view)
 	}
 	press('N')
@@ -178,45 +178,45 @@ func TestHistoryServerLabel(t *testing.T) {
 	}
 }
 
-func TestHistoryMarksOnlyWorkingSessions(t *testing.T) {
+func TestHistoryMarksOnlyWorkingHuddles(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/sessions/working" {
+		if r.URL.Path != "/huddles/working" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
 		io.WriteString(w, `["one"]`)
 	}))
 	defer server.Close()
 	m := model{serverURL: server.URL, client: server.Client(), width: 70, height: 24,
-		sessions: []session{{UID: "one", Title: "First session"}, {UID: "two", Title: "Second session"}},
+		huddles: []huddle{{UID: "one", Title: "First huddle"}, {UID: "two", Title: "Second huddle"}},
 	}
 	_, poll := m.Update(historyWorkingTick{})
 	updated, nextTick := m.Update(poll())
 	m = updated.(model)
 	view := m.View().Content
-	if nextTick == nil || !strings.Contains(view, "┃ ● First session\n") || strings.Count(view, "●") != 1 || !strings.Contains(view, "\n  Second session\n") {
-		t.Fatalf("expected one dot for the running session and no label for idle:\n%s", view)
+	if nextTick == nil || !strings.Contains(view, "┃ ● First huddle\n") || strings.Count(view, "●") != 1 || !strings.Contains(view, "\n  Second huddle\n") {
+		t.Fatalf("expected one dot for the running huddle and no label for idle:\n%s", view)
 	}
 	updated, _ = m.Update(historyWorkingLoaded{})
 	if view := updated.(model).View().Content; strings.Contains(view, "●") {
-		t.Fatalf("working markers should clear when no sessions are reported:\n%s", view)
+		t.Fatalf("working markers should clear when no huddles are reported:\n%s", view)
 	}
 }
 
 func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/sessions/one/history-preview" {
+		if r.URL.Path != "/huddles/one/history-preview" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
 		io.WriteString(w, `{"first":{"role":"user","text":"Prompt"},"last":{"role":"assistant","text":"Latest reply"},"activity":{"toolCall":{"name":"read","status":"running","arguments":{"path":"file"}}}}`)
 	}))
 	defer server.Close()
 	m := model{serverURL: server.URL, client: server.Client(), width: 100, height: 24,
-		sessions: []session{{UID: "one", Lifecycle: "started"}},
+		huddles: []huddle{{UID: "one", Lifecycle: "started"}},
 	}
 	m.preview.Last = &historyExcerpt{Role: "assistant", Text: "Prior reply"}
-	updated, batch := m.Update(historyWorkingLoaded{sessions: map[string]bool{"one": true}})
+	updated, batch := m.Update(historyWorkingLoaded{huddles: map[string]bool{"one": true}})
 	m = updated.(model)
 	if view := m.View().Content; !strings.Contains(view, "Prior reply") || strings.Contains(view, "Loading preview") {
 		t.Fatalf("background refresh should keep the old preview visible:\n%s", view)
@@ -236,6 +236,6 @@ func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 	check(16, "· Checking results")
 	updated, _ = m.Update(historyWorkingLoaded{})
 	if view := updated.(model).View().Content; strings.Contains(view, "Checking results") {
-		t.Fatal("activity should disappear when the session stops working")
+		t.Fatal("activity should disappear when the huddle stops working")
 	}
 }

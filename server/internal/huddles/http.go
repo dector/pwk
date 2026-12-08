@@ -1,4 +1,4 @@
-package sessions
+package huddles
 
 import (
 	"context"
@@ -24,16 +24,16 @@ type handler struct {
 
 func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	h := &handler{store: store, engine: e}
-	mux.HandleFunc("POST /sessions", h.create)
-	mux.HandleFunc("GET /sessions", h.list)
-	mux.HandleFunc("GET /sessions/working", h.workingSessions)
-	mux.HandleFunc("GET /sessions/{uid}", h.get)
-	mux.HandleFunc("GET /sessions/{uid}/history-preview", h.historyPreview)
-	mux.HandleFunc("GET /sessions/{uid}/git-stats", h.gitStats)
-	mux.HandleFunc("GET /sessions/{uid}/tool-results/{entryId}", h.toolResult)
-	mux.HandleFunc("PATCH /sessions/{uid}", h.rename)
-	mux.HandleFunc("DELETE /sessions/{uid}", h.delete)
-	mux.HandleFunc("POST /sessions/{uid}/archive", h.archive)
+	mux.HandleFunc("POST /huddles", h.create)
+	mux.HandleFunc("GET /huddles", h.list)
+	mux.HandleFunc("GET /huddles/working", h.workingHuddles)
+	mux.HandleFunc("GET /huddles/{uid}", h.get)
+	mux.HandleFunc("GET /huddles/{uid}/history-preview", h.historyPreview)
+	mux.HandleFunc("GET /huddles/{uid}/git-stats", h.gitStats)
+	mux.HandleFunc("GET /huddles/{uid}/tool-results/{entryId}", h.toolResult)
+	mux.HandleFunc("PATCH /huddles/{uid}", h.rename)
+	mux.HandleFunc("DELETE /huddles/{uid}", h.delete)
+	mux.HandleFunc("POST /huddles/{uid}/archive", h.archive)
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
@@ -75,13 +75,13 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	session, err := h.store.Create(r.Context(), title, cwd, config)
+	huddle, err := h.store.Create(r.Context(), title, cwd, config)
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	w.Header().Set("Location", "/sessions/"+session.UID)
-	writeJSON(w, http.StatusCreated, session)
+	w.Header().Set("Location", "/huddles/"+huddle.UID)
+	writeJSON(w, http.StatusCreated, huddle)
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
@@ -97,51 +97,51 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "archived must be false, true, or all")
 		return
 	}
-	sessions, err := h.store.List(r.Context(), filter)
+	huddles, err := h.store.List(r.Context(), filter)
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	for i, session := range sessions {
-		sessions[i], err = h.ensureConfig(r.Context(), session)
+	for i, huddle := range huddles {
+		huddles[i], err = h.ensureConfig(r.Context(), huddle)
 		if err != nil {
 			internalError(w, err)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, sessions)
+	writeJSON(w, http.StatusOK, huddles)
 }
 
-func (h *handler) workingSessions(w http.ResponseWriter, _ *http.Request) {
+func (h *handler) workingHuddles(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, h.engine.WorkingSessions())
+	writeJSON(w, http.StatusOK, h.engine.WorkingHuddles())
 }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request) {
-	session, err := h.store.Get(r.Context(), r.PathValue("uid"))
+	huddle, err := h.store.Get(r.Context(), r.PathValue("uid"))
 	if err == nil {
-		session, err = h.ensureConfig(r.Context(), session)
+		huddle, err = h.ensureConfig(r.Context(), huddle)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, session)
+	writeJSON(w, http.StatusOK, huddle)
 }
 
-func (h *handler) ensureConfig(ctx context.Context, session Session) (Session, error) {
-	if session.Config != nil {
-		return session, nil
+func (h *handler) ensureConfig(ctx context.Context, huddle Huddle) (Huddle, error) {
+	if huddle.Config != nil {
+		return huddle, nil
 	}
-	config, err := h.engine.Preview(ctx, session.CWD)
+	config, err := h.engine.Preview(ctx, huddle.CWD)
 	if err != nil {
-		return Session{}, err
+		return Huddle{}, err
 	}
-	return h.store.EnsureConfig(ctx, session.UID, config)
+	return h.store.EnsureConfig(ctx, huddle.UID, config)
 }
 
 func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
@@ -163,53 +163,53 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "title must be a non-empty string")
 		return
 	}
-	unlock, err := h.store.tryLockSession(r.PathValue("uid"))
+	unlock, err := h.store.tryLockHuddle(r.PathValue("uid"))
 	if err != nil {
-		writeError(w, http.StatusConflict, "session is busy")
+		writeError(w, http.StatusConflict, "huddle is busy")
 		return
 	}
-	session, err := h.store.Rename(r.Context(), r.PathValue("uid"), strings.TrimSpace(*input.Title))
+	huddle, err := h.store.Rename(r.Context(), r.PathValue("uid"), strings.TrimSpace(*input.Title))
 	unlock()
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, session)
+	writeJSON(w, http.StatusOK, huddle)
 }
 
 func (h *handler) archive(w http.ResponseWriter, r *http.Request) {
-	unlock, err := h.store.tryLockSession(r.PathValue("uid"))
+	unlock, err := h.store.tryLockHuddle(r.PathValue("uid"))
 	if err != nil {
-		writeError(w, http.StatusConflict, "session is busy")
+		writeError(w, http.StatusConflict, "huddle is busy")
 		return
 	}
 	defer unlock()
-	session, err := h.store.SetArchived(r.Context(), r.PathValue("uid"), true)
+	huddle, err := h.store.SetArchived(r.Context(), r.PathValue("uid"), true)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, session)
+	writeJSON(w, http.StatusOK, huddle)
 }
 
 func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
-	unlock, err := h.store.tryLockSession(r.PathValue("uid"))
+	unlock, err := h.store.tryLockHuddle(r.PathValue("uid"))
 	if err != nil {
-		writeError(w, http.StatusConflict, "session is busy")
+		writeError(w, http.StatusConflict, "huddle is busy")
 		return
 	}
 	err = h.store.Delete(r.Context(), r.PathValue("uid"))
 	unlock()
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
@@ -221,22 +221,22 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	session, err := h.store.Get(r.Context(), r.PathValue("uid"))
+	huddle, err := h.store.Get(r.Context(), r.PathValue("uid"))
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	if session.Lifecycle == "created" {
+	if huddle.Lifecycle == "created" {
 		writeJSON(w, http.StatusOK, engine.HistoryPreview{})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	preview, err := h.engine.HistoryPreview(ctx, session.UID)
+	preview, err := h.engine.HistoryPreview(ctx, huddle.UID)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -253,9 +253,9 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) gitStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	session, err := h.store.Get(r.Context(), r.PathValue("uid"))
+	huddle, err := h.store.Get(r.Context(), r.PathValue("uid"))
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
@@ -264,7 +264,7 @@ func (h *handler) gitStats(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	stats, err := gitstats.Read(ctx, session.CWD)
+	stats, err := gitstats.Read(ctx, huddle.CWD)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -290,24 +290,24 @@ func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := r.PathValue("uid")
-	// This is a read, not a session mutation. Get provides a consistent config
+	// This is a read, not a huddle mutation. Get provides a consistent config
 	// snapshot; a concurrent settings change is reported as a retryable conflict.
-	session, err := h.store.Get(r.Context(), uid)
+	huddle, err := h.store.Get(r.Context(), uid)
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "session not found")
+		writeError(w, http.StatusNotFound, "huddle not found")
 		return
 	}
 	if err != nil {
 		internalError(w, err)
 		return
 	}
-	if session.Lifecycle != "started" || session.Config == nil {
-		writeError(w, http.StatusConflict, "session has not started")
+	if huddle.Lifecycle != "started" || huddle.Config == nil {
+		writeError(w, http.StatusConflict, "huddle has not started")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	result, err := h.engine.ToolResult(ctx, uid, *session.Config, entryID)
+	result, err := h.engine.ToolResult(ctx, uid, *huddle.Config, entryID)
 	if err != nil {
 		var engineErr *engine.Error
 		if errors.As(err, &engineErr) {
@@ -316,10 +316,10 @@ func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusNotFound, "tool result not found")
 				return
 			case "not_active", "busy":
-				writeError(w, http.StatusConflict, "session state changed; retry the lookup")
+				writeError(w, http.StatusConflict, "huddle state changed; retry the lookup")
 				return
 			case "configuration":
-				writeError(w, http.StatusConflict, "session settings changed; retry the lookup")
+				writeError(w, http.StatusConflict, "huddle settings changed; retry the lookup")
 				return
 			case "result_too_large":
 				writeError(w, http.StatusRequestEntityTooLarge, "tool result exceeds response limit")
@@ -337,7 +337,7 @@ func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 }
 
 func internalError(w http.ResponseWriter, err error) {
-	slog.Error("session request failed", "error", err)
+	slog.Error("huddle request failed", "error", err)
 	writeError(w, http.StatusInternalServerError, "internal server error")
 }
 

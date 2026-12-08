@@ -39,7 +39,7 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TERM", "xterm-kitty")
-	m := model{kittyLogo: true, width: 90, height: 24, chat: &chatScreen{session: session{UID: "test-id"}}}
+	m := model{kittyLogo: true, width: 90, height: 24, chat: &chatScreen{huddle: huddle{UID: "test-id"}}}
 	if view := ansi.Strip(m.chatView().Content); !strings.Contains(view, "  ✧ pwk") || strings.ContainsRune(view, '\U0010EEEE') {
 		t.Fatalf("expected text fallback before the upload:\n%s", view)
 	}

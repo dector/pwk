@@ -10,8 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestSessionMenuKeys(t *testing.T) {
-	m := model{sessions: []session{{UID: "one"}, {UID: "two", Title: "Second session"}}, selected: 1}
+func TestHuddleMenuKeys(t *testing.T) {
+	m := model{huddles: []huddle{{UID: "one"}, {UID: "two", Title: "Second huddle"}}, selected: 1}
 	press := func(key tea.KeyPressMsg) tea.Cmd {
 		updated, cmd := m.Update(key)
 		m = updated.(model)
@@ -24,12 +24,12 @@ func TestSessionMenuKeys(t *testing.T) {
 	}
 	press(toggle)
 	if m.menuUID != "two" {
-		t.Fatal("Ctrl+, did not open the menu for the selected session")
+		t.Fatal("Ctrl+, did not open the menu for the selected huddle")
 	}
 	for _, key := range []tea.KeyPressMsg{{Code: 'j'}, {Code: 'k'}, {Code: tea.KeyUp}} {
 		press(key)
 		if m.selected != 1 || m.menuIndex != 0 {
-			t.Fatal("navigation should stay on the only menu item, not move the session list")
+			t.Fatal("navigation should stay on the only menu item, not move the huddle list")
 		}
 	}
 	if cmd := press(tea.KeyPressMsg{Code: tea.KeyEscape}); m.menuUID != "" || cmd != nil {
@@ -46,7 +46,7 @@ func TestSessionMenuKeys(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/sessions/two/archive" {
+		if r.Method != http.MethodPost || r.URL.Path != "/huddles/two/archive" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -56,13 +56,13 @@ func TestSessionMenuKeys(t *testing.T) {
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	press(toggle)
 	press(enter)
-	press(tea.KeyPressMsg{Code: 'j'})
+	press(tea.KeyPressMsg{Code: tea.KeyDown})
 	if m.menuIndex != 1 {
-		t.Fatal("j did not select Archive")
+		t.Fatal("Down did not select Archive")
 	}
-	press(tea.KeyPressMsg{Code: 'k'})
+	press(tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.menuIndex != 0 {
-		t.Fatal("k did not select Cancel")
+		t.Fatal("Up did not select Cancel")
 	}
 	if cmd := press(enter); cmd != nil || m.menuUID != "" {
 		t.Fatal("Enter on Cancel did not close the menu without archiving")
@@ -81,25 +81,29 @@ func TestSessionMenuKeys(t *testing.T) {
 	}
 }
 
-func TestSessionMenuOverlay(t *testing.T) {
+func TestHuddleMenuOverlay(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	m := model{width: 90, height: 24, sessions: []session{{UID: "one", Title: "Session title"}}}
+	m := model{width: 90, height: 24, huddles: []huddle{{UID: "one", Title: "  Terminal setup  "}}}
 	base := strings.Split(m.View().Content, "\n")
-	m.menuUID, m.menuTitle = "one", "Session title"
+	m.menuUID = "one"
 	content := m.View().Content
 	lines := strings.Split(content, "\n")
-	if len(lines) != 24 || !strings.Contains(lines[12], "│ Archive...") || !strings.Contains(lines[12], "A │") {
+	if len(lines) != 24 || !strings.Contains(lines[11], "› Archive ›") || !strings.Contains(lines[11], "A ··   ┃") {
 		t.Fatalf("missing archive action or shortcut:\n%s", content)
 	}
-	if strings.Index(lines[10], "╭") != 26 || !strings.Contains(lines[13], "╯") {
-		t.Fatal("menu is not centered")
+	if !strings.Contains(lines[12], "┃"+strings.Repeat(" ", menuWidth-2)+"┃") || !strings.Contains(lines[13], "┃   ↑/↓ Select") {
+		t.Fatalf("expected a blank line before navigation hints:\n%s", content)
+	}
+	if strings.Index(lines[8], "╭") != (m.width-menuWidth)/2 || !strings.Contains(lines[8], "╾ Terminal s · one ╼") ||
+		!strings.Contains(lines[10], "┃   HUDDLE") || !strings.Contains(lines[14], "╯") {
+		t.Fatalf("expected a centered Huddle popup with a truncated title and category:\n%s", content)
 	}
 	if strings.Contains(content, "Esc") || !strings.Contains(content, "Ctrl+, menu") || lines[0] != base[0] || lines[23] != base[23] {
 		t.Fatal("menu did not preserve the history screen, or advertised the wrong keys")
 	}
 	m.confirmArchive, m.menuIndex = true, 1
 	content = m.View().Content
-	if !strings.Contains(content, "Archive this session?") || !strings.Contains(content, "│ Archive") || !strings.Contains(content, "│ Cancel") {
+	if !strings.Contains(content, "Archive this huddle?") || !strings.Contains(content, "› Archive") || !strings.Contains(content, "Cancel") {
 		t.Fatalf("missing confirmation choices:\n%s", content)
 	}
 	for _, size := range [][2]int{{20, 3}, {10, 4}, {4, 2}, {1, 1}} {
@@ -116,18 +120,31 @@ func TestSessionMenuOverlay(t *testing.T) {
 	}
 }
 
-func TestSessionMenuSelectionBackground(t *testing.T) {
+func TestHuddleMenuSelectionBackground(t *testing.T) {
 	m := model{width: 90, height: 24}
 	history := m.historyView().Content
 	m.menuUID, m.confirmArchive = "one", true
 	s := &screen{width: m.width, styled: true}
-	for i, item := range m.sessionMenuItems() {
+	const selectedBG = "48;2;0;0;0m"
+	for i, item := range m.huddleMenuItems() {
 		m.menuIndex = i
-		content := m.renderSessionMenu(s, history)
-		gap := strings.Repeat(" ", 34-len(item.label)-len(item.shortcut))
-		selected := " " + item.label + gap + item.shortcut + " "
-		if strings.Count(content, ";46m") != 1 || !strings.Contains(content, ";46m"+selected+"\x1b[") || strings.Contains(content, "›") {
-			t.Fatalf("wanted a background across the %q row only, got %q", item.label, content)
+		content := m.renderHuddleMenu(s, history)
+		lead, tail := "   › "+item.label, item.shortcut+"   "
+		gap := strings.Repeat(" ", menuWidth-2-ansi.StringWidth(lead+tail))
+		selected := lead + gap + tail
+		if !strings.Contains(content, "\x1b[97m╭") || strings.Count(content, selectedBG) != 1 ||
+			!strings.Contains(content, selectedBG+selected+"\x1b[") || strings.Count(content, "›") != 1 {
+			t.Fatalf("wanted a white frame and black background across the %q row only, got %q", item.label, content)
 		}
+	}
+}
+
+func TestHuddleMenuTitleKeepsWholeGraphemes(t *testing.T) {
+	m := model{menuUID: "target", huddles: []huddle{
+		{UID: "other", Title: "Other huddle"},
+		{UID: "target", Title: "  123456789👩‍💻extra  "},
+	}}
+	if got := m.huddleMenuTitle(); got != "123456789👩‍💻 · target" {
+		t.Fatalf("expected the first ten characters of the target huddle, got %q", got)
 	}
 }

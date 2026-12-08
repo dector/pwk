@@ -46,7 +46,7 @@ type toolPanel struct {
 }
 
 type toolResultLoaded struct {
-	session         string
+	huddle         string
 	generation      uint64
 	entryID, callID string
 	result          toolResult
@@ -134,11 +134,11 @@ func (m model) expandTool() tea.Cmd {
 	c.tools.loading[id] = true
 	c.tools.expanded[id] = true
 	delete(c.tools.errors, id)
-	ctx, generation, uid := c.ctx, c.generation, c.session.UID
+	ctx, generation, uid := c.ctx, c.generation, c.huddle.UID
 	client := m.client
-	endpoint := strings.TrimRight(m.serverURL, "/") + "/sessions/" + url.PathEscape(uid) + "/tool-results/" + url.PathEscape(id)
+	endpoint := strings.TrimRight(m.serverURL, "/") + "/huddles/" + url.PathEscape(uid) + "/tool-results/" + url.PathEscape(id)
 	return func() tea.Msg {
-		msg := toolResultLoaded{session: uid, generation: generation, entryID: id, callID: call.ID}
+		msg := toolResultLoaded{huddle: uid, generation: generation, entryID: id, callID: call.ID}
 		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
@@ -177,7 +177,7 @@ func (m model) expandTool() tea.Cmd {
 
 func (m model) updateToolResult(msg toolResultLoaded) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if c == nil || c.session.UID != msg.session || c.generation != msg.generation || c.ctx == nil || c.ctx.Err() != nil || !c.tools.loading[msg.entryID] {
+	if c == nil || c.huddle.UID != msg.huddle || c.generation != msg.generation || c.ctx == nil || c.ctx.Err() != nil || !c.tools.loading[msg.entryID] {
 		return m, nil
 	}
 	delete(c.tools.loading, msg.entryID)

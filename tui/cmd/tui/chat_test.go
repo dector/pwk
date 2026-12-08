@@ -41,7 +41,7 @@ func TestChatComposerBorder(t *testing.T) {
 
 func TestChatComposerModelLabel(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := &chatScreen{session: session{Config: &sessionConfig{
+	c := &chatScreen{huddle: huddle{Config: &huddleConfig{
 		Provider: "example", Model: "test-model", ThinkingLevel: "medium",
 	}}}
 	for _, tc := range []struct {
@@ -75,7 +75,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 	c := &chatScreen{
 		conn: &websocket.Conn{}, generation: 1,
-		session: session{Config: &sessionConfig{Model: "test-model", ThinkingLevel: "medium"}},
+		huddle: huddle{Config: &huddleConfig{Model: "test-model", ThinkingLevel: "medium"}},
 	}
 	m := model{chat: c, width: 40, height: 7}
 	if !m.View().ReportFocus {
@@ -166,7 +166,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 
 func TestChatFooterOmitsRoutineStatus(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := &chatScreen{ready: true, session: session{Lifecycle: "started"}}
+	c := &chatScreen{ready: true, huddle: huddle{Lifecycle: "started"}}
 	m := model{chat: c, width: 65, height: 12}
 	for _, status := range []string{"idle", "running"} {
 		c.state.Status = status
@@ -176,8 +176,8 @@ func TestChatFooterOmitsRoutineStatus(t *testing.T) {
 		}
 	}
 	c.pending = &command{}
-	c.state.Error = "Session failed"
-	const detail = "unacknowledged request (Ctrl+T retry) · Session failed"
+	c.state.Error = "Huddle failed"
+	const detail = "unacknowledged request (Ctrl+T retry) · Huddle failed"
 	if view := m.chatView().Content; !strings.Contains(view, "\n"+detail+"\n") {
 		t.Fatalf("expected retry and error details in the footer:\n%s", view)
 	}
@@ -293,12 +293,12 @@ func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 	const motto = "finish a thought, not a marathon"
 	const banner = " ✧ /pwk · " + motto
 	c := &chatScreen{
-		session: session{UID: "session-id", Title: "Old header title", CWD: "/workspace", Lifecycle: "started"},
+		huddle: huddle{UID: "huddle-id", Title: "Old header title", CWD: "/workspace", Lifecycle: "started"},
 		motto:   motto,
 	}
 	m := model{chat: c, width: 70, height: 12}
-	if view := m.chatView().Content; !strings.HasPrefix(view, "\n"+banner+"\n") || strings.Contains(view, c.session.CWD) || strings.Contains(view, c.session.Title) || strings.Contains(view, c.session.UID) {
-		t.Fatalf("expected the chat banner in place of the old session header:\n%s", view)
+	if view := m.chatView().Content; !strings.HasPrefix(view, "\n"+banner+"\n") || strings.Contains(view, c.huddle.CWD) || strings.Contains(view, c.huddle.Title) || strings.Contains(view, c.huddle.UID) {
+		t.Fatalf("expected the chat banner in place of the old huddle header:\n%s", view)
 	}
 	c.state.Messages = []chatMessage{{Role: "user", Content: strings.Repeat("First prompt\n", 12)}}
 	if view := m.chatView().Content; strings.Contains(view, banner) {
@@ -310,27 +310,27 @@ func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 	}
 }
 
-func TestStartupMottoIsKeptWhenReopeningSession(t *testing.T) {
+func TestStartupMottoIsKeptWhenReopeningHuddle(t *testing.T) {
 	m := model{serverURL: "http://localhost"}
-	s := session{UID: "session-id"}
-	opened, _ := m.openSession(s)
+	s := huddle{UID: "huddle-id"}
+	opened, _ := m.openHuddle(s)
 	m = opened.(model)
 	defer m.chat.disconnect()
 	motto := m.chat.motto
 	if !slices.Contains(startupMottos[:], motto) {
 		t.Fatalf("selected motto %q is not in the startup motto list", motto)
 	}
-	reopened, _ := m.openSession(s)
+	reopened, _ := m.openHuddle(s)
 	if got := reopened.(model).chat.motto; got != motto {
 		t.Fatalf("reopening changed the motto from %q to %q", motto, got)
 	}
 }
 
-func TestSessionSidebarResizesWithTranscript(t *testing.T) {
+func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	message := strings.Repeat("界", 30)
 	c := &chatScreen{
-		session: session{UID: "session-id", Lifecycle: "started", CWD: "/workspace", Config: &sessionConfig{
+		huddle: huddle{UID: "huddle-id", Lifecycle: "started", CWD: "/workspace", Config: &huddleConfig{
 			Provider: "example", Model: "test-model", ThinkingLevel: "medium",
 		}},
 		state: chatState{
@@ -348,7 +348,7 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 			}
 			continue
 		}
-		if id, status := strings.Index(view, "  ID: session-id"), strings.Index(view, "  Status: started"); id < 0 || status < 0 || id >= status {
+		if id, status := strings.Index(view, "  ID: huddle-id"), strings.Index(view, "  Status: started"); id < 0 || status < 0 || id >= status {
 			t.Errorf("at %d columns: expected ID before status in the sidebar:\n%s", width, view)
 		}
 		if strings.Count(view, "/workspace") != 1 {
@@ -359,7 +359,7 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 		}
 		var sidebar []string
 		for _, line := range strings.Split(view, "\n") {
-			sidebar = append(sidebar, ansi.TruncateLeft(line, width-sessionSidebarWidth, ""))
+			sidebar = append(sidebar, ansi.TruncateLeft(line, width-huddleSidebarWidth, ""))
 			if ansi.StringWidth(line) > width {
 				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
 			}
@@ -377,7 +377,7 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 
 func TestSidebarContextFollowsState(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := &chatScreen{session: session{Lifecycle: "started"}, conn: &websocket.Conn{}}
+	c := &chatScreen{huddle: huddle{Lifecycle: "started"}, conn: &websocket.Conn{}}
 	m := model{chat: c, width: 100, height: 14}
 	for _, tc := range []struct {
 		event string
@@ -396,19 +396,19 @@ func TestSidebarContextFollowsState(t *testing.T) {
 			t.Errorf("after %s, expected context %q in:\n%s", tc.event, tc.want, view)
 		}
 	}
-	c.session.Lifecycle = "created"
+	c.huddle.Lifecycle = "created"
 	c.state.ContextUsage = &contextUsage{Tokens: 1000, ContextWindow: 128_000}
 	if view := m.chatView().Content; !strings.Contains(view, "  Context: —") {
 		t.Errorf("preview should not display context usage:\n%s", view)
 	}
 }
 
-func TestSidebarSkillsFollowSessionConfig(t *testing.T) {
+func TestSidebarSkillsFollowHuddleConfig(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	c := &chatScreen{conn: &websocket.Conn{}}
 	m := model{chat: c, width: 100, height: 24}
 	for _, tc := range []struct {
-		session string
+		huddle string
 		want    string
 	}{
 		{`{"lifecycle":"created"}`, "—"},
@@ -418,21 +418,21 @@ func TestSidebarSkillsFollowSessionConfig(t *testing.T) {
 		{`{"lifecycle":"started","config":{"mode":"normal","tools":["read"],"skills":[]}}`, "0"},
 	} {
 		var event serverEvent
-		if err := json.Unmarshal([]byte(`{"type":"session","session":`+tc.session+`}`), &event); err != nil {
+		if err := json.Unmarshal([]byte(`{"type":"huddle","huddle":`+tc.huddle+`}`), &event); err != nil {
 			t.Fatal(err)
 		}
 		_, _ = m.updateSocket(socketEvent{event: event})
 		if view := m.chatView().Content; !strings.Contains(view, "  Skills: "+tc.want+"\n") {
-			t.Errorf("after %s, expected skills %q in:\n%s", tc.session, tc.want, view)
+			t.Errorf("after %s, expected skills %q in:\n%s", tc.huddle, tc.want, view)
 		}
 	}
 }
 
-func TestSessionInfoRemainsFullWidth(t *testing.T) {
+func TestHuddleInfoRemainsFullWidth(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	prompt := strings.Repeat("x", 55)
 	c := &chatScreen{
-		session: session{UID: "session-id", Lifecycle: "started", Config: &sessionConfig{SystemPrompt: prompt}},
+		huddle: huddle{UID: "huddle-id", Lifecycle: "started", Config: &huddleConfig{SystemPrompt: prompt}},
 		draft:   "/info",
 		cursor:  len("/info"),
 	}
@@ -441,7 +441,7 @@ func TestSessionInfoRemainsFullWidth(t *testing.T) {
 	for _, width := range []int{74, 75} {
 		m.width = width
 		view := m.chatView().Content
-		if strings.Contains(view, "✧ pwk") || strings.Contains(view, "/pwk") || !strings.Contains(view, "ID: session-id") || !strings.Contains(view, "System prompt: "+prompt) {
+		if strings.Contains(view, "✧ pwk") || strings.Contains(view, "/pwk") || !strings.Contains(view, "ID: huddle-id") || !strings.Contains(view, "System prompt: "+prompt) {
 			t.Errorf("at %d columns: /info should show full-width details without the sidebar\n%s", width, view)
 		}
 	}
@@ -454,7 +454,7 @@ func TestSessionInfoRemainsFullWidth(t *testing.T) {
 func TestPreviewPresetShortcut(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	c := &chatScreen{
-		session: session{Lifecycle: "created", Config: &sessionConfig{Model: "default-model"}},
+		huddle: huddle{Lifecycle: "created", Config: &huddleConfig{Model: "default-model"}},
 		preset:  "Bare", ready: true, conn: &websocket.Conn{}, draft: "keep this draft", cursor: 4,
 	}
 	m := model{chat: c, width: 100, height: 24}
@@ -468,9 +468,9 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	}
 	m.updateSocket(writeResult{})
 	m.updateSocket(socketEvent{event: serverEvent{Type: "ack", RequestID: c.pending.RequestID}})
-	next := c.session
-	next.Config = &sessionConfig{Mode: "normal", Model: "sol", Tools: []string{"read", "bash", "edit", "write"}, ThinkingLevel: "medium"}
-	m.updateSocket(socketEvent{event: serverEvent{Type: "session", Session: next, Preset: "Basic"}})
+	next := c.huddle
+	next.Config = &huddleConfig{Mode: "normal", Model: "sol", Tools: []string{"read", "bash", "edit", "write"}, ThinkingLevel: "medium"}
+	m.updateSocket(socketEvent{event: serverEvent{Type: "huddle", Huddle: next, Preset: "Basic"}})
 	view := m.chatView().Content
 	for _, want := range []string{"Preset: Basic · Ctrl+P to switch", "Mode: normal", "Model: /sol", "Tools: read, bash, edit, write", "Reasoning: medium"} {
 		if !strings.Contains(view, want) {
@@ -480,7 +480,7 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	if c.draft != "keep this draft" || c.cursor != 4 {
 		t.Fatal("switching changed the draft")
 	}
-	c.session.Lifecycle = "started"
+	c.huddle.Lifecycle = "started"
 	_, send = m.updateChatKey(key)
 	if send != nil || c.pending != nil {
 		t.Fatal("switching should not be available after /start")

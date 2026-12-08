@@ -119,7 +119,7 @@ var startupMottos = [...]string{
 	"from prompt to possibility",
 	"a tiny cursor, a wide horizon",
 	"think outside the text box",
-	"every session is a fresh canvas",
+	"every huddle is a fresh canvas",
 	"bring intent, leave with a diff",
 	"make the useful thing easy",
 	"keep the magic inspectable",
