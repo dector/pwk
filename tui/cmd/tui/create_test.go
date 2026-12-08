@@ -53,7 +53,7 @@ func TestCreatedSessionVisibleAfterClosingChat(t *testing.T) {
 		t.Fatalf("new session should be selected at the top: selected=%d offset=%d sessions=%+v", m.selected, m.offset, m.sessions)
 	}
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "› project") || !strings.Contains(view, "/workspace/project") {
+	if !strings.Contains(view, "┃ project") || !strings.Contains(view, "┃ /workspace/project") {
 		t.Fatalf("list did not show the server title and directory: %s", view)
 	}
 }

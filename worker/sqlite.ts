@@ -7,8 +7,8 @@ class BunSqliteDatabase implements SqliteDatabase {
   private tail: Promise<unknown> = Promise.resolve();
   private closed = false;
 
-  constructor(path: string) {
-    this.db = new Database(path, { create: true, strict: true });
+  constructor(path: string, create: boolean) {
+    this.db = new Database(path, { create, strict: true });
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
   }
 
@@ -66,8 +66,8 @@ class BunSqliteDatabase implements SqliteDatabase {
 }
 
 // 1.8.0 exposes the portable opener as SqliteStorage.open, not a named factory.
-export async function openSqliteStorage(path: string): Promise<SqliteStorage> {
-  const database = new BunSqliteDatabase(path);
+export async function openSqliteStorage(path: string, create = true): Promise<SqliteStorage> {
+  const database = new BunSqliteDatabase(path, create);
   try { return await SqliteStorage.open(database); }
   catch (error) { await database.close(); throw error; }
 }

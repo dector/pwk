@@ -39,6 +39,16 @@ func ValidEntryID(id string) bool {
 	return err == nil && n > 0 && strconv.FormatUint(n, 10) == id
 }
 
+type HistoryExcerpt struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+type HistoryPreview struct {
+	First *HistoryExcerpt `json:"first,omitempty"`
+	Last  *HistoryExcerpt `json:"last,omitempty"`
+}
+
 type ContextUsage struct {
 	Tokens        int64 `json:"tokens"`
 	ContextWindow int64 `json:"contextWindow"`
@@ -88,6 +98,7 @@ type Engine interface {
 	Submit(context.Context, string, Config, string, string) (string, error)
 	Interrupt(context.Context, string, Config, string) error
 	ToolResult(context.Context, string, Config, string) (ToolResult, error)
+	HistoryPreview(context.Context, string) (HistoryPreview, error)
 	Close() error
 }
 

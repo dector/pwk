@@ -41,6 +41,7 @@ type session struct {
 	Lifecycle string         `json:"lifecycle"`
 	Config    *sessionConfig `json:"config"`
 	Notices   []systemNotice `json:"notices"`
+	CreatedAt time.Time      `json:"created_at"`
 }
 
 type sessionsLoaded struct {
@@ -68,6 +69,7 @@ type model struct {
 	menuTitle       string
 	confirmArchive  bool
 	archiving       bool
+	preview         historySelection
 }
 
 func (m model) Init() tea.Cmd {
@@ -101,12 +103,13 @@ func (m model) fetchSessions() tea.Cmd {
 	}
 }
 
-func (m model) pageSize() int {
-	return max(1, (m.height-8)/3)
-}
-
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case historyPreviewLoaded:
+		if msg.request == m.preview.request && m.preview.cancel != nil {
+			m.preview.stop()
+			m.preview.historyPreview, m.preview.err = msg.preview, msg.err
+		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
 	case dialResult, socketEvent, writeResult:
@@ -145,6 +148,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = msg.err
 		if msg.err == nil {
 			m.loading = true
+			m.preview.stop()
 			return m, m.fetchSessions()
 		}
 	case sessionsLoaded:
@@ -164,6 +168,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.selectUID = ""
 			m.keepSelectionVisible()
+			cmd := m.loadHistoryPreview()
+			return m, cmd
 		}
 	case tea.MouseWheelMsg:
 		if m.chat != nil {
@@ -202,18 +208,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			if !m.loading {
 				m.loading, m.err = true, nil
+				m.preview.stop()
 				return m, m.fetchSessions()
 			}
 		case "enter":
 			if !m.loading && len(m.sessions) > 0 {
 				return m.openSession(m.sessions[m.selected])
 			}
-		case "down", "j":
-			m.selected++
+		case "down", "j", "up", "k":
+			if m.loading {
+				return m, nil
+			}
+			previous := m.selected
+			if msg.String() == "down" || msg.String() == "j" {
+				m.selected++
+			} else {
+				m.selected--
+			}
 			m.keepSelectionVisible()
-		case "up", "k":
-			m.selected--
-			m.keepSelectionVisible()
+			if m.selected != previous {
+				cmd := m.loadHistoryPreview()
+				return m, cmd
+			}
 		}
 	}
 	return m, nil
@@ -231,7 +247,7 @@ func plain(text string) string {
 
 func (m *model) keepSelectionVisible() {
 	m.selected = max(0, min(m.selected, len(m.sessions)-1))
-	m.offset = min(m.offset, m.selected)
+	m.offset = min(m.offset, m.selected, max(0, len(m.sessions)-m.pageSize()))
 	m.offset = max(m.offset, m.selected-m.pageSize()+1)
 }
 
@@ -244,45 +260,7 @@ func (m model) View() tea.View {
 	if m.form != nil {
 		return m.createFormView()
 	}
-	s := newScreen(m.width)
-	s.header("Sessions", m.serverURL)
-	switch {
-	case m.loading:
-		s.line(s.accent("◌ Loading sessions…"))
-	case m.err != nil:
-		s.line(s.failure(m.err))
-	case len(m.sessions) == 0:
-		s.line(s.bold("No sessions yet."))
-		s.line(s.muted("Press ") + s.accent("N") + s.muted(" to create your first session."))
-	default:
-		end := min(len(m.sessions), m.offset+m.pageSize())
-		for i, session := range m.sessions[m.offset:end] {
-			title := s.muted("│ ") + s.bold(plain(session.Title))
-			if m.offset+i == m.selected {
-				title = s.accent("› " + plain(session.Title))
-			}
-			s.line(title + s.muted("  ["+plain(session.UID)+"] · "+plain(session.Lifecycle)))
-			s.line(s.muted("│ " + plain(session.CWD)))
-			s.line("")
-		}
-		s.line(s.muted(fmt.Sprintf("%d–%d of %d sessions", m.offset+1, end, len(m.sessions))))
-	}
-	s.line("")
-	if m.menuUID != "" {
-		s.line(s.bold(plain(m.menuTitle)))
-		switch {
-		case m.archiving:
-			s.line(s.muted("Archiving…"))
-		case m.confirmArchive:
-			s.line("Archive this session? [y/n]")
-		default:
-			s.line(s.accent("› Archive"))
-			s.help("Enter", "select", "Esc", "cancel")
-		}
-	} else {
-		s.help("↑/↓ jk", "select", "Enter", "open", "Ctrl+O", "menu", "N", "new session", "r", "refresh", "Ctrl+Q/Ctrl+C", "quit")
-	}
-	return s.view()
+	return m.historyView()
 }
 
 func run() error {

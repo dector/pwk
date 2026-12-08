@@ -27,16 +27,17 @@ type command struct {
 	EntryID   string  `json:"entryId,omitempty"`
 }
 type reply struct {
-	ID           string      `json:"id"`
-	OK           bool        `json:"ok"`
-	SubmissionID string      `json:"submissionId"`
-	Code         string      `json:"code"`
-	Error        string      `json:"error"`
-	Event        string      `json:"event"`
-	SessionID    string      `json:"sessionId"`
-	State        State       `json:"state"`
-	Config       *Config     `json:"config"`
-	ToolResult   *ToolResult `json:"toolResult"`
+	ID             string          `json:"id"`
+	OK             bool            `json:"ok"`
+	SubmissionID   string          `json:"submissionId"`
+	Code           string          `json:"code"`
+	Error          string          `json:"error"`
+	Event          string          `json:"event"`
+	SessionID      string          `json:"sessionId"`
+	State          State           `json:"state"`
+	Config         *Config         `json:"config"`
+	ToolResult     *ToolResult     `json:"toolResult"`
+	HistoryPreview *HistoryPreview `json:"historyPreview"`
 }
 type process struct {
 	cmd     *exec.Cmd
@@ -523,6 +524,24 @@ func (w *Worker) ToolResult(ctx context.Context, id string, config Config, entry
 		}
 	}
 	return *r.ToolResult, nil
+}
+
+// HistoryPreview does not activate a session: browsing must not resume work.
+func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview, error) {
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return HistoryPreview{}, err
+	}
+	r, err := w.call(ctx, p, command{Method: "history_preview", SessionID: id})
+	if err != nil {
+		return HistoryPreview{}, err
+	}
+	if r.HistoryPreview == nil {
+		return HistoryPreview{}, &Error{"engine_error", "worker returned no history preview"}
+	}
+	return *r.HistoryPreview, nil
 }
 
 func (w *Worker) Close() error {

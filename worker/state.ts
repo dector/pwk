@@ -14,7 +14,7 @@ export type State = { messages: Message[]; status: "idle" | "running" | "failed"
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
-function text(content: unknown): string {
+export function messageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content.flatMap((part) => {
@@ -66,7 +66,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
       const role = model.role;
       if (role !== "user" && role !== "assistant") continue;
       messages.push({
-        id: `${entry.id}:${index}`, role, content: text(model.content),
+        id: `${entry.id}:${index}`, role, content: messageText(model.content),
         thinking: role === "assistant" ? thinking(model.content) : undefined,
         toolCalls: role === "assistant" ? toolCalls(model.content) : undefined,
         timestamp: model.timestamp,
@@ -78,7 +78,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
   if (partial) messages.push({
     id: `stream:${live?.run?.taskId ?? "generation"}:${live?.generation?.attempt ?? 0}`,
     role: "assistant",
-    content: text(partial.content),
+    content: messageText(partial.content),
     thinking: thinking(partial.content),
     toolCalls: toolCalls(partial.content, true),
     timestamp: partial.timestamp,

@@ -26,6 +26,7 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	mux.HandleFunc("POST /sessions", h.create)
 	mux.HandleFunc("GET /sessions", h.list)
 	mux.HandleFunc("GET /sessions/{uid}", h.get)
+	mux.HandleFunc("GET /sessions/{uid}/history-preview", h.historyPreview)
 	mux.HandleFunc("GET /sessions/{uid}/tool-results/{entryId}", h.toolResult)
 	mux.HandleFunc("PATCH /sessions/{uid}", h.rename)
 	mux.HandleFunc("DELETE /sessions/{uid}", h.delete)
@@ -208,6 +209,38 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	session, err := h.store.Get(r.Context(), r.PathValue("uid"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	if session.Lifecycle == "created" {
+		writeJSON(w, http.StatusOK, engine.HistoryPreview{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	preview, err := h.engine.HistoryPreview(ctx, session.UID)
+	if r.Context().Err() != nil {
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		writeError(w, http.StatusGatewayTimeout, "history preview timed out")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
 }
 
 // Results are fetched from Durable history, not the bounded live transcript.

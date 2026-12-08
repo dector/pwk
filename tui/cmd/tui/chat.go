@@ -161,6 +161,7 @@ func (c *chatScreen) disconnect() {
 	c.animationFrame, c.animationPending = 0, false
 }
 func (m model) openSession(s session) (tea.Model, tea.Cmd) {
+	m.preview.stop()
 	if m.drafts == nil {
 		m.drafts = make(map[string]*chatScreen)
 	}
@@ -398,7 +399,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+q":
 		c.disconnect()
 		m.chat = nil
-		return m, nil
+		cmd := m.loadHistoryPreview()
+		return m, cmd
 	case "ctrl+r":
 		return m.connectChat()
 	case "pgup":

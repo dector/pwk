@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch, type EntryId } from "@earendil-works/pi-durable";
@@ -8,6 +8,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage } from "./sqlite.ts";
 import { createWorkerModels, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
+import { historyPreview } from "./history.ts";
 import { snapshot, type State } from "./state.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
@@ -40,7 +41,7 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt" | "tool_result";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt" | "tool_result" | "history_preview";
   sessionId: string;
   cwd?: string;
   config?: Config;
@@ -50,6 +51,7 @@ type Command = {
 };
 type Session = {
   harness: Harness;
+  storage: Awaited<ReturnType<typeof openSqliteStorage>>;
   root: Conversation;
   watch: ConversationWatch;
   state: State;
@@ -155,7 +157,7 @@ async function activate(command: Command): Promise<Session> {
     // Reconcile before scheduling any recovered work, without replacing conversation history.
     await root.configure(agent, context);
     const watch = await root.watch(context, { min: 200, max: 200 });
-    const session: Session = { harness, root, watch, state: snapshot(watch.value), config, catalog };
+    const session: Session = { harness, storage, root, watch, state: snapshot(watch.value), config, catalog };
     sessions.set(command.sessionId, session);
     // Initial state must be delivered before the activate reply and before resuming lost work.
     await publish(command.sessionId, session);
@@ -222,14 +224,14 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.sessionId))) {
     throw new CommandError("invalid_request", "Invalid sessionId");
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt" && value.method !== "tool_result") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
   if (value.method === "preview") {
     if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
-  } else {
+  } else if (value.method !== "history_preview") {
     value.config = parseConfig(value.config);
   }
   if (value.method === "tool_result" && typeof value.entryId !== "string") throw new CommandError("invalid_request", "entryId is required");
@@ -257,6 +259,28 @@ async function execute(command: Command): Promise<void> {
       return;
     }
     const session = sessions.get(command.sessionId);
+    if (command.method === "history_preview") {
+      if (session) {
+        await emit({ id: command.id, ok: true, historyPreview: await historyPreview(session.storage) });
+        return;
+      }
+      if (!dataDir) throw new CommandError("configuration", "ENGINE_DATA_DIR is required");
+      const path = join(dataDir, command.sessionId, "agent.sqlite");
+      try { await stat(path); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        await emit({ id: command.id, ok: true, historyPreview: {} });
+        return;
+      }
+      // Open only existing storage. Unlike activation, this does not load
+      // providers, configure the conversation, or resume any pending work.
+      const storage = await openSqliteStorage(path, false);
+      let preview;
+      try { preview = await historyPreview(storage); }
+      finally { await storage.close(context); }
+      await emit({ id: command.id, ok: true, historyPreview: preview });
+      return;
+    }
     if (command.method === "release") {
       if (session) {
         requireSameConfig(session, command.config!);

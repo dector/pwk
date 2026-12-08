@@ -1,0 +1,48 @@
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { AssistantEntry, ROOT_CONVERSATION_ID, UserEntry, type Cursor, type Storage } from "@earendil-works/pi-durable";
+import { messageText } from "./state.ts";
+
+const MAX_EXCERPT = 640;
+type Excerpt = { role: "user" | "assistant"; text: string };
+export type HistoryPreview = { first?: Excerpt; last?: Excerpt };
+
+function excerpt(content: string): string {
+  let result = "";
+  let length = 0;
+  let space = false;
+  for (const char of content) {
+    if (/\s/u.test(char)) {
+      space = length > 0;
+      continue;
+    }
+    if (length + Number(space) >= MAX_EXCERPT) return result + "…";
+    if (space) { result += " "; length++; space = false; }
+    result += char;
+    length++;
+  }
+  return result;
+}
+
+// Read from committed root entries, not the live watch's bounded window or
+// synthetic user messages used for compaction and context resets.
+export async function historyPreview(storage: Storage): Promise<HistoryPreview> {
+  const conversationId = ROOT_CONVERSATION_ID;
+  if (!await storage.conversation(conversationId, context)) return {};
+  async function find(first: boolean) {
+    let cursor: Cursor | undefined;
+    do {
+      const page = await storage.scanEntries({ conversationId, order: first ? "ascending" : "descending" }, 16, cursor, context);
+      for (const entry of page.items) {
+        const role: Excerpt["role"] | undefined = UserEntry.is(entry) ? "user" : !first && AssistantEntry.is(entry) ? "assistant" : undefined;
+        if (!role) continue;
+        const message = entry.model?.find((model) => model.role === role);
+        const text = excerpt(messageText(message?.content));
+        if (text) return { id: entry.id, excerpt: { role, text } };
+      }
+      cursor = page.next;
+    } while (cursor);
+  }
+  const first = await find(true);
+  const last = await find(false);
+  return { first: first?.excerpt, last: last?.id !== first?.id ? last?.excerpt : undefined };
+}

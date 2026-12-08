@@ -1,3 +1,10 @@
+## Session history
+
+Use **↑/↓** or **j/k** to browse sessions. The preview shows the first user
+message and the latest saved message, separated by an ellipsis. It moves below
+the list on narrow terminals and doesn't open or resume the session. Press
+**Enter** to open the selected session or **N** to start a new one.
+
 ## Preview presets
 
 New TUI sessions start in **Bare**: the default model, reasoning off, no tools,
