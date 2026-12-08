@@ -254,6 +254,9 @@ func (s *screen) toolSummaryLines(call toolCall, width int) []string {
 	lines := []string{mutedLine(label)}
 	if call.Name == "bash" {
 		if command := arg("command"); command != "" {
+			if width > 2 {
+				command = "  " + command
+			}
 			lines = append(lines, mutedLine(command))
 		}
 	}

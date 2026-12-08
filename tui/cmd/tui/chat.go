@@ -643,13 +643,26 @@ func (m model) chatView() tea.View {
 	}
 	if !fullPanel {
 		c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
+		// User blocks and assistant replies share a separator when adjacent.
+		appendGap := func() {
+			if len(lines) == 0 || lines[len(lines)-1] != "" {
+				lines = append(lines, "")
+			}
+		}
+		appendBlock := func(block []string) {
+			if len(block) == 0 {
+				return
+			}
+			appendGap()
+			lines = append(lines, block...)
+			appendGap()
+		}
 		noticeIndex := 0
 		appendNotice := func(notice systemNotice) {
 			lines = append(lines, s.muted("[system notice]"))
 			for _, line := range strings.Split(notice.Content, "\n") {
 				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
 			}
-			lines = append(lines, "")
 		}
 		for index, message := range c.state.Messages {
 			// Notices arrive in creation order. Merge them without reordering the
@@ -658,36 +671,38 @@ func (m model) chatView() tea.View {
 				appendNotice(c.session.Notices[noticeIndex])
 				noticeIndex++
 			}
-			toolOnly := message.Role == "assistant" && message.Content == "" && message.Thinking == "" && len(message.ToolCalls) > 0
-			if !toolOnly && message.Role != "user" {
-				label := "[" + plain(message.Role) + "]"
-				if message.Role == "assistant" {
-					label = s.accent(label)
-				} else {
-					label = s.muted(label)
-				}
-				lines = append(lines, label)
+			if message.Role != "assistant" && message.Role != "user" {
+				lines = append(lines, s.muted("["+plain(message.Role)+"]"))
 			}
 			if message.Role == "assistant" {
-				if message.Thinking != "" {
-					for _, line := range strings.Split(plain(message.Thinking), "\n") {
-						for _, wrapped := range strings.Split(ansi.Hardwrap(line, mainWidth, true), "\n") {
-							lines = append(lines, s.italic(wrapped))
+				for _, line := range strings.Split(message.Thinking, "\n") {
+					line = plain(line)
+					if inner, ok := strings.CutPrefix(strings.TrimSpace(line), "**"); ok {
+						if inner, ok := strings.CutSuffix(inner, "**"); ok {
+							line = inner
 						}
 					}
-					if message.Content != "" {
-						lines = append(lines, "")
+					if strings.TrimSpace(line) == "" {
+						continue
+					}
+					prefix, indent := "", ""
+					if mainWidth >= 4 {
+						prefix, indent = "· ", "  "
+					}
+					for _, wrapped := range strings.Split(ansi.Hardwrap(line, mainWidth-len(indent), true), "\n") {
+						lines = append(lines, s.mutedItalic(prefix+wrapped))
+						prefix = indent
 					}
 				}
-				if message.Content == "" && len(message.ToolCalls) > 0 {
+				if strings.TrimSpace(message.Content) == "" {
 					delete(c.markdown.entries, index)
 				} else {
-					lines = append(lines, c.markdown.render(index, message.Content)...)
+					appendBlock(c.markdown.render(index, message.Content))
 				}
 			} else {
 				delete(c.markdown.entries, index)
 				if message.Role == "user" {
-					lines = append(lines, s.userMessageLines(message.Content, mainWidth)...)
+					appendBlock(s.userMessageLines(message.Content, mainWidth))
 				} else {
 					for _, line := range strings.Split(message.Content, "\n") {
 						wrapped := ansi.Hardwrap(plain(line), mainWidth, true)
@@ -698,7 +713,6 @@ func (m model) chatView() tea.View {
 			for _, call := range message.ToolCalls {
 				lines = append(lines, s.toolSummaryLines(call, mainWidth)...)
 			}
-			lines = append(lines, "")
 		}
 		for ; noticeIndex < len(c.session.Notices); noticeIndex++ {
 			appendNotice(c.session.Notices[noticeIndex])
@@ -708,7 +722,6 @@ func (m model) chatView() tea.View {
 			for _, line := range strings.Split(c.ghost, "\n") {
 				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
 			}
-			lines = append(lines, "")
 		}
 	}
 	if c.showInfo || c.showHelp {

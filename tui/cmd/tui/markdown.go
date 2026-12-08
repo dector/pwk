@@ -70,6 +70,14 @@ func (c *markdownCache) render(index int, content string) []string {
 	for _, line := range strings.Split(text, "\n") {
 		lines = append(lines, strings.Split(ansi.Hardwrap(line, c.width, true), "\n")...)
 	}
+	// The transcript owns spacing between blocks. Keep only interior markdown gaps.
+	isBlank := func(line string) bool { return strings.TrimSpace(ansi.Strip(line)) == "" }
+	for len(lines) > 0 && isBlank(lines[0]) {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && isBlank(lines[len(lines)-1]) {
+		lines = lines[:len(lines)-1]
+	}
 	c.entries[index] = markdownEntry{content: content, lines: lines}
 	return lines
 }

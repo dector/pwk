@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -175,7 +176,7 @@ func TestUserMessageTranscriptBackground(t *testing.T) {
 	}}}}
 	const background = "48;2;28;28;28"
 	view := m.chatView().Content
-	if strings.Contains(view, "[user]") || !strings.Contains(view, "[assistant]") {
+	if strings.Contains(view, "[user]") || strings.Contains(view, "[assistant]") {
 		t.Fatalf("unexpected role labels:\n%s", view)
 	}
 	var rows []string
@@ -208,6 +209,62 @@ func TestUserMessageTranscriptBackground(t *testing.T) {
 	view = m.chatView().Content
 	if strings.Contains(view, "[user]") || strings.Contains(view, "\x1b[") || !strings.Contains(view, "> hello") {
 		t.Fatalf("expected a plain quote marker with NO_COLOR:\n%s", view)
+	}
+}
+
+func TestAssistantThinkingInTranscript(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	if err := os.Unsetenv("NO_COLOR"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		thinking string
+		want     []string
+	}{
+		{" **First **idea****\n\n**Second line**\n", []string{"· First **idea**", "· Second line"}},
+		{"**Opening only\nClosing only**", []string{"· **Opening only", "· Closing only**"}},
+		{"****", nil},
+	} {
+		m := model{width: 60, height: 14, chat: &chatScreen{state: chatState{Messages: []chatMessage{
+			{Role: "assistant", Content: "Final reply", Thinking: tc.thinking},
+		}}}}
+		view := m.chatView().Content
+		if strings.Contains(view, "[assistant]") || !strings.Contains(ansi.Strip(view), "Final reply") {
+			t.Fatalf("expected an unlabeled assistant reply:\n%s", view)
+		}
+		var rows []string
+		for _, line := range strings.Split(view, "\n") {
+			if strings.HasPrefix(line, "\x1b[2;3m") {
+				rows = append(rows, ansi.Strip(line))
+			}
+		}
+		if !slices.Equal(rows, tc.want) {
+			t.Errorf("thinking %q: got styled rows %q, want %q", tc.thinking, rows, tc.want)
+		}
+	}
+}
+
+func TestTranscriptSeparatesOnlyUserBlocksAndReplies(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	m := model{width: 65, height: 28, chat: &chatScreen{state: chatState{Messages: []chatMessage{
+		{Role: "user", Content: "First prompt"},
+		{Role: "assistant", Content: "\nFirst reply\n"},
+		{Role: "user", Content: "Second prompt"},
+		{Role: "assistant", Thinking: "**Plan**\n\n**Then act**", ToolCalls: []toolCall{{Name: "read", Status: "succeeded"}}},
+		{Role: "assistant", ToolCalls: []toolCall{{Name: "edit", Status: "succeeded"}}},
+		{Role: "assistant", Thinking: "**Recheck**"},
+		{Role: "assistant", Content: "\nSecond reply\n\nAnother paragraph\n"},
+		{Role: "assistant", ToolCalls: []toolCall{{Name: "write", Status: "succeeded"}}},
+	}}}}
+	view := m.chatView().Content
+	rows := strings.Split(view, "\n")
+	for i, row := range rows {
+		rows[i] = strings.TrimRight(row, " ")
+	}
+	want := "\n> First prompt\n\nFirst reply\n\n> Second prompt\n\n· Plan\n· Then act\n✓ read\n✓ edit\n· Recheck\n\nSecond reply\n\nAnother paragraph\n\n✓ write\n"
+	if !strings.Contains(strings.Join(rows, "\n"), want) {
+		t.Fatalf("expected a single separator around user blocks and replies, and no gaps around thinking and tools:\n%s", view)
 	}
 }
 

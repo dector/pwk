@@ -58,9 +58,9 @@ func TestToolSummary(t *testing.T) {
 	}{
 		{"read", "pending", `{"path":"notes.txt"}`, "· read notes.txt", 30},
 		{"edit", "waiting", `{"path":"notes.txt","edits":[]}`, "· edit notes.txt", 30},
-		{"bash", "running", `{"timeout":10,"command":"echo Hello"}`, "· [10s] bash\necho Hello", 30},
-		{"bash", "sleeping", `{"command":"echo hi\n\u001b[31mecho bye"}`, "· bash\necho hi echo bye", 30},
-		{"bash", "succeeded", `{"timeout":0.5,"command":"echo Hello world"}`, "✓ [0.5s] bash\necho Hello w…", 13},
+		{"bash", "running", `{"timeout":10,"command":"echo Hello"}`, "· [10s] bash\n  echo Hello", 30},
+		{"bash", "sleeping", `{"command":"echo hi\n\u001b[31mecho bye"}`, "· bash\n  echo hi echo bye", 30},
+		{"bash", "succeeded", `{"timeout":0.5,"command":"echo Hello world"}`, "✓ [0.5s] bash\n  echo Hello…", 13},
 		{"bash", "failed", `{"timeout":-1}`, "✗ bash", 30},
 		{"write", "interrupted", `{"path":"long-file-name"}`, "✗ write lo…", 11},
 		{"read", "unknown", `{"path":42}`, "? read", 30},

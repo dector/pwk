@@ -32,10 +32,10 @@ func (s *screen) paint(text string, attrs ...ansi.Attr) string {
 	return ansi.NewStyle(attrs...).Styled(text)
 }
 
-func (s *screen) italic(text string) string { return s.paint(text, 3) }
-func (s *screen) bold(text string) string   { return s.paint(text, 1) }
-func (s *screen) muted(text string) string  { return s.paint(text, 2) }
-func (s *screen) accent(text string) string { return s.paint(text, 1, 36) }
+func (s *screen) mutedItalic(text string) string { return s.paint(text, 2, 3) }
+func (s *screen) bold(text string) string        { return s.paint(text, 1) }
+func (s *screen) muted(text string) string       { return s.paint(text, 2) }
+func (s *screen) accent(text string) string      { return s.paint(text, 1, 36) }
 func (s *screen) failure(err error) string {
 	return s.paint("! Error: "+plain(err.Error()), 1, 31)
 }
