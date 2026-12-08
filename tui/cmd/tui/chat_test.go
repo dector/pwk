@@ -163,6 +163,54 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 }
 
+func TestUserMessageTranscriptBackground(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	if err := os.Unsetenv("NO_COLOR"); err != nil {
+		t.Fatal(err)
+	}
+	m := model{width: 75, height: 20, chat: &chatScreen{state: chatState{Messages: []chatMessage{
+		{Role: "user", Content: strings.Repeat("界", 21) + "\n\n\x1b[31mhello\x1b[0m"},
+		{Role: "assistant", Content: "reply"},
+	}}}}
+	const background = "48;2;28;28;28"
+	view := m.chatView().Content
+	if strings.Contains(view, "[user]") || !strings.Contains(view, "[assistant]") {
+		t.Fatalf("unexpected role labels:\n%s", view)
+	}
+	var rows []string
+	divider := newScreen(m.width).muted("│")
+	for _, line := range strings.Split(view, "\n") {
+		left, right, hasDivider := strings.Cut(line, divider)
+		if strings.Contains(right, background) {
+			t.Fatalf("user background extends into sidebar: %q", line)
+		}
+		if strings.Contains(left, background) {
+			if !strings.Contains(left, "38;2;184;184;184") {
+				t.Fatalf("expected muted gray text on the user message: %q", line)
+			}
+			if !hasDivider || ansi.StringWidth(left) != 43 || !strings.HasSuffix(left, "\x1b[m") {
+				t.Fatalf("expected a full-width highlight reset before the sidebar: %q", line)
+			}
+			text := ansi.Strip(left)
+			if !strings.HasPrefix(text, "  ") || !strings.HasSuffix(text, "  ") {
+				t.Fatalf("expected padding on both sides: %q", text)
+			}
+			rows = append(rows, strings.TrimSpace(text))
+		}
+	}
+	want := "\n" + strings.Repeat("界", 19) + "\n界界\n\nhello\n"
+	if strings.Join(rows, "\n") != want || strings.Contains(view, "\x1b[31mhello") {
+		t.Fatalf("unexpected highlighted rows: %q", rows)
+	}
+
+	t.Setenv("NO_COLOR", "1")
+	view = m.chatView().Content
+	if strings.Contains(view, "[user]") || strings.Contains(view, "\x1b[") || !strings.Contains(view, "> hello") {
+		t.Fatalf("expected a plain quote marker with NO_COLOR:\n%s", view)
+	}
+}
+
 func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	message := strings.Repeat("界", 30)

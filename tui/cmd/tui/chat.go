@@ -659,14 +659,11 @@ func (m model) chatView() tea.View {
 				noticeIndex++
 			}
 			toolOnly := message.Role == "assistant" && message.Content == "" && message.Thinking == "" && len(message.ToolCalls) > 0
-			if !toolOnly {
+			if !toolOnly && message.Role != "user" {
 				label := "[" + plain(message.Role) + "]"
-				switch message.Role {
-				case "user":
-					label = s.bold(label)
-				case "assistant":
+				if message.Role == "assistant" {
 					label = s.accent(label)
-				default:
+				} else {
 					label = s.muted(label)
 				}
 				lines = append(lines, label)
@@ -689,9 +686,13 @@ func (m model) chatView() tea.View {
 				}
 			} else {
 				delete(c.markdown.entries, index)
-				for _, line := range strings.Split(message.Content, "\n") {
-					wrapped := ansi.Hardwrap(plain(line), mainWidth, true)
-					lines = append(lines, strings.Split(wrapped, "\n")...)
+				if message.Role == "user" {
+					lines = append(lines, s.userMessageLines(message.Content, mainWidth)...)
+				} else {
+					for _, line := range strings.Split(message.Content, "\n") {
+						wrapped := ansi.Hardwrap(plain(line), mainWidth, true)
+						lines = append(lines, strings.Split(wrapped, "\n")...)
+					}
 				}
 			}
 			for _, call := range message.ToolCalls {

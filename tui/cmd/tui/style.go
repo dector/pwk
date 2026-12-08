@@ -85,6 +85,42 @@ func (s *screen) field(label, before, after string, focused bool) {
 	s.line(border("╰" + strings.Repeat("─", inner+2) + "╯"))
 }
 
+// Use a muted background with a matching foreground for contrast on both terminal themes.
+var userMessageStyle = ansi.NewStyle().
+	BackgroundColor(ansi.RGBColor{R: 28, G: 28, B: 28}).
+	ForegroundColor(ansi.RGBColor{R: 184, G: 184, B: 184})
+
+func (s *screen) userMessageLines(text string, width int) []string {
+	inner := width
+	var prefix, blankRow string
+	var lines []string
+	if s.styled {
+		// Shrink the side padding on narrow terminals to leave room for wide characters.
+		padding := min(2, max(0, (width-2)/2))
+		inner -= 2 * padding
+		prefix = strings.Repeat(" ", padding)
+		blankRow = userMessageStyle.Styled(strings.Repeat(" ", width))
+		lines = append(lines, blankRow)
+	} else if width >= 4 {
+		prefix = "> "
+		inner -= len(prefix)
+	}
+	for _, line := range strings.Split(text, "\n") {
+		for _, wrapped := range strings.Split(ansi.Hardwrap(plain(line), inner, true), "\n") {
+			row := prefix + ansi.Truncate(wrapped, inner, "…")
+			if s.styled {
+				row += strings.Repeat(" ", width-ansi.StringWidth(row))
+				row = userMessageStyle.Styled(row)
+			}
+			lines = append(lines, row)
+		}
+	}
+	if s.styled {
+		lines = append(lines, blankRow)
+	}
+	return lines
+}
+
 var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}        // #D9A441
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
 
