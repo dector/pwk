@@ -181,6 +181,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSocket(msg)
 	case composerAnimationTick:
 		return m.updateComposerAnimation(msg)
+	case composerWorkingTimeout:
+		if c := m.chat; c != nil && c.generation == msg.generation && c.composerBusySince == msg.busySince {
+			return m, m.syncComposerAnimation()
+		}
 	case tea.FocusMsg, tea.BlurMsg:
 		_, m.terminalBlurred = msg.(tea.BlurMsg)
 		return m, m.syncComposerAnimation()

@@ -46,21 +46,19 @@ func TestChatComposerModelLabel(t *testing.T) {
 	}}}
 	for _, tc := range []struct {
 		width int
-		label string
+		left  string
+		right string
 	}{
-		{37, "󰙴 example/test-model · medium"},
-		{35, "example/test-model · medium"},
-		{26, "example/test-model"},
-		{18, "test-model"},
-		{14, "test-…"},
-		{9, ""},
+		{44, "╭━╾ 󰙴 ╼", "╾  example/test-model · medium ╼━╮"},
+		{35, "╭━╾ 󰙴 ╼", "╾  example/test-model ╼━╮"},
+		{26, "╭━╾ 󰙴 ╼", "╾  test-model ╼━╮"},
+		{18, "╭━╾ 󰙴 ╼", "╾ tes… ╼━╮"},
+		{14, "╭", "╾ test-… ╼━╮"},
+		{9, "╭", "╮"},
 	} {
 		m := model{chat: c, width: tc.width, height: 7}
 		view := m.chatView().Content
-		want := "╭" + strings.Repeat("━", tc.width-2) + "╮"
-		if tc.label != "" {
-			want = "╭━╾ " + tc.label + " ╼" + strings.Repeat("━", tc.width-7-ansi.StringWidth(tc.label)) + "╮"
-		}
+		want := tc.left + strings.Repeat("━", tc.width-ansi.StringWidth(tc.left+tc.right)) + tc.right
 		if !strings.Contains(view, "\n"+want+"\n") {
 			t.Errorf("at %d columns: expected top border %q in:\n%s", tc.width, want, view)
 		}
@@ -77,7 +75,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 		conn: &websocket.Conn{}, generation: 1,
 		huddle: huddle{Config: &huddleConfig{Model: "test-model", ThinkingLevel: "medium"}},
 	}
-	m := model{chat: c, width: 40, height: 7}
+	m := model{chat: c, width: 46, height: 7}
 	if !m.View().ReportFocus {
 		t.Fatal("the terminal should be asked to report focus changes")
 	}
@@ -89,9 +87,10 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	const sparkle = "󰙴"
 	labelStyle := ansi.NewStyle().ForegroundColor(composerLabelColor)
 	steadyGlyph := labelStyle.Styled(sparkle)
+	modelLabel := labelStyle.Styled(" test-model · medium")
 	setStatus("idle", 0)
 	idle := m.View().Content
-	if !strings.Contains(idle, steadyGlyph+" "+labelStyle.Styled("test-model · medium")) {
+	if !strings.Contains(idle, steadyGlyph) || !strings.Contains(idle, modelLabel) {
 		t.Fatal("idle should show a sparkle matching the model label color")
 	}
 
@@ -105,8 +104,8 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	tick := composerAnimationTick{generation: c.generation}
 	firstGlyph := ansi.NewStyle().ForegroundColor(composerRainbow[0]).Styled(sparkle)
 	running := m.View().Content
-	if !strings.Contains(running, firstGlyph+" "+labelStyle.Styled("test-model · medium")) {
-		t.Fatal("running should show a rainbow-colored sparkle next to the unchanged model label")
+	if !strings.Contains(running, firstGlyph) || !strings.Contains(running, modelLabel) {
+		t.Fatal("running should show a rainbow-colored sparkle and an unchanged model label")
 	}
 	for _, color := range composerRainbow {
 		glyph := ansi.NewStyle().ForegroundColor(color).Styled(sparkle)
@@ -127,8 +126,9 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if cmd != nil || c.animationFrame != 0 {
 		t.Fatal("blur should reset the animation immediately")
 	}
-	if view := m.View().Content; !strings.Contains(view, steadyGlyph+" "+labelStyle.Styled("[working] test-model · medium")) {
-		t.Fatal("while blurred and running, show a steady sparkle followed by [working] in the same color")
+	working := ansi.NewStyle().ForegroundColor(composerAlertColor).Styled(sparkle + " [working]")
+	if view := m.View().Content; !strings.Contains(view, working) || !strings.Contains(view, modelLabel) {
+		t.Fatal("while blurred and running, show a red sparkle and [working] without recoloring the model")
 	}
 	narrow := m
 	narrow.width = 19
@@ -159,7 +159,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if c.animationPending {
 		t.Fatal("NO_COLOR should disable the animation")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "󰙴 [working] test-model · medium") {
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "󰙴 [working] ╼") {
 		t.Fatal("NO_COLOR should not hide the working marker")
 	}
 }
@@ -294,7 +294,7 @@ func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 	const banner = " ✧ /pwk · " + motto
 	c := &chatScreen{
 		huddle: huddle{UID: "huddle-id", Title: "Old header title", CWD: "/workspace", Lifecycle: "started"},
-		motto:   motto,
+		motto:  motto,
 	}
 	m := model{chat: c, width: 70, height: 12}
 	if view := m.chatView().Content; !strings.HasPrefix(view, "\n"+banner+"\n") || strings.Contains(view, c.huddle.CWD) || strings.Contains(view, c.huddle.Title) || strings.Contains(view, c.huddle.UID) {
@@ -409,7 +409,7 @@ func TestSidebarSkillsFollowHuddleConfig(t *testing.T) {
 	m := model{chat: c, width: 100, height: 24}
 	for _, tc := range []struct {
 		huddle string
-		want    string
+		want   string
 	}{
 		{`{"lifecycle":"created"}`, "—"},
 		{`{"lifecycle":"created","config":{"mode":"mini"}}`, "0"},
@@ -433,8 +433,8 @@ func TestHuddleInfoRemainsFullWidth(t *testing.T) {
 	prompt := strings.Repeat("x", 55)
 	c := &chatScreen{
 		huddle: huddle{UID: "huddle-id", Lifecycle: "started", Config: &huddleConfig{SystemPrompt: prompt}},
-		draft:   "/info",
-		cursor:  len("/info"),
+		draft:  "/info",
+		cursor: len("/info"),
 	}
 	m := model{chat: c, height: 24}
 	m.updateChatKey(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -455,7 +455,7 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	c := &chatScreen{
 		huddle: huddle{Lifecycle: "created", Config: &huddleConfig{Model: "default-model"}},
-		preset:  "Bare", ready: true, conn: &websocket.Conn{}, draft: "keep this draft", cursor: 4,
+		preset: "Bare", ready: true, conn: &websocket.Conn{}, draft: "keep this draft", cursor: 4,
 	}
 	m := model{chat: c, width: 100, height: 24}
 	key := tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}

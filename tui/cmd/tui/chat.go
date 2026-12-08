@@ -99,8 +99,10 @@ type chatScreen struct {
 	palette              *chatPalette
 	stash                stashedDraft
 
-	animationFrame   int
-	animationPending bool
+	animationFrame    int
+	animationPending  bool
+	composerBusySince time.Time
+	cancelBusyTimer   context.CancelFunc
 }
 type dialResult struct {
 	generation uint64
@@ -118,13 +120,60 @@ type writeResult struct {
 	err        error
 }
 
-const composerAnimationInterval = time.Second / 5
+const (
+	composerAnimationInterval = time.Second / 5
+	composerWorkingDelay      = 5 * time.Minute
+)
 
 type composerAnimationTick struct{ generation uint64 }
+type composerWorkingTimeout struct {
+	generation uint64
+	busySince  time.Time
+}
+
+func (c *chatScreen) composerBusy() bool {
+	return c != nil && c.ready && c.state.Status == "running"
+}
+
+func (m model) composerWorking() bool {
+	c := m.chat
+	return c.composerBusy() && (m.terminalBlurred ||
+		!c.composerBusySince.IsZero() && time.Since(c.composerBusySince) >= composerWorkingDelay)
+}
 
 func (m model) composerAnimating() bool {
-	c := m.chat
-	return c != nil && !m.terminalBlurred && c.ready && c.state.Status == "running" && terminalStylesEnabled()
+	return m.chat.composerBusy() && !m.composerWorking() && terminalStylesEnabled()
+}
+
+func (c *chatScreen) syncComposerBusyTimer() tea.Cmd {
+	if !c.composerBusy() {
+		c.stopComposerBusyTimer()
+		return nil
+	}
+	if !c.composerBusySince.IsZero() {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c.composerBusySince, c.cancelBusyTimer = time.Now(), cancel
+	msg := composerWorkingTimeout{c.generation, c.composerBusySince}
+	return func() tea.Msg {
+		timer := time.NewTimer(time.Until(msg.busySince.Add(composerWorkingDelay)))
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			return msg
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+func (c *chatScreen) stopComposerBusyTimer() {
+	if c.cancelBusyTimer != nil {
+		c.cancelBusyTimer()
+		c.cancelBusyTimer = nil
+	}
+	c.composerBusySince = time.Time{}
 }
 
 func (m model) syncComposerAnimation() tea.Cmd {
@@ -169,6 +218,7 @@ func (c *chatScreen) disconnect() {
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
 	c.animationFrame, c.animationPending = 0, false
+	c.stopComposerBusyTimer()
 }
 func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	m.preview.stop()
@@ -274,6 +324,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
+		var busyTimer tea.Cmd
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
@@ -288,6 +339,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "snapshot", "update":
 			if e.Type == "snapshot" || c.ready && e.Revision > c.revision {
 				c.state, c.revision, c.ready = e.State, e.Revision, true
+				busyTimer = c.syncComposerBusyTimer()
 				c.notice = ""
 			}
 		case "help":
@@ -338,7 +390,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return m, tea.Batch(readSocket(c), m.syncComposerAnimation())
+		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer)
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -661,6 +713,18 @@ func compactTokens(tokens int64) string {
 	}
 }
 
+func (c *chatScreen) visibleContextUsage() *contextUsage {
+	u := c.state.ContextUsage
+	if c.huddle.Lifecycle == "created" || c.huddle.Lifecycle == "preview" || u == nil || u.ContextWindow <= 0 || u.Tokens < 0 {
+		return nil
+	}
+	return u
+}
+
+func (u *contextUsage) percent() float64 {
+	return 100 * float64(u.Tokens) / float64(u.ContextWindow)
+}
+
 func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 	const valueWidth = huddleSidebarWidth - 1 - len("Context") // Longest label.
 	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
@@ -687,9 +751,8 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 		}
 	}
 	var usage string
-	if u := c.state.ContextUsage; c.huddle.Lifecycle != "created" && c.huddle.Lifecycle != "preview" && u != nil && u.ContextWindow > 0 {
-		percent := 100 * float64(u.Tokens) / float64(u.ContextWindow)
-		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), percent)
+	if u := c.visibleContextUsage(); u != nil {
+		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), u.percent())
 	}
 	return []string{
 		s.galaxyLogo(logoReady) + " " + s.pwkWordmark(),
@@ -890,12 +953,11 @@ func (m model) chatView() tea.View {
 	if m.height >= 2 {
 		s.line(s.muted(plain(c.notice)))
 	}
-	backgroundWorking := m.terminalBlurred && c.ready && c.state.Status == "running"
 	glyphColor := composerLabelColor
 	if m.composerAnimating() {
 		glyphColor = composerRainbow[c.animationFrame]
 	}
-	cursor := s.composer(composer, c.huddle.Config, glyphColor, backgroundWorking)
+	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage())
 	view := s.view()
 	if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -110,6 +112,7 @@ func (s *screen) userMessageLines(text string, width int) []string {
 
 var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}        // #D9A441
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
+var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
 
 var composerRainbow = [...]ansi.RGBColor{
 	{R: 255, G: 92, B: 92},   // Red
@@ -133,7 +136,7 @@ func composerCursorLine(before, after string, width int) (content string, column
 	return before + ansi.Truncate(after, width-column, ""), column
 }
 
-func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, backgroundWorking bool) *tea.Cursor {
+func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, working bool, usage *contextUsage) *tea.Cursor {
 	gold := ansi.NewStyle().ForegroundColor(composerGold)
 	paint := func(text string) string {
 		if !s.styled {
@@ -164,7 +167,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 	}
 	y := v.y
 	if v.boxed {
-		s.composerTopBorder(config, glyphColor, backgroundWorking, paint)
+		s.composerTopBorder(config, glyphColor, working, paint)
 		y++
 	}
 	var cursor *tea.Cursor
@@ -198,48 +201,115 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 		s.line(prefix + content + suffix + paint(edge))
 	}
 	if v.boxed {
-		s.line(paint("╰" + strings.Repeat("━", s.width-2) + "╯"))
+		s.composerBorder("╰", "╯", s.composerContextLabel(usage), "", paint)
 	}
 	return cursor
 }
 
-func (s *screen) composerTopBorder(config *huddleConfig, glyphColor ansi.RGBColor, backgroundWorking bool, paint func(string) string) {
-	const topLeft, topRight = "╭━╾ ", " ╼"
-	const sparkle = "󰙴" // Nerd Font glyph from reference.txt.
-	const working = "[working]"
-	// Leave room for the label caps, one horizontal stroke, and the corner.
-	labelWidth := s.width - ansi.StringWidth(topLeft+topRight) - 2
-	var indicator, label string
-	if markerWidth := ansi.StringWidth(sparkle + " " + working); backgroundWorking && markerWidth <= labelWidth {
-		// Keep the working marker intact before fitting the model into the remaining space.
-		indicator, label = sparkle+" ", working
-		if _, model := composerModelLabel(config, labelWidth-markerWidth-1, ""); model != "" {
-			label += " " + model
-		}
+const composerLabelCapsWidth = 5
+
+func (s *screen) composerBorder(start, end, left, right string, paint func(string) string) {
+	gap := s.width - 2
+	if left != "" {
+		start = paint(start+"━╾ ") + left + paint(" ╼")
+		gap -= composerLabelCapsWidth + ansi.StringWidth(left)
 	} else {
-		indicator, label = composerModelLabel(config, labelWidth, sparkle+" ")
+		start = paint(start)
 	}
-	if label == "" {
-		s.line(paint("╭" + strings.Repeat("━", s.width-2) + "╮"))
-		return
+	if right != "" {
+		end = paint("╾ ") + right + paint(" ╼━"+end)
+		gap -= composerLabelCapsWidth + ansi.StringWidth(right)
+	} else {
+		end = paint(end)
 	}
-	tail := strings.Repeat("━", 1+labelWidth-ansi.StringWidth(indicator+label))
-	if s.styled {
-		if indicator != "" {
-			indicator = ansi.NewStyle().ForegroundColor(glyphColor).Styled(sparkle) + " "
-		}
-		label = ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(label)
-	}
-	s.line(paint(topLeft) + indicator + label + paint(topRight+tail+"╮"))
+	s.line(start + paint(strings.Repeat("━", gap)) + end)
 }
 
-func composerModelLabel(config *huddleConfig, width int, indicator string) (string, string) {
+func (s *screen) composerTopBorder(config *huddleConfig, glyphColor ansi.RGBColor, working bool, paint func(string) string) {
+	const sparkle = "󰙴" // Nerd Font glyph from reference.txt.
+	const chip = " "   // Nerd Font CPU icon.
+	const workingLabel = sparkle + " [working]"
+	// Reserve two corners and at least one stroke between the labels.
+	labelWidth := s.width - 3 - composerLabelCapsWidth
+	modelWidth := labelWidth
+	model := composerModelLabel(config, modelWidth)
+	var indicator string
+	if working {
+		glyphColor = composerAlertColor
+		if ansi.StringWidth(workingLabel) <= labelWidth {
+			indicator = workingLabel
+		} else if ansi.StringWidth(sparkle) <= labelWidth {
+			indicator = sparkle
+		}
+	} else if model != "" && ansi.StringWidth(sparkle)+composerLabelCapsWidth+2 <= labelWidth {
+		indicator = sparkle
+	}
+	if indicator != "" {
+		modelWidth -= composerLabelCapsWidth + ansi.StringWidth(indicator)
+		model = composerModelLabel(config, modelWidth)
+	}
+	if model != "" && ansi.StringWidth(chip+model) <= modelWidth {
+		model = chip + model
+	}
+	if s.styled {
+		if indicator != "" {
+			indicator = ansi.NewStyle().ForegroundColor(glyphColor).Styled(indicator)
+		}
+		if model != "" {
+			model = ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(model)
+		}
+	}
+	s.composerBorder("╭", "╮", indicator, model, paint)
+}
+
+func (s *screen) composerContextLabel(usage *contextUsage) string {
+	if usage == nil {
+		return ""
+	}
+	const minTrackCells, maxTrackCells = 8, 12
+	percent := usage.percent()
+	shown := math.Round(percent)
+	// Don't round up into the next color band.
+	if (shown == 20 || shown == 30 || shown == 40) && percent < shown {
+		shown--
+	}
+	value, marker := fmt.Sprintf("%.0f%%", shown), "◉"
+	if s.styled {
+		style := ansi.NewStyle()
+		switch {
+		case percent < 20:
+			style = style.ForegroundColor(composerLabelColor)
+		case percent < 30:
+			style = style.ForegroundColor(ansi.RGBColor{R: 255, G: 174, B: 66})
+		case percent < 40:
+			style = style.ForegroundColor(ansi.RGBColor{R: 217, G: 74, B: 72})
+		default:
+			style = style.ForegroundColor(composerAlertColor).Bold()
+		}
+		value, marker = style.Styled(value), style.Styled(marker)
+	}
+	width := s.width - 3 - composerLabelCapsWidth
+	trackCells := min(maxTrackCells, width-ansi.StringWidth(value)-1)
+	if trackCells < minTrackCells {
+		label := s.muted("Ctx") + " " + value
+		if ansi.StringWidth(label) > width {
+			return ""
+		}
+		return label
+	}
+	position := int(math.Round(min(100, percent) * float64(trackCells-1) / 100))
+	before := strings.Repeat("━", position)
+	after := strings.Repeat("━", trackCells-1-position)
+	return s.muted(before) + marker + s.muted(after) + " " + value
+}
+
+func composerModelLabel(config *huddleConfig, width int) string {
 	if config == nil || width < 2 {
-		return "", ""
+		return ""
 	}
 	model := strings.TrimSpace(plain(config.Model))
 	if model == "" {
-		return "", ""
+		return ""
 	}
 	name := model
 	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" {
@@ -249,17 +319,14 @@ func composerModelLabel(config *huddleConfig, width int, indicator string) (stri
 	if reasoning != "" {
 		reasoning = " · " + reasoning
 	}
-	// Keep the model visible: drop the indicator, reasoning, then provider as space shrinks.
-	if ansi.StringWidth(indicator+name+reasoning) <= width {
-		return indicator, name + reasoning
-	}
+	// Keep the model visible: drop reasoning, then provider as space shrinks.
 	if ansi.StringWidth(name+reasoning) <= width {
-		return "", name + reasoning
+		return name + reasoning
 	}
 	if ansi.StringWidth(name) <= width {
-		return "", name
+		return name
 	}
-	return "", ansi.Truncate(model, width, "…")
+	return ansi.Truncate(model, width, "…")
 }
 
 func (s *screen) view() tea.View {
