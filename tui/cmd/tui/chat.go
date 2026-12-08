@@ -91,6 +91,7 @@ type chatScreen struct {
 
 	composerTop          int
 	composerManualScroll bool
+	sidebarHidden        bool
 	showShortcuts        bool
 	shortcutsTop         int
 	palette              *chatPalette
@@ -441,6 +442,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	r := []rune(c.draft)
 	switch key.String() {
+	case "tab":
+		return m, toggleChatSidebar(m)
 	case "ctrl+d":
 		if c.draft == "" {
 			c.disconnect()
@@ -701,7 +704,7 @@ func (m model) chatView() tea.View {
 	logoReady := m.kittyLogo && m.kittyLogoReady
 	mainWidth := s.width
 	var sidebar []string
-	if s.width >= 75 && room > 0 && !fullPanel {
+	if !c.sidebarHidden && s.width >= 75 && room > 0 && !fullPanel {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
 		sidebar = c.huddleSidebar(s, logoReady)
 	}

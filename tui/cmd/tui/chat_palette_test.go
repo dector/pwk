@@ -143,8 +143,8 @@ func TestChatPaletteStyle(t *testing.T) {
 	lines := strings.Split(ansi.Strip(content), "\n")
 	blank := "┃" + strings.Repeat(" ", menuWidth-2) + "┃"
 	if len(lines) != 10 || !strings.HasPrefix(lines[0], "╭━╾ Huddle ╼") ||
-		lines[1] != blank || !strings.HasPrefix(lines[2], "┃   INPUT") || !strings.HasPrefix(lines[3], "┃   › Notes ›") ||
-		lines[4] != blank || !strings.HasPrefix(lines[5], "┃   MANAGE") || !strings.Contains(lines[6], "Huddle ›") ||
+		!strings.HasPrefix(lines[1], "┃   INPUT") || !strings.HasPrefix(lines[2], "┃   › Notes ›") ||
+		lines[3] != blank || !strings.HasPrefix(lines[4], "┃   TOOLS") || !strings.Contains(lines[5], "Bar ›") || !strings.Contains(lines[6], "Huddle ›") ||
 		lines[7] != blank || !strings.Contains(lines[8], "↑/↓ Select · / Search") {
 		t.Fatalf("expected title, grouped actions, and a spaced footer:\n%s", content)
 	}
@@ -153,14 +153,14 @@ func TestChatPaletteStyle(t *testing.T) {
 	}
 	const dim = "\x1b[38;2;92;92;92m"
 	const muted = "\x1b[38;2;125;125;125m"
-	if !strings.Contains(content, dim+"INPUT") || !strings.Contains(content, dim+"MANAGE") ||
+	if !strings.Contains(content, dim+"INPUT") || !strings.Contains(content, dim+"TOOLS") ||
 		!strings.Contains(content, dim+"h") || !strings.Contains(content, muted+"··") {
 		t.Fatalf("expected night-dark colors for groups, unselected hotkeys, and dots: %q", content)
 	}
 
 	m.height = 5
 	if compact := ansi.Strip(m.renderChatPalette(s, "")); !strings.Contains(compact, "Notes") || !strings.Contains(compact, "Huddle ›") || strings.Contains(compact, "↑/↓ Select") {
-		t.Fatalf("expected both actions and no footer when space is tight:\n%s", compact)
+		t.Fatalf("expected actions and no footer when space is tight:\n%s", compact)
 	}
 }
 
