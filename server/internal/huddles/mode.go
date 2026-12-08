@@ -74,7 +74,16 @@ func instructionDirs(cwd string) ([]string, error) {
 	}
 }
 
+type instructionSource struct {
+	Path  string `json:"path"`
+	Lines int    `json:"lines"`
+}
+
 func discoverInstructions(cwd, home string) (string, error) {
+	return scanInstructions(cwd, home, nil)
+}
+
+func scanInstructions(cwd, home string, sources *[]instructionSource) (string, error) {
 	cwd, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
 		return "", fmt.Errorf("resolving project directory: %w", err)
@@ -125,6 +134,10 @@ func discoverInstructions(cwd, home string) (string, error) {
 		}
 		prompt.WriteString(header)
 		prompt.WriteString(text)
+		if sources != nil {
+			lines := strings.Count(strings.TrimSuffix(string(data), "\n"), "\n") + 1
+			*sources = append(*sources, instructionSource{Path: filepath.Join(root.Name(), path), Lines: lines})
+		}
 		return nil
 	}
 

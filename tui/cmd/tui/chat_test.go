@@ -455,7 +455,7 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	c := &chatScreen{
 		huddle: huddle{Lifecycle: "created", Config: &huddleConfig{Model: "default-model"}},
-		preset: "Bare", ready: true, conn: &websocket.Conn{}, draft: "keep this draft", cursor: 4,
+		ready:  true, conn: &websocket.Conn{}, draft: "keep this draft", cursor: 4,
 	}
 	m := model{chat: c, width: 100, height: 24}
 	key := tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}
@@ -463,16 +463,16 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	if send == nil || c.pending == nil || c.pending.Type != "toggle_preset" || c.pending.Content != "" {
 		t.Fatalf("expected a dedicated toggle request, got %+v", c.pending)
 	}
-	if !strings.Contains(m.chatView().Content, "Preset: Bare · Ctrl+P to switch") {
-		t.Fatal("display should keep the last confirmed preset while switching")
+	if !strings.Contains(m.chatView().Content, "Model:      default-model") {
+		t.Fatal("display should keep the last confirmed model while switching")
 	}
 	m.updateSocket(writeResult{})
 	m.updateSocket(socketEvent{event: serverEvent{Type: "ack", RequestID: c.pending.RequestID}})
 	next := c.huddle
 	next.Config = &huddleConfig{Mode: "normal", Model: "sol", Tools: []string{"read", "bash", "edit", "write"}, ThinkingLevel: "medium"}
-	m.updateSocket(socketEvent{event: serverEvent{Type: "huddle", Huddle: next, Preset: "Basic"}})
+	m.updateSocket(socketEvent{event: serverEvent{Type: "huddle", Huddle: next}})
 	view := m.chatView().Content
-	for _, want := range []string{"Preset: Basic · Ctrl+P to switch", "Mode: normal", "Model: /sol", "Tools: read, bash, edit, write", "Reasoning: medium"} {
+	for _, want := range []string{"Model:      sol · medium", "Tools:      read, bash, edit, write"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("preview missing %q", want)
 		}

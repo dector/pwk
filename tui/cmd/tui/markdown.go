@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"charm.land/glamour/v2"
+	glamouransi "charm.land/glamour/v2/ansi"
 	"charm.land/glamour/v2/styles"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -22,12 +23,18 @@ type markdownCache struct {
 }
 
 func (c *markdownCache) prepare(width int, styled bool, messageCount int) {
+	c.prepareStyle(width, styled, messageCount, nil)
+}
+
+func (c *markdownCache) prepareStyle(width int, styled bool, messageCount int, customize func(*glamouransi.StyleConfig)) {
 	width = max(1, width)
 	if c.entries == nil || c.width != width || c.styled != styled {
 		*c = markdownCache{width: width, styled: styled, entries: make(map[int]markdownEntry)}
 		style := styles.DarkStyleConfig
 		if !styled {
 			style = styles.ASCIIStyleConfig
+		} else if customize != nil {
+			customize(&style)
 		}
 		// No terminal queries, outer padding, or syntax-highlighting work.
 		zero := uint(0)
@@ -46,6 +53,18 @@ func (c *markdownCache) prepare(width int, styled bool, messageCount int) {
 			delete(c.entries, index)
 		}
 	}
+}
+
+func (c *markdownCache) startHint(width int, styled bool) string {
+	const hint = "Type `/start` to start"
+	c.prepareStyle(len(hint), styled, 1, func(style *glamouransi.StyleConfig) {
+		blue, bold := "#6b98ff", true
+		style.Document.Color = &blue
+		style.Code.StylePrimitive = glamouransi.StylePrimitive{Color: &blue, Bold: &bold}
+	})
+	line := strings.TrimSpace(strings.Join(c.render(0, hint), " "))
+	line = ansi.Truncate(line, width, "…")
+	return strings.Repeat(" ", max(0, (width-ansi.StringWidth(line))/2)) + line
 }
 
 func (c *markdownCache) render(index int, content string) []string {

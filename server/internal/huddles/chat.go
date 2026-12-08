@@ -147,9 +147,10 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 }
 
 type huddleFrame struct {
-	Type   string `json:"type"`
-	Huddle Huddle `json:"huddle"`
-	Preset string `json:"preset,omitempty"`
+	Type    string          `json:"type"`
+	Huddle  Huddle          `json:"huddle"`
+	Preset  string          `json:"preset,omitempty"`
+	Startup *startupPreview `json:"startup,omitempty"`
 }
 
 func (h *Chat) configuredHuddle(ctx context.Context, uid string) (Huddle, error) {
@@ -311,7 +312,11 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		send(huddleFrame{Type: "huddle", Huddle: huddle, Preset: previewPreset(huddle)})
+		frame := huddleFrame{Type: "huddle", Huddle: huddle, Preset: previewPreset(huddle)}
+		if huddle.Lifecycle == "created" {
+			frame.Startup = previewStartup(*huddle.Config)
+		}
+		send(frame)
 		if snapshot != nil {
 			if id := snapshot.State.FinishedReplyID; !peek && id != 0 {
 				if err := sendSync(*snapshot); err != nil {

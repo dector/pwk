@@ -40,19 +40,19 @@ type helpCommand struct {
 	Description string `json:"description"`
 }
 type serverEvent struct {
-	Lifecycle    string        `json:"lifecycle"`
-	Commands     []helpCommand `json:"commands"`
-	Type         string        `json:"type"`
-	Huddle       huddle        `json:"huddle"`
-	Revision     uint64        `json:"revision"`
-	State        chatState     `json:"state"`
-	RequestID    string        `json:"requestId"`
-	SubmissionID string        `json:"submissionId"`
-	Code         string        `json:"code"`
-	Message      string        `json:"message"`
-	Content      string        `json:"content"`
-	Activity     string        `json:"activity"`
-	Preset       string        `json:"preset"`
+	Lifecycle    string          `json:"lifecycle"`
+	Commands     []helpCommand   `json:"commands"`
+	Type         string          `json:"type"`
+	Huddle       huddle          `json:"huddle"`
+	Revision     uint64          `json:"revision"`
+	State        chatState       `json:"state"`
+	RequestID    string          `json:"requestId"`
+	SubmissionID string          `json:"submissionId"`
+	Code         string          `json:"code"`
+	Message      string          `json:"message"`
+	Content      string          `json:"content"`
+	Activity     string          `json:"activity"`
+	Startup      *startupPreview `json:"startup"`
 }
 type command struct {
 	ReplyID   uint64 `json:"replyId,omitempty"`
@@ -76,7 +76,7 @@ type chatScreen struct {
 	infoScroll  int
 	state       chatState
 	activity    string
-	preset      string
+	startup     *startupPreview
 	revision    uint64
 	ready       bool
 	seenReplyID uint64 // Highest reply acknowledged on this connection.
@@ -91,6 +91,7 @@ type chatScreen struct {
 	notice      string
 	ghost       string
 	markdown    markdownCache
+	startHint   markdownCache
 
 	composerTop          int
 	composerManualScroll bool
@@ -220,6 +221,7 @@ func (c *chatScreen) disconnect() {
 	c.tools.loading = nil
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
+	c.startup = nil
 	c.seenReplyID = 0
 	c.animationFrame, c.animationPending = 0, false
 	c.stopComposerBusyTimer()
@@ -348,7 +350,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.activity = e.Activity
 		case "huddle":
 			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
-			c.huddle, c.preset = e.Huddle, e.Preset
+			c.huddle, c.startup = e.Huddle, e.Startup
 			for i := range m.huddles {
 				if m.huddles[i].UID == e.Huddle.UID {
 					m.huddles[i] = e.Huddle
@@ -818,11 +820,7 @@ func (m model) chatView() tea.View {
 		}
 	}
 	if c.huddle.Lifecycle == "created" && !fullPanel {
-		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
-		preview = append(preview, "", "Type /mode <mini|normal> for instructions; /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
-		for _, line := range preview {
-			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
-		}
+		lines = append(lines, m.startupLines(s, mainWidth)...)
 	}
 	if !fullPanel {
 		c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
@@ -911,13 +909,31 @@ func (m model) chatView() tea.View {
 		c.infoScroll = max(0, c.tools.selectedLine-min(2, max(0, room-1)))
 		c.tools.follow = false
 	}
+	status, notice := c.footerLines(s)
+	transcriptRoom := room
+	var feedback []string
+	if c.huddle.Lifecycle == "created" && !fullPanel && m.height >= 3 {
+		for _, line := range []string{status, notice} {
+			if line != "" {
+				feedback = append(feedback, line)
+			}
+		}
+		// Use the two reserved footer rows for the hint and its blank separator.
+		// On very short screens, keep status and notices visible instead.
+		if len(feedback) <= room {
+			transcriptRoom -= len(feedback)
+			status, notice = c.startHint.startHint(s.width, s.styled), ""
+		} else {
+			feedback = nil
+		}
+	}
 	if fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
 	} else {
-		c.scroll = min(c.scroll, max(0, len(lines)-room))
+		c.scroll = min(c.scroll, max(0, len(lines)-transcriptRoom))
 	}
 	end := max(0, len(lines)-c.scroll)
-	start := max(0, end-room)
+	start := max(0, end-transcriptRoom)
 	if fullPanel {
 		// Panels start at the top; chat keeps its bottom-anchored scroll position.
 		start = min(c.infoScroll, max(0, len(lines)-room))
@@ -925,7 +941,9 @@ func (m model) chatView() tea.View {
 	}
 	for row := 0; row < room; row++ {
 		var line string
-		if start+row < end {
+		if row >= transcriptRoom {
+			line = feedback[row-transcriptRoom]
+		} else if start+row < end {
 			line = lines[start+row]
 		}
 		if sidebar != nil {
@@ -943,45 +961,11 @@ func (m model) chatView() tea.View {
 		}
 		s.line(line)
 	}
-	status := c.state.Status
-	// The composer already signals whether the assistant is working.
-	if status == "idle" || status == "running" {
-		status = ""
-	}
-	if c.huddle.Lifecycle == "created" {
-		status = "Preview"
-	}
-	if !c.ready {
-		status = "offline"
-		if c.connecting {
-			status = "connecting"
-		}
-	}
-	if c.activity == "preparing" {
-		status = "preparing"
-	}
-	var statusParts []string
-	if status != "" {
-		statusParts = append(statusParts, status)
-	}
-	if c.ready && c.huddle.Lifecycle == "created" && c.preset != "" {
-		statusParts = append(statusParts, "Preset: "+c.preset, "Ctrl+P to switch")
-	}
-	if c.pending != nil {
-		if c.activity == "preparing" {
-			statusParts = append(statusParts, "validating settings and initializing")
-		} else {
-			statusParts = append(statusParts, "unacknowledged request (Ctrl+T retry)")
-		}
-	}
-	if c.state.Error != "" {
-		statusParts = append(statusParts, c.state.Error)
-	}
 	if m.height >= 3 {
-		s.line(s.accent(plain(strings.Join(statusParts, " · "))))
+		s.line(status)
 	}
 	if m.height >= 2 {
-		s.line(s.muted(plain(c.notice)))
+		s.line(notice)
 	}
 	glyphColor := composerLabelColor
 	if m.composerAnimating() {
@@ -999,4 +983,44 @@ func (m model) chatView() tea.View {
 		view.Cursor = cursor
 	}
 	return view
+}
+
+func (c *chatScreen) footerLines(s *screen) (string, string) {
+	status := c.state.Status
+	// The composer already signals whether the assistant is working.
+	if status == "idle" || status == "running" || status == "created" {
+		status = ""
+	}
+	if !c.ready {
+		status = "offline"
+		if c.connecting {
+			status = "connecting"
+		}
+	}
+	if c.activity == "preparing" {
+		status = "preparing"
+	}
+	var statusParts []string
+	if status != "" {
+		statusParts = append(statusParts, status)
+	}
+	if c.pending != nil {
+		if c.activity == "preparing" {
+			statusParts = append(statusParts, "validating settings and initializing")
+		} else {
+			statusParts = append(statusParts, "unacknowledged request (Ctrl+T retry)")
+		}
+	}
+	if c.state.Error != "" {
+		statusParts = append(statusParts, c.state.Error)
+	}
+	status = plain(strings.Join(statusParts, " · "))
+	notice := plain(c.notice)
+	if status != "" {
+		status = s.accent(status)
+	}
+	if notice != "" {
+		notice = s.muted(notice)
+	}
+	return status, notice
 }
