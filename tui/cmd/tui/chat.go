@@ -243,6 +243,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.notice = "Accepted"
 				if c.pending.Type == "add_tool" {
 					c.notice = "Tool enabled: " + c.pending.Tool
+				} else if c.pending.Type == "add_basic" {
+					c.notice = "Basic tools enabled: read, bash, edit, write"
 				}
 				c.pending = nil
 			}
@@ -388,11 +390,17 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else if text == "/help" {
 			kind = "help"
 		} else if parts[0] == "/+tool" {
-			if len(parts) != 2 || parts[1] != "read" {
-				c.notice = "Usage: /+tool read"
+			if len(parts) != 2 || (parts[1] != "read" && parts[1] != "bash" && parts[1] != "edit" && parts[1] != "write") {
+				c.notice = "Usage: /+tool <read|bash|edit|write>"
 				return m, nil
 			}
 			kind, tool = "add_tool", parts[1]
+		} else if parts[0] == "/++basic" {
+			if len(parts) != 1 {
+				c.notice = "Usage: /++basic"
+				return m, nil
+			}
+			kind = "add_basic"
 		} else if text == "/start" {
 			kind = "start"
 		} else if c.session.Lifecycle == "created" {
@@ -455,7 +463,7 @@ func (m model) chatView() tea.View {
 	var lines []string
 	if c.session.Lifecycle == "created" && !c.showInfo && !c.showHelp {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
-		preview = append(preview, "", "Type /set for model and reasoning settings; /+tool read to enable reading files; /start to start chatting.", "")
+		preview = append(preview, "", "Type /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
 		for _, line := range preview {
 			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
 		}

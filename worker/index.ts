@@ -4,7 +4,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { createReadTool } from "@earendil-works/pi-durable/tools";
+import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage } from "./sqlite.ts";
 import { createWorkerModels, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
 import { snapshot, type State } from "./state.ts";
@@ -93,8 +93,8 @@ async function activate(command: Command): Promise<Session> {
   let harness: Harness | undefined;
   try {
     const registry = createRegistry();
-    const readTool = createReadTool();
-    const workerTools = { name: "worker-tools", tools: [readTool] };
+    const tools = [createReadTool(), createBashTool(), createEditTool(), createWriteTool()];
+    const workerTools = { name: "worker-tools", tools };
     registry.install(workerTools);
     const catalog = { models };
     harness = await Harness.open(storage, {
@@ -110,7 +110,7 @@ async function activate(command: Command): Promise<Session> {
       model: { provider: config.provider, modelId: config.model },
       thinkingLevel: config.thinking_level,
       extensions: config.tools.length ? [workerTools] : [],
-      tools: config.tools.includes("read") ? [readTool] : [], cwd: config.cwd,
+      tools: tools.filter((tool) => config.tools.includes(tool.name)), cwd: config.cwd,
       // pi-durable renders instructions as its tagged system-prompt section.
       // Empty means no custom prompt, not an empty tagged section.
       instructions: config.system_prompt || null,
@@ -162,8 +162,8 @@ function parseConfig(input: unknown): Config {
   let url: URL;
   try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new CommandError("configuration", "base_url must be an HTTP(S) URL without credentials, query, or fragment");
-  if (!Array.isArray(value.tools) || value.tools.some((tool) => tool !== "read")) {
-    throw new CommandError("configuration", "tools must be an array containing only read");
+  if (!Array.isArray(value.tools) || value.tools.some((tool) => !["read", "bash", "edit", "write"].includes(tool))) {
+    throw new CommandError("configuration", "tools must be an array containing only read, bash, edit, write");
   }
   if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
   if (!Array.isArray(value.skills) || value.skills.length !== 0) throw new CommandError("configuration", "Only empty skills are supported");

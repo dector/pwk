@@ -119,7 +119,8 @@ func sessionHelp(requestID string, session Session) helpFrame {
 	if session.Lifecycle == "created" {
 		commands = append(commands,
 			helpCommand{Command: "/start", Description: "Start the session"},
-			helpCommand{Command: "/+tool read", Description: "Enable the read tool"})
+			helpCommand{Command: "/+tool <read|bash|edit|write>", Description: "Enable one basic tool"},
+			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
 	}
 	return helpFrame{Type: "help", RequestID: requestID, Lifecycle: session.Lifecycle, Commands: commands}
 }
@@ -366,7 +367,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
 			continue
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "help" && cmd.Type != "set") || ((cmd.Type == "submit" || cmd.Type == "set") && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "help" && cmd.Type != "set") || ((cmd.Type == "submit" || cmd.Type == "set") && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit and set require content; add_tool requires tool"})
 			continue
 		}
@@ -411,8 +412,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		h.setSettings(callCtx, uid, session, cmd, send)
 		return
 	}
-	if cmd.Type == "add_tool" {
-		if _, err := h.store.AddTool(callCtx, uid, strings.TrimSpace(cmd.Tool)); err != nil {
+	if cmd.Type == "add_tool" || cmd.Type == "add_basic" {
+		tools := []string{strings.TrimSpace(cmd.Tool)}
+		if cmd.Type == "add_basic" {
+			tools = []string{"read", "bash", "edit", "write"}
+		}
+		if _, err := h.store.AddTools(callCtx, uid, tools...); err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}

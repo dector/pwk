@@ -242,20 +242,36 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Session, error) 
 	return session, err
 }
 
-// AddTool atomically updates only created sessions, including when Start races it.
-func (s *Store) AddTool(ctx context.Context, uid, tool string) (Session, error) {
-	if tool != "read" {
-		return Session{}, &engine.Error{Code: "invalid_command", Message: "unsupported tool; available: read"}
+// AddTools atomically updates only created sessions, including when Start races it.
+func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Session, error) {
+	for _, tool := range tools {
+		switch tool {
+		case "read", "bash", "edit", "write":
+		default:
+			return Session{}, &engine.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write"}
+		}
+	}
+	encoded, err := json.Marshal(tools)
+	if err != nil {
+		return Session{}, err
 	}
 	now := time.Now().UTC().Format(timestampLayout)
 	session, err := scanSession(s.db.QueryRowContext(ctx, `
 		UPDATE sessions SET
-			config = CASE WHEN EXISTS (SELECT 1 FROM json_each(config, '$.tools') WHERE value = ?)
-				THEN config ELSE json_insert(config, '$.tools[#]', ?) END,
-			updated_at = CASE WHEN EXISTS (SELECT 1 FROM json_each(config, '$.tools') WHERE value = ?)
-				THEN updated_at ELSE ? END
-		WHERE uid = ? AND deleted_at IS NULL AND lifecycle = 'created' AND config IS NOT NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, tool, tool, tool, now, uid))
+			config = json_set(config, '$.tools', json((
+				SELECT json_group_array(value) FROM (
+					SELECT DISTINCT value FROM (
+						SELECT value FROM json_each(config, '$.tools')
+						UNION ALL SELECT value FROM json_each(?1)
+					)
+				)
+			))),
+			updated_at = CASE WHEN EXISTS (
+				SELECT 1 FROM json_each(?1) AS requested
+				WHERE NOT EXISTS (SELECT 1 FROM json_each(config, '$.tools') WHERE value = requested.value)
+			) THEN ?2 ELSE updated_at END
+		WHERE uid = ?3 AND deleted_at IS NULL AND lifecycle = 'created' AND config IS NOT NULL
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, string(encoded), now, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, lookupErr := s.Get(ctx, uid); lookupErr != nil {
 			return Session{}, lookupErr
