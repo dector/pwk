@@ -92,6 +92,8 @@ type chatScreen struct {
 	composerTop          int
 	composerManualScroll bool
 	sidebarHidden        bool
+	sidebarFocused       bool
+	sidebarDialog        bool
 	showShortcuts        bool
 	shortcutsTop         int
 	palette              *chatPalette
@@ -296,6 +298,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.pending = nil
 				c.help, c.helpState = e.Commands, e.Lifecycle
 				c.showHelp, c.showInfo, c.showTools, c.infoScroll = true, false, false, 0
+				c.blurSidebar()
 				c.notice = ""
 			}
 		case "notice":
@@ -390,10 +393,17 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.completing {
 		return m, nil
 	}
+	if c.sidebarDialog {
+		switch key.String() {
+		case "enter", "esc":
+			c.sidebarDialog = false
+		}
+		return m, nil
+	}
 	if c.palette != nil || key.String() == menuKey {
 		return m, m.updateChatPalette(key)
 	}
-	if m.handleShortcutKey(key) {
+	if m.handleShortcutKey(key) || m.handleSidebarKey(key.String()) {
 		return m, nil
 	}
 	draft, cursor := c.draft, c.cursor
@@ -442,8 +452,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	r := []rune(c.draft)
 	switch key.String() {
-	case "tab":
-		return m, toggleChatSidebar(m)
 	case "ctrl+d":
 		if c.draft == "" {
 			c.disconnect()
@@ -704,7 +712,7 @@ func (m model) chatView() tea.View {
 	logoReady := m.kittyLogo && m.kittyLogoReady
 	mainWidth := s.width
 	var sidebar []string
-	if !c.sidebarHidden && s.width >= 75 && room > 0 && !fullPanel {
+	if m.sidebarVisible(room) {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
 		sidebar = c.huddleSidebar(s, logoReady)
 	}
@@ -829,9 +837,15 @@ func (m model) chatView() tea.View {
 		}
 		if sidebar != nil {
 			line = ansi.Truncate(line, mainWidth, "…")
-			if row < len(sidebar) && sidebar[row] != "" {
+			var sidebarLine string
+			if c.sidebarFocused && row == room-1 {
+				sidebarLine = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
+			} else if row < len(sidebar) {
+				sidebarLine = sidebar[row]
+			}
+			if sidebarLine != "" {
 				line += strings.Repeat(" ", mainWidth+huddleSidebarGap-ansi.StringWidth(line))
-				line += ansi.Truncate(sidebar[row], huddleSidebarWidth, "…")
+				line += ansi.Truncate(sidebarLine, huddleSidebarWidth, "…")
 			}
 		}
 		s.line(line)
@@ -887,7 +901,9 @@ func (m model) chatView() tea.View {
 		view.Content = m.renderChatPalette(s, view.Content)
 	} else if c.showShortcuts {
 		view.Content = m.renderShortcutDialog(s, view.Content)
-	} else {
+	} else if c.sidebarDialog {
+		view.Content = m.renderSidebarDialog(s, view.Content)
+	} else if !c.sidebarFocused {
 		view.Cursor = cursor
 	}
 	return view

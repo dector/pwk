@@ -24,7 +24,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Restore draft", hotkey: "r", run: restoreDraft},
 	}}},
 	{label: "Bar", hotkey: "b", group: "TOOLS", submenu: &chatPaletteLevel{section: "Bar", items: []chatAction{
-		{label: "Focus", hotkey: "f", run: func(model) tea.Cmd { return nil }},
+		{label: "Focus", hotkey: "f", run: toggleSidebarFocus},
 		{label: "Toggle", hotkey: "t", run: toggleChatSidebar},
 	}}},
 	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{items: []chatAction{
@@ -148,13 +148,6 @@ func (m model) selectChatAction(item chatAction) tea.Cmd {
 	if item.run != nil {
 		return item.run(m)
 	}
-	c.palette = nil
-	return nil
-}
-
-func toggleChatSidebar(m model) tea.Cmd {
-	c := m.chat
-	c.sidebarHidden = !c.sidebarHidden
 	c.palette = nil
 	return nil
 }

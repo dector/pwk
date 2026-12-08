@@ -12,6 +12,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+? / F1", "Toggle this dialog"},
 	{"Ctrl+,", "Open chat actions"},
 	{"Tab", "Toggle sidebar"},
+	{"Shift+Tab", "Move focus to / from sidebar"},
 	{"Enter", "Send / open selected tool"},
 	{"Shift+Enter", "Insert a newline"},
 	{"↑ / ↓", "Move in draft / select a tool"},

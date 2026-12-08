@@ -186,6 +186,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.keepSelectionVisible()
+		if m.chat != nil && m.chat.sidebarFocused {
+			room, _ := m.chatLayout()
+			if !m.sidebarVisible(room) {
+				m.chat.blurSidebar()
+			}
+		}
 	case huddleCreated:
 		if m.form == nil {
 			return m, nil
@@ -205,7 +211,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
-			} else if !m.chat.showShortcuts && !m.chat.completing {
+			} else if !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
 				m.chat.insert(msg.Content)
 			}
 		} else if m.form != nil && !m.form.submitting {
@@ -269,8 +275,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd := m.loadHistorySelection()
 			return m, cmd
 		}
+	case tea.MouseClickMsg:
+		if m.chat != nil {
+			m.clickSidebar(msg)
+		}
 	case tea.MouseWheelMsg:
-		if m.chat != nil && m.chat.palette == nil {
+		if m.chat != nil && m.chat.palette == nil && !m.chat.sidebarDialog {
 			delta := 0
 			switch msg.Button {
 			case tea.MouseWheelUp:
