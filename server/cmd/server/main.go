@@ -52,10 +52,13 @@ func run() error {
 		return err
 	}
 	defer worker.Close()
-	mux := http.NewServeMux()
-	huddles.Register(mux, store, worker)
-	chat := huddles.RegisterChat(mux, store, worker)
+	api := http.NewServeMux()
+	huddles.Register(api, store, worker)
+	chat := huddles.RegisterChat(api, store, worker)
 	defer chat.Close()
+
+	mux := http.NewServeMux()
+	mux.Handle("/", requireProtocolVersion(api))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))

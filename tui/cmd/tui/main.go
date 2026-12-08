@@ -397,7 +397,7 @@ func run() error {
 	m := model{
 		config:    config,
 		serverURL: serverURL,
-		client:    &http.Client{Timeout: 10 * time.Second},
+		client:    &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
 		loading:   true,
 		kittyLogo: kittyLogoSupported(),
 		width:     80,

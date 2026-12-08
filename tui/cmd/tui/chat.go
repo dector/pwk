@@ -205,7 +205,7 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		conn, _, err := websocket.Dial(dialCtx, endpoint, nil)
+		conn, _, err := websocket.Dial(dialCtx, endpoint, &websocket.DialOptions{HTTPClient: m.client})
 		if conn != nil {
 			conn.SetReadLimit(16 << 20)
 			// Also cover a successful dial whose result arrives after leaving
