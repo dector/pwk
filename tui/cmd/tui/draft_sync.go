@@ -30,7 +30,6 @@ type draftSyncState struct {
 	revision int64
 	pending  bool
 	conflict *draftVersion
-	err      error
 	job      *draftSyncJob
 }
 
@@ -74,14 +73,8 @@ func (m model) newDraftSyncJob(c *chatScreen, put bool) *draftSyncJob {
 	if m.draftStore == "" || c.huddle.UID == "" || s.job != nil || c.draftErr != nil && !c.draftDirty {
 		return nil
 	}
-	if put {
-		if !s.pending || s.conflict != nil {
-			return nil
-		}
-		if len(c.draft) > maxDraftText {
-			s.err = fmt.Errorf("draft exceeds the 64 KiB sync limit")
-			return nil
-		}
+	if put && (!s.pending || s.conflict != nil || len(c.draft) > maxDraftText) {
+		return nil
 	}
 	job := &draftSyncJob{
 		uid: c.huddle.UID, put: put, text: c.draft, revision: s.revision, done: make(chan draftSyncResult, 1),
@@ -147,7 +140,7 @@ func (m *model) finishDraftSync(result draftSyncResult) {
 		return
 	}
 	s := &c.draftSync
-	s.job, s.err = nil, result.err
+	s.job = nil
 	if result.err != nil {
 		return
 	}
@@ -213,20 +206,12 @@ func (m *model) flushDrafts() {
 	}
 }
 
-func (s draftSyncState) status(text string) string {
+func (s draftSyncState) warning(text string) string {
 	switch {
 	case s.conflict != nil:
 		return "Draft conflict"
 	case len(text) > maxDraftText && s.pending:
 		return "Draft too large to sync"
-	case s.job != nil && s.pending:
-		return "Syncing draft…"
-	case s.err != nil && s.pending:
-		return "Draft not synced"
-	case s.pending:
-		return "Draft waiting to sync"
-	case s.revision != 0 && text != "":
-		return "Draft synced"
 	default:
 		return ""
 	}

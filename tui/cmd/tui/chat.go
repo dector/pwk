@@ -819,8 +819,22 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 	if u := c.visibleContextUsage(); u != nil {
 		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), u.percent())
 	}
+	heading := s.galaxyLogo(logoReady) + " " + s.pwkWordmark()
+	var syncIndicator string
+	switch {
+	case c.draftSync.job != nil && c.draftSync.job.put:
+		syncIndicator = s.muted("Syncing...")
+	case c.draftSync.pending:
+		syncIndicator = "*"
+		if s.styled {
+			syncIndicator = ansi.NewStyle(2).ForegroundColor(ansi.BrightBlack).Styled(syncIndicator)
+		}
+	}
+	if gap := huddleSidebarWidth - ansi.StringWidth(heading) - ansi.StringWidth(syncIndicator); syncIndicator != "" && gap > 0 {
+		heading += strings.Repeat(" ", gap) + syncIndicator
+	}
 	return []string{
-		s.galaxyLogo(logoReady) + " " + s.pwkWordmark(),
+		heading,
 		"",
 		field("ID", c.huddle.UID),
 		field("Cwd", c.huddle.CWD),
@@ -1053,11 +1067,11 @@ func (c *chatScreen) footerLines(s *screen) (string, string) {
 	}
 	status = plain(strings.Join(statusParts, " · "))
 	notice := plain(c.notice)
-	if syncStatus := c.draftSync.status(c.draft); syncStatus != "" {
+	if warning := c.draftSync.warning(c.draft); warning != "" {
 		if notice == "" {
-			notice = syncStatus
+			notice = warning
 		} else {
-			notice = syncStatus + " · " + notice
+			notice = warning + " · " + notice
 		}
 	}
 	if c.draftErr != nil {
