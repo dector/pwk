@@ -393,9 +393,11 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	r := []rune(c.draft)
 	switch key.String() {
-	case "ctrl+c":
-		c.disconnect()
-		return m, tea.Quit
+	case "ctrl+d":
+		if c.draft == "" {
+			c.disconnect()
+			return m, tea.Quit
+		}
 	case "ctrl+q":
 		c.disconnect()
 		m.chat = nil
@@ -427,8 +429,14 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if c.cursor < len(r) {
 			c.draft = string(r[:c.cursor]) + string(r[c.cursor+1:])
 		}
-	case "ctrl+u":
+	case "ctrl+k":
+		end := draftLineEnd(r, c.cursor)
+		c.draft = string(r[:c.cursor]) + string(r[end:])
+	case "ctrl+w":
+		c.deletePreviousWord(r)
+	case "ctrl+c", "ctrl+u":
 		c.draft, c.cursor = "", 0
+		c.composerTop, c.composerManualScroll = 0, false
 	case "enter", "ctrl+t", "ctrl+p", "esc":
 		if key.String() == "ctrl+p" && c.session.Lifecycle != "created" {
 			c.notice = "Presets can only be switched before /start"
@@ -790,7 +798,7 @@ func (m model) chatView() tea.View {
 		if c.showTools {
 			s.help("↑/↓", "select", "Enter", "result", "Esc", "close", "PgUp/Dn/Wheel", "scroll", "Ctrl+Q", "back")
 		} else {
-			s.help("Enter", "send", "Shift+Enter", "newline", "/help", "commands", "/info", "info", "/tools", "tool results", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll", "Ctrl+C", "quit")
+			s.help("Enter", "send", "Shift+Enter", "newline", "Ctrl+C", "clear", "Ctrl+D", "quit if empty", "/help", "commands", "/info", "info", "/tools", "tool results", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll")
 		}
 	}
 	return s.view()

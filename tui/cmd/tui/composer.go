@@ -29,13 +29,30 @@ func (c *chatScreen) insert(text string) {
 	c.composerManualScroll = false
 }
 
-func (c *chatScreen) moveDraftCursor(r []rune, key string) {
-	start, end := c.cursor, c.cursor
-	for start > 0 && r[start-1] != '\n' {
-		start--
-	}
+func draftLineEnd(r []rune, end int) int {
 	for end < len(r) && r[end] != '\n' {
 		end++
+	}
+	return end
+}
+
+func (c *chatScreen) deletePreviousWord(r []rune) {
+	start := c.cursor
+	// Skip trailing whitespace, then delete the preceding whitespace-delimited word.
+	for start > 0 && unicode.IsSpace(r[start-1]) {
+		start--
+	}
+	for start > 0 && !unicode.IsSpace(r[start-1]) {
+		start--
+	}
+	c.draft = string(r[:start]) + string(r[c.cursor:])
+	c.cursor = start
+}
+
+func (c *chatScreen) moveDraftCursor(r []rune, key string) {
+	start, end := c.cursor, draftLineEnd(r, c.cursor)
+	for start > 0 && r[start-1] != '\n' {
+		start--
 	}
 	column := c.cursor - start
 	switch key {
@@ -55,11 +72,7 @@ func (c *chatScreen) moveDraftCursor(r []rune, key string) {
 	case "down":
 		if end < len(r) {
 			start = end + 1
-			end = start
-			for end < len(r) && r[end] != '\n' {
-				end++
-			}
-			c.cursor = min(start+column, end)
+			c.cursor = min(start+column, draftLineEnd(r, start))
 		}
 	}
 	c.composerManualScroll = false

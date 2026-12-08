@@ -97,3 +97,49 @@ func TestChatComposerViewport(t *testing.T) {
 		}
 	}
 }
+
+func TestChatComposerDeleteShortcuts(t *testing.T) {
+	for _, tc := range []struct {
+		name, draft, want  string
+		key                rune
+		cursor, wantCursor int
+	}{
+		{"kill to line end", "first\n界tail\nlast", "first\n界\nlast", 'k', 7, 7},
+		{"keep the newline", "one\ntwo", "one\ntwo", 'k', 3, 3},
+		{"delete word prefix", "one 界界tail", "one tail", 'w', 6, 4},
+		{"skip trailing whitespace", "one 界界\u2003 rest", "one rest", 'w', 8, 4},
+		{"start of draft", "one", "one", 'w', 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &chatScreen{draft: tc.draft, cursor: tc.cursor}
+			m := model{chat: c}
+			_, cmd := m.Update(tea.KeyPressMsg{Code: tc.key, Mod: tea.ModCtrl})
+			if cmd != nil || c.draft != tc.want || c.cursor != tc.wantCursor {
+				t.Fatalf("got draft=%q cursor=%d; want %q at %d", c.draft, c.cursor, tc.want, tc.wantCursor)
+			}
+		})
+	}
+}
+
+func TestChatComposerClearAndQuitShortcuts(t *testing.T) {
+	c := &chatScreen{draft: " \n", cursor: 2, ready: true, composerTop: 1, composerManualScroll: true}
+	m := model{chat: c}
+	ctrlD := tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}
+	if _, cmd := m.Update(ctrlD); cmd != nil || !c.ready || c.draft != " \n" {
+		t.Fatal("Ctrl+D should do nothing when the draft contains text, including whitespace")
+	}
+	ctrlC := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	if _, cmd := m.Update(ctrlC); cmd != nil || !c.ready || c.draft != "" || c.cursor != 0 || c.composerTop != 0 || c.composerManualScroll {
+		t.Fatal("Ctrl+C should clear the composer without disconnecting or quitting")
+	}
+	if _, cmd := m.Update(ctrlC); cmd != nil || !c.ready {
+		t.Fatal("Ctrl+C should not quit even when the draft is empty")
+	}
+	_, cmd := m.Update(ctrlD)
+	if cmd == nil || c.ready {
+		t.Fatal("Ctrl+D should disconnect and quit when the draft is empty")
+	}
+	if msg := cmd(); msg != (tea.QuitMsg{}) {
+		t.Fatalf("expected a quit message, got %T", msg)
+	}
+}
