@@ -1,0 +1,99 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/coder/websocket"
+)
+
+func TestChatComposerNewlineAndSubmit(t *testing.T) {
+	c := &chatScreen{draft: "界world", cursor: 1, ready: true, conn: &websocket.Conn{}}
+	m := model{chat: c, width: 80, height: 24}
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
+	if cmd != nil || c.pending != nil || c.draft != "界\nworld" || c.cursor != 2 {
+		t.Fatalf("Shift+Enter should only insert a newline: draft=%q cursor=%d pending=%+v", c.draft, c.cursor, c.pending)
+	}
+	_, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil || c.pending == nil || c.pending.Type != "submit" || c.pending.Content != "界\nworld" {
+		t.Fatalf("Enter should submit the multiline draft: pending=%+v", c.pending)
+	}
+}
+
+func TestChatComposerMultilinePasteAndEdit(t *testing.T) {
+	c := &chatScreen{}
+	m := model{chat: c}
+	m.Update(tea.PasteMsg{Content: "abc\r\n界x\n\x1b[31mlast\x1b[0m\a"})
+	if c.draft != "abc\n界x\nlast " {
+		t.Fatalf("paste should preserve newlines and sanitize controls, got %q", c.draft)
+	}
+	for _, tc := range []struct {
+		key rune
+		pos int
+	}{
+		{tea.KeyUp, 6},
+		{tea.KeyHome, 4},
+		{tea.KeyUp, 0},
+		{tea.KeyDown, 4},
+		{tea.KeyEnd, 6},
+	} {
+		m.Update(tea.KeyPressMsg{Code: tc.key})
+		if c.cursor != tc.pos {
+			t.Fatalf("after %v: cursor=%d, want %d", tc.key, c.cursor, tc.pos)
+		}
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
+	if c.draft != "abc\n界xlast " {
+		t.Fatalf("deleting a newline should join its lines, got %q", c.draft)
+	}
+}
+
+func TestChatComposerViewport(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := &chatScreen{}
+	m := model{chat: c, width: 20, height: 24}
+	c.insert("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7")
+	if view := m.View().Content; strings.Count(view, "┃ line ") != 7 || strings.ContainsAny(view, "▓░") {
+		t.Fatalf("seven lines should fit without a scrollbar:\n%s", view)
+	}
+	c.insert("\nline 8\nline 9\nline 10")
+	view := m.View().Content
+	if strings.Count(view, "┃ line ") != 7 || strings.Contains(view, "┃ line 3 ") ||
+		!strings.Contains(view, "┃ line 4"+strings.Repeat(" ", 11)+"░") ||
+		!strings.Contains(view, "┃ line 10▏"+strings.Repeat(" ", 9)+"▓") {
+		t.Fatalf("composer should show the last seven rows and a bottom-aligned thumb:\n%s", view)
+	}
+	_, _, v := m.chatLayout()
+	m.Update(tea.MouseWheelMsg{Y: v.y + 1, Button: tea.MouseWheelUp})
+	if view := m.View().Content; !strings.Contains(view, "┃ line 1"+strings.Repeat(" ", 11)+"▓") || strings.Contains(view, "line 10") {
+		t.Fatalf("wheel over composer should reveal the first rows without moving the cursor:\n%s", view)
+	}
+	m.Update(tea.MouseWheelMsg{Y: v.y - 3, Button: tea.MouseWheelUp})
+	if c.scroll != 3 || c.composerTop != 0 {
+		t.Fatal("wheel outside the composer should scroll the transcript")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	if view := m.View().Content; !strings.Contains(view, "┃ line 9▏") {
+		t.Fatalf("navigating the draft should bring the cursor back into view:\n%s", view)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	if view := m.View().Content; !strings.Contains(view, "┃ ▏line 1") {
+		t.Fatalf("moving to the start of the draft should scroll to the first row:\n%s", view)
+	}
+	for height := 1; height <= 16; height++ {
+		for _, width := range []int{1, 4, 5, 20} {
+			m.height, m.width = height, width
+			view := m.View().Content
+			if strings.Count(view, "\n") != height || !strings.Contains(view, "▏") {
+				t.Fatalf("at %dx%d: composer should fit and keep the cursor visible:\n%s", width, height, view)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if ansi.StringWidth(line) > width {
+					t.Fatalf("at %dx%d: line too wide: %q", width, height, line)
+				}
+			}
+		}
+	}
+}

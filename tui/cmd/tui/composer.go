@@ -1,0 +1,119 @@
+package main
+
+import (
+	"strings"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+const maxComposerRows = 7
+
+func (c *chatScreen) insert(text string) {
+	text = strings.ReplaceAll(ansi.Strip(text), "\r\n", "\n")
+	text = strings.Map(func(r rune) rune {
+		if r == '\r' {
+			return '\n'
+		}
+		if r != '\n' && unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
+	if text == "" {
+		return
+	}
+	r := []rune(c.draft)
+	c.draft = string(r[:c.cursor]) + text + string(r[c.cursor:])
+	c.cursor += len([]rune(text))
+	c.composerManualScroll = false
+}
+
+func (c *chatScreen) moveDraftCursor(r []rune, key string) {
+	start, end := c.cursor, c.cursor
+	for start > 0 && r[start-1] != '\n' {
+		start--
+	}
+	for end < len(r) && r[end] != '\n' {
+		end++
+	}
+	column := c.cursor - start
+	switch key {
+	case "home":
+		c.cursor = start
+	case "end":
+		c.cursor = end
+	case "up":
+		if start > 0 {
+			prevEnd := start - 1
+			start = prevEnd
+			for start > 0 && r[start-1] != '\n' {
+				start--
+			}
+			c.cursor = min(start+column, prevEnd)
+		}
+	case "down":
+		if end < len(r) {
+			start = end + 1
+			end = start
+			for end < len(r) && r[end] != '\n' {
+				end++
+			}
+			c.cursor = min(start+column, end)
+		}
+	}
+	c.composerManualScroll = false
+}
+
+type composerViewport struct {
+	lines                   []string
+	cursorRow, cursorColumn int // Column is a byte offset within the cursor row.
+	top, rows               int
+	y, height               int // Screen coordinates, including borders.
+	boxed                   bool
+}
+
+func (m model) chatLayout() (headerRows, room int, v composerViewport) {
+	c := m.chat
+	height := max(1, m.height)
+	footerRows := min(height, 4) // Status, notice, one composer row, and help.
+	v.boxed = m.width >= 5 && height >= 7
+	if v.boxed {
+		footerRows += 2
+	}
+	// Keep the header and at least one transcript row when there's room for both.
+	minTranscript := 0
+	if height >= 2+footerRows+1 {
+		headerRows, minTranscript = 2, 1
+	}
+	maxRows := min(maxComposerRows, height-headerRows-footerRows-minTranscript+1)
+	v.lines = strings.Split(c.draft, "\n")
+	v.rows = min(maxRows, len(v.lines))
+	before := string([]rune(c.draft)[:c.cursor])
+	v.cursorRow = strings.Count(before, "\n")
+	v.cursorColumn = len(before) - strings.LastIndexByte(before, '\n') - 1
+	v.top = min(c.composerTop, len(v.lines)-v.rows)
+	// Wheel scrolling can look past the cursor until the next draft edit or move.
+	if !c.composerManualScroll {
+		v.top = clamp(v.top, max(0, v.cursorRow-v.rows+1), v.cursorRow)
+	}
+	room = height - headerRows - footerRows - (v.rows - 1)
+	v.height = v.rows
+	if v.boxed {
+		v.height += 2
+	}
+	v.y = headerRows + room + min(2, height-1) // Status and notice, if visible.
+	return headerRows, room, v
+}
+
+func clamp(value, low, high int) int { return min(max(value, low), high) }
+
+func (m model) scrollChatAt(y, delta int) {
+	_, _, v := m.chatLayout()
+	if y >= v.y && y < v.y+v.height && len(v.lines) > v.rows {
+		m.chat.composerTop = clamp(v.top+delta, 0, len(v.lines)-v.rows)
+		m.chat.composerManualScroll = true
+		return
+	}
+	m.chat.scrollBy(delta)
+}

@@ -86,6 +86,9 @@ type chatScreen struct {
 	ghost      string
 	markdown   markdownCache
 
+	composerTop          int
+	composerManualScroll bool
+
 	pulseFrame   int
 	pulsePending bool
 }
@@ -341,12 +344,6 @@ func newRequestID() string {
 	b[8] = b[8]&63 | 128
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
-func (c *chatScreen) insert(text string) {
-	r := []rune(c.draft)
-	text = plain(text)
-	c.draft = string(r[:c.cursor]) + text + string(r[c.cursor:])
-	c.cursor += len([]rune(text))
-}
 
 // Positive lines scroll down; chat offsets are measured from the bottom.
 func (c *chatScreen) scrollBy(lines int) {
@@ -359,6 +356,12 @@ func (c *chatScreen) scrollBy(lines int) {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
+	draft, cursor := c.draft, c.cursor
+	defer func() {
+		if c.draft != draft || c.cursor != cursor {
+			c.composerManualScroll = false
+		}
+	}()
 	if key.String() == "esc" && (c.showInfo || c.showHelp || c.showTools) {
 		c.showInfo, c.showHelp, c.showTools = false, false, false
 		return m, nil
@@ -407,9 +410,13 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.cursor = max(0, c.cursor-1)
 	case "right":
 		c.cursor = min(len(r), c.cursor+1)
-	case "home", "ctrl+a":
+	case "up", "down", "home", "end":
+		c.moveDraftCursor(r, key.String())
+	case "shift+enter":
+		c.insert("\n")
+	case "ctrl+a":
 		c.cursor = 0
-	case "end", "ctrl+e":
+	case "ctrl+e":
 		c.cursor = len(r)
 	case "backspace":
 		if c.cursor > 0 {
@@ -609,16 +616,8 @@ func (c *chatScreen) sessionSidebar(s *screen) []string {
 func (m model) chatView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
-	// Reserve composer and status space even in a short terminal.
-	headerRows, footerRows := 2, 4
-	boxedComposer := s.width >= 5 && m.height >= 7
-	if boxedComposer {
-		footerRows += 2
-	}
-	if m.height < headerRows+footerRows+1 {
-		headerRows = 0
-	}
-	room := max(0, m.height-headerRows-footerRows)
+	headerRows, room, composer := m.chatLayout()
+	c.composerTop = composer.top
 	fullPanel := c.showInfo || c.showHelp || c.showTools
 	mainWidth := s.width
 	var sidebar []string
@@ -781,9 +780,8 @@ func (m model) chatView() tea.View {
 	if m.height >= 2 {
 		s.line(s.muted(plain(c.notice)))
 	}
-	draft := []rune(c.draft)
 	backgroundWorking := m.terminalBlurred && c.ready && c.state.Status == "running"
-	s.composer(string(draft[:c.cursor]), string(draft[c.cursor:]), boxedComposer, c.session.Config, c.pulseFrame, backgroundWorking)
+	s.composer(composer, c.session.Config, c.pulseFrame, backgroundWorking)
 	if m.height >= 4 {
 		escape := "interrupt"
 		if c.showInfo || c.showHelp || c.showTools {
@@ -792,7 +790,7 @@ func (m model) chatView() tea.View {
 		if c.showTools {
 			s.help("↑/↓", "select", "Enter", "result", "Esc", "close", "PgUp/Dn/Wheel", "scroll", "Ctrl+Q", "back")
 		} else {
-			s.help("Enter", "send", "/help", "commands", "/info", "info", "/tools", "tool results", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll", "Ctrl+C", "quit")
+			s.help("Enter", "send", "Shift+Enter", "newline", "/help", "commands", "/info", "info", "/tools", "tool results", "Esc", escape, "Ctrl+R", "reconnect", "Ctrl+Q", "back", "PgUp/Dn/Wheel", "scroll", "Ctrl+C", "quit")
 		}
 	}
 	return s.view()

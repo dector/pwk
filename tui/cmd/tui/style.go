@@ -98,29 +98,18 @@ func composerLabelColor(frame int) ansi.RGBColor {
 	return ansi.RGBColor{R: mix(muted.R, composerGold.R), G: mix(muted.G, composerGold.G), B: mix(muted.B, composerGold.B)}
 }
 
-func (s *screen) composer(before, after string, boxed bool, config *sessionConfig, pulseFrame int, backgroundWorking bool) {
-	prefix := "> "
-	if boxed || s.width <= 2 {
-		prefix = ""
-	}
-	available := s.width - len(prefix)
-	if boxed {
-		available -= 4 // Two borders and one space on each side.
-	}
-	// Keep the cursor visible without wrapping.
-	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-(available-1)), "")
-	if ansi.StringWidth(before) > available-1 {
+func composerCursorLine(before, after, caret string, width int) string {
+	// Keep the cursor visible without wrapping long lines.
+	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-(width-1)), "")
+	if ansi.StringWidth(before) > width-1 {
 		// The cut landed inside a wide grapheme. Drop it to make room for the cursor.
 		first, _ := ansi.FirstGraphemeCluster(before, ansi.GraphemeWidth)
 		before = before[len(first):]
 	}
-	remaining := available - ansi.StringWidth(before) - 1
-	after = ansi.Truncate(after, remaining, "")
-	if !boxed {
-		s.line(prefix + before + s.accent("▏") + after)
-		return
-	}
+	return before + caret + ansi.Truncate(after, width-ansi.StringWidth(before)-1, "")
+}
 
+func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame int, backgroundWorking bool) {
 	gold := ansi.NewStyle().ForegroundColor(composerGold)
 	paint := func(text string) string {
 		if !s.styled {
@@ -128,8 +117,60 @@ func (s *screen) composer(before, after string, boxed bool, config *sessionConfi
 		}
 		return gold.Styled(text)
 	}
+	prefix, suffix, caret := "> ", "", s.accent("▏")
+	available := s.width
+	scrollbar := len(v.lines) > v.rows && s.width > 1
+	if v.boxed {
+		prefix, suffix, caret = paint("┃ "), paint(" "), paint("▏")
+		available -= 4 // Two borders and one space on each side.
+	} else {
+		if scrollbar {
+			available--
+		}
+		if available <= 2 {
+			prefix = ""
+		}
+		available -= len(prefix)
+	}
+
+	thumbStart, thumbSize := 0, 0
+	if scrollbar {
+		thumbSize = max(1, v.rows*v.rows/len(v.lines))
+		thumbStart = v.top * (v.rows - thumbSize) / (len(v.lines) - v.rows)
+	}
+	if v.boxed {
+		s.composerTopBorder(config, pulseFrame, backgroundWorking, paint)
+	}
+	for row := 0; row < v.rows; row++ {
+		index := v.top + row
+		line := v.lines[index]
+		var content string
+		if index == v.cursorRow {
+			content = composerCursorLine(line[:v.cursorColumn], line[v.cursorColumn:], caret, available)
+		} else {
+			content = ansi.Truncate(line, available, "")
+		}
+		edge := ""
+		if scrollbar {
+			edge = "░"
+			if row >= thumbStart && row < thumbStart+thumbSize {
+				edge = "▓"
+			}
+		} else if v.boxed {
+			edge = "┃"
+		}
+		if edge != "" {
+			content += strings.Repeat(" ", available-ansi.StringWidth(content))
+		}
+		s.line(prefix + content + suffix + paint(edge))
+	}
+	if v.boxed {
+		s.line(paint("╰" + strings.Repeat("━", s.width-2) + "╯"))
+	}
+}
+
+func (s *screen) composerTopBorder(config *sessionConfig, pulseFrame int, backgroundWorking bool, paint func(string) string) {
 	rule := strings.Repeat("━", s.width-2)
-	padding := strings.Repeat(" ", max(0, remaining-ansi.StringWidth(after)))
 	const topLeft, topRight = "╭━╾ ", " ╼"
 	// Leave room for the label caps, one horizontal stroke, and the corner.
 	labelWidth := s.width - ansi.StringWidth(topLeft+topRight) - 2
@@ -154,8 +195,6 @@ func (s *screen) composer(before, after string, boxed bool, config *sessionConfi
 	} else {
 		s.line(paint("╭" + rule + "╮"))
 	}
-	s.line(paint("┃ ") + before + paint("▏") + after + padding + paint(" ┃"))
-	s.line(paint("╰" + rule + "╯"))
 }
 
 func composerModelLabel(config *sessionConfig, width int, indicator string) (string, string) {

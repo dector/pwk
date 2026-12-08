@@ -169,9 +169,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.chat != nil {
 			switch msg.Button {
 			case tea.MouseWheelUp:
-				m.chat.scrollBy(-3)
+				m.scrollChatAt(msg.Y, -3)
 			case tea.MouseWheelDown:
-				m.chat.scrollBy(3)
+				m.scrollChatAt(msg.Y, 3)
 			}
 		}
 	case tea.KeyPressMsg:
