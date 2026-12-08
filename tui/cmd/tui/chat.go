@@ -658,16 +658,19 @@ func (m model) chatView() tea.View {
 				appendNotice(c.session.Notices[noticeIndex])
 				noticeIndex++
 			}
-			label := "[" + plain(message.Role) + "]"
-			switch message.Role {
-			case "user":
-				label = s.bold(label)
-			case "assistant":
-				label = s.accent(label)
-			default:
-				label = s.muted(label)
+			toolOnly := message.Role == "assistant" && message.Content == "" && message.Thinking == "" && len(message.ToolCalls) > 0
+			if !toolOnly {
+				label := "[" + plain(message.Role) + "]"
+				switch message.Role {
+				case "user":
+					label = s.bold(label)
+				case "assistant":
+					label = s.accent(label)
+				default:
+					label = s.muted(label)
+				}
+				lines = append(lines, label)
 			}
-			lines = append(lines, label)
 			if message.Role == "assistant" {
 				if message.Thinking != "" {
 					for _, line := range strings.Split(plain(message.Thinking), "\n") {
@@ -679,7 +682,11 @@ func (m model) chatView() tea.View {
 						lines = append(lines, "")
 					}
 				}
-				lines = append(lines, c.markdown.render(index, message.Content)...)
+				if message.Content == "" && len(message.ToolCalls) > 0 {
+					delete(c.markdown.entries, index)
+				} else {
+					lines = append(lines, c.markdown.render(index, message.Content)...)
+				}
 			} else {
 				delete(c.markdown.entries, index)
 				for _, line := range strings.Split(message.Content, "\n") {
@@ -688,7 +695,7 @@ func (m model) chatView() tea.View {
 				}
 			}
 			for _, call := range message.ToolCalls {
-				lines = append(lines, toolCallLines(call, mainWidth)...)
+				lines = append(lines, s.toolSummaryLines(call, mainWidth)...)
 			}
 			lines = append(lines, "")
 		}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -211,6 +212,50 @@ func toolTextLines(text string, width int) []string {
 	var lines []string
 	for _, line := range strings.Split(text, "\n") {
 		lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, width), true), "\n")...)
+	}
+	return lines
+}
+
+// The transcript shows a compact summary. Full arguments stay in /tools.
+func (s *screen) toolSummaryLines(call toolCall, width int) []string {
+	var marker string
+	switch call.Status {
+	case "pending", "running", "sleeping", "waiting":
+		marker = "·"
+	case "succeeded":
+		marker = "✓"
+	case "failed", "interrupted":
+		marker = "✗"
+	default:
+		marker = "?"
+	}
+
+	label := marker + " "
+	var timeout float64
+	if json.Unmarshal(call.Arguments["timeout"], &timeout) == nil && timeout > 0 {
+		label += "[" + strconv.FormatFloat(timeout, 'g', -1, 64) + "s] "
+	}
+	label += plain(call.Name)
+	arg := func(key string) string {
+		var value string
+		if json.Unmarshal(call.Arguments[key], &value) != nil {
+			return ""
+		}
+		return strings.TrimSpace(plain(value))
+	}
+	if call.Name == "read" || call.Name == "write" || call.Name == "edit" {
+		if path := arg("path"); path != "" {
+			label += " " + path
+		}
+	}
+	mutedLine := func(text string) string {
+		return s.muted(ansi.Truncate(text, width, "…"))
+	}
+	lines := []string{mutedLine(label)}
+	if call.Name == "bash" {
+		if command := arg("command"); command != "" {
+			lines = append(lines, mutedLine(command))
+		}
 	}
 	return lines
 }
