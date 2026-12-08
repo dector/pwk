@@ -79,6 +79,7 @@ type model struct {
 	kittyLogoTries  uint8
 	drafts          map[string]*chatScreen
 	draftStore      draftStore
+	savedDraftFiles map[string]bool
 	draftRecovery   bool
 	generation      uint64
 	menuUID         string
@@ -135,15 +136,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		before = c.draft
 	}
 	next, cmd := m.update(msg)
-	// Compare around the whole update so paste, commands, and server
-	// acknowledgements are persisted just like keyboard edits.
-	if c != nil && c.draft != before {
-		m.saveDraft(c)
-	}
 	if updated, ok := next.(model); ok {
+		// Compare around the whole update so paste, commands, and server
+		// acknowledgements are persisted just like keyboard edits.
+		if c != nil && c.draft != before {
+			updated.saveDraft(c)
+		}
 		if seen := updated.markVisibleReplySeen(); seen != nil {
 			return updated, tea.Batch(cmd, seen)
 		}
+		return updated, cmd
 	}
 	return next, cmd
 }
@@ -315,6 +317,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.refreshHistory()
 		}
 	case huddlesLoaded:
+		m.savedDraftFiles = m.draftStore.savedFiles()
 		m.loading = false
 		m.err = msg.err
 		m.draftRecovery = false

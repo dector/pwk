@@ -33,8 +33,30 @@ func newDraftStore(serverURL string) (draftStore, error) {
 	return draftStore(filepath.Join(filepath.Dir(config), "drafts", draftKey(serverURL))), nil
 }
 
+func draftFilename(uid string) string {
+	return draftKey(uid) + ".json"
+}
+
 func (s draftStore) filename(uid string) string {
-	return filepath.Join(string(s), draftKey(uid)+".json")
+	return filepath.Join(string(s), draftFilename(uid))
+}
+
+// Index filenames without reading draft text into the history list.
+func (s draftStore) savedFiles() map[string]bool {
+	if s == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(string(s))
+	if err != nil {
+		return nil
+	}
+	files := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && filepath.Ext(entry.Name()) == ".json" {
+			files[entry.Name()] = true
+		}
+	}
+	return files
 }
 
 func readLocalDraft(path string) (localDraft, error) {
@@ -46,7 +68,7 @@ func readLocalDraft(path string) (localDraft, error) {
 	if err := json.Unmarshal(data, &draft); err != nil {
 		return localDraft{}, err
 	}
-	if draft.UID == "" || filepath.Base(path) != draftKey(draft.UID)+".json" {
+	if draft.UID == "" || filepath.Base(path) != draftFilename(draft.UID) {
 		return localDraft{}, fmt.Errorf("invalid huddle ID in local draft")
 	}
 	return draft, nil
@@ -118,7 +140,7 @@ func (s draftStore) recoveryHuddles() ([]huddle, error) {
 	return huddles, readErr
 }
 
-func (m model) saveDraft(c *chatScreen) {
+func (m *model) saveDraft(c *chatScreen) {
 	if m.draftStore == "" || c.huddle.UID == "" {
 		return
 	}
@@ -126,5 +148,15 @@ func (m model) saveDraft(c *chatScreen) {
 	c.draftDirty = c.draftErr != nil
 	if c.draftErr != nil {
 		c.draftErr = fmt.Errorf("save local draft: %w", c.draftErr)
+		return
+	}
+	name := draftFilename(c.huddle.UID)
+	if c.draft == "" {
+		delete(m.savedDraftFiles, name)
+	} else {
+		if m.savedDraftFiles == nil {
+			m.savedDraftFiles = make(map[string]bool)
+		}
+		m.savedDraftFiles[name] = true
 	}
 }

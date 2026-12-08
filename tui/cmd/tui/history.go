@@ -422,13 +422,14 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
-		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention))
+		hasDraft := m.savedDraftFiles[draftFilename(item.UID)]
+		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft))
 		if l.entryRows > 1 {
 			clock := ""
 			if date != "" && !item.UpdatedAt.IsZero() {
 				clock = item.UpdatedAt.In(location).Format("15:04")
 			}
-			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false))
+			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false, false))
 		}
 	}
 	return lines
@@ -439,7 +440,7 @@ var (
 	historySelectionEdge       = ansi.NewStyle().ForegroundColor(historySelectionBackground)
 )
 
-func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention bool) string {
+func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention, hasDraft bool) string {
 	padding := ""
 	if width >= 4 {
 		padding = " "
@@ -473,13 +474,18 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 		ready = historyAttentionIcon + " "
 		textWidth -= 2
 	}
+	draft := ""
+	if hasDraft && textWidth > 2 {
+		draft = "* "
+		textWidth -= len(draft)
+	}
 	text = ansi.Truncate(text, textWidth, "…") + marker
 	gap := ""
 	if stamp != "" || (selected && s.styled) {
-		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+text)-len(stamp))
+		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+draft+text)-len(stamp))
 	}
 	if !s.styled {
-		return padding + badge + ready + text + gap + stamp
+		return padding + badge + ready + draft + text + gap + stamp
 	}
 
 	textStyle := ansi.NewStyle().ForegroundColor(composerGold)
@@ -508,7 +514,9 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 		}
 		return style.Styled(value)
 	}
-	return padding + paint(badge, ansi.NewStyle(1).ForegroundColor(badgeColor)) + paint(ready, ansi.NewStyle(1).ForegroundColor(ansi.BrightGreen)) + paint(text, textStyle) + paint(gap, nil) + paint(stamp, stampStyle)
+	return padding + paint(badge, ansi.NewStyle(1).ForegroundColor(badgeColor)) +
+		paint(ready, ansi.NewStyle(1).ForegroundColor(ansi.BrightGreen)) +
+		paint(draft, ansi.NewStyle(2)) + paint(text, textStyle) + paint(gap, nil) + paint(stamp, stampStyle)
 }
 
 const (
