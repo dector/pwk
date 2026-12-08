@@ -1,6 +1,6 @@
 import type { ConversationView, LiveState } from "@earendil-works/pi-durable";
 
-export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string };
+export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; timestamp: number };
 export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
@@ -23,7 +23,7 @@ export function snapshot(view: ConversationView): State {
     for (const [index, model] of (entry.model ?? []).entries()) {
       const role = model.role === "toolResult" ? "tool" : model.role;
       if (role !== "user" && role !== "assistant" && role !== "tool") continue;
-      messages.push({ id: `${entry.id}:${index}`, role, content: text(model.content) });
+      messages.push({ id: `${entry.id}:${index}`, role, content: text(model.content), timestamp: model.timestamp });
     }
   }
   const live = view.docs["pi.live"] as LiveState | undefined;
@@ -32,9 +32,10 @@ export function snapshot(view: ConversationView): State {
     id: `stream:${live?.run?.taskId ?? "generation"}:${live?.generation?.attempt ?? 0}`,
     role: "assistant",
     content: text(partial.content),
+    timestamp: partial.timestamp,
   });
   for (const tool of live?.tools ?? []) {
-    if (tool.output && !tool.entry) messages.push({ id: `tool:${tool.callId}`, role: "tool", content: tool.output });
+    if (tool.output && !tool.entry) messages.push({ id: `tool:${tool.callId}`, role: "tool", content: tool.output, timestamp: messages.at(-1)?.timestamp ?? 0 });
   }
   const failure = live?.runFailure;
   const failed = failure && failure.reason !== "aborted" && failure.reason !== "reset";

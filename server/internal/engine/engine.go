@@ -3,9 +3,10 @@ package engine
 import "context"
 
 type Message struct {
-	ID      string `json:"id"`
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	ID        string `json:"id"`
+	Role      string `json:"role"`
+	Content   string `json:"content"`
+	Timestamp int64  `json:"timestamp,omitempty"`
 }
 
 type State struct {

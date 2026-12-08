@@ -15,9 +15,10 @@ import (
 )
 
 type chatMessage struct {
-	ID      string `json:"id"`
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	ID        string `json:"id"`
+	Role      string `json:"role"`
+	Content   string `json:"content"`
+	Timestamp int64  `json:"timestamp"`
 }
 type chatState struct {
 	Messages []chatMessage `json:"messages"`
@@ -459,7 +460,21 @@ func (m model) chatView() tea.View {
 		}
 	}
 	c.markdown.prepare(m.width, s.styled, len(c.state.Messages))
+	noticeIndex := 0
+	appendNotice := func(notice systemNotice) {
+		lines = append(lines, s.muted("[system notice]"))
+		for _, line := range strings.Split(notice.Content, "\n") {
+			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
+		}
+		lines = append(lines, "")
+	}
 	for index, message := range c.state.Messages {
+		// Notices arrive in creation order. Merge them without reordering the
+		// durable transcript or changing markdown cache indexes.
+		for noticeIndex < len(c.session.Notices) && message.Timestamp > 0 && !c.session.Notices[noticeIndex].CreatedAt.After(time.UnixMilli(message.Timestamp)) {
+			appendNotice(c.session.Notices[noticeIndex])
+			noticeIndex++
+		}
 		label := "[" + plain(message.Role) + "]"
 		switch message.Role {
 		case "user":
@@ -481,12 +496,8 @@ func (m model) chatView() tea.View {
 		}
 		lines = append(lines, "")
 	}
-	for _, notice := range c.session.Notices {
-		lines = append(lines, s.muted("[system notice]"))
-		for _, line := range strings.Split(notice.Content, "\n") {
-			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), max(1, m.width), true), "\n")...)
-		}
-		lines = append(lines, "")
+	for ; noticeIndex < len(c.session.Notices); noticeIndex++ {
+		appendNotice(c.session.Notices[noticeIndex])
 	}
 	if c.ghost != "" {
 		lines = append(lines, s.muted("[system notice · ghost]"))

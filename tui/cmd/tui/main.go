@@ -27,8 +27,9 @@ type sessionConfig struct {
 }
 
 type systemNotice struct {
-	ID      string `json:"id"`
-	Content string `json:"content"`
+	ID        string    `json:"id"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type session struct {
