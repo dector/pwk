@@ -6,6 +6,7 @@ type Message struct {
 	ID        string `json:"id"`
 	Role      string `json:"role"`
 	Content   string `json:"content"`
+	Thinking  string `json:"thinking,omitempty"`
 	Timestamp int64  `json:"timestamp,omitempty"`
 }
 

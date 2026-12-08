@@ -18,6 +18,7 @@ type chatMessage struct {
 	ID        string `json:"id"`
 	Role      string `json:"role"`
 	Content   string `json:"content"`
+	Thinking  string `json:"thinking"`
 	Timestamp int64  `json:"timestamp"`
 }
 type chatState struct {
@@ -486,6 +487,16 @@ func (m model) chatView() tea.View {
 		}
 		lines = append(lines, label)
 		if message.Role == "assistant" {
+			if message.Thinking != "" {
+				for _, line := range strings.Split(plain(message.Thinking), "\n") {
+					for _, wrapped := range strings.Split(ansi.Hardwrap(line, max(1, m.width), true), "\n") {
+						lines = append(lines, s.italic(wrapped))
+					}
+				}
+				if message.Content != "" {
+					lines = append(lines, "")
+				}
+			}
 			lines = append(lines, c.markdown.render(index, message.Content)...)
 		} else {
 			delete(c.markdown.entries, index)
