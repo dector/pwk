@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -16,7 +17,10 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 		session: session{Lifecycle: "started", CWD: "/workspace", Config: &sessionConfig{
 			Provider: "example", Model: "test-model", ThinkingLevel: "medium",
 		}},
-		state: chatState{Messages: []chatMessage{{Role: "user", Content: message}}},
+		state: chatState{
+			Messages:     []chatMessage{{Role: "user", Content: message}},
+			ContextUsage: &contextUsage{Tokens: 24_000, ContextWindow: 128_000},
+		},
 	}
 	m := model{chat: c, height: 12}
 	for _, width := range []int{74, 75, 120, 74} {
@@ -28,7 +32,7 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 			}
 			continue
 		}
-		for _, want := range []string{"Session info", "Status: started", "Model: example/test-model", "Reasoning: medium", "Directory: /workspace"} {
+		for _, want := range []string{"Session info", "Status: started", "Model: example/test-model", "Reasoning: medium", "Context: ~24k / 128k (19%)", "Directory: /workspace"} {
 			if !strings.Contains(view, "│ "+want) {
 				t.Errorf("at %d columns: missing sidebar field %q", width, want)
 			}
@@ -44,6 +48,34 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 		if strings.Contains(view, message) != (width == 120) {
 			t.Errorf("at %d columns: transcript did not wrap to the available width", width)
 		}
+	}
+}
+
+func TestSidebarContextFollowsState(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := &chatScreen{session: session{Lifecycle: "started"}, conn: &websocket.Conn{}}
+	m := model{chat: c, width: 100, height: 12}
+	for _, tc := range []struct {
+		event string
+		want  string
+	}{
+		{`{"type":"snapshot","revision":1,"state":{"contextUsage":{"tokens":0,"contextWindow":128000}}}`, "~0 / 128k (0%)"},
+		{`{"type":"update","revision":2,"state":{"contextUsage":{"tokens":24500,"contextWindow":1000000}}}`, "~24.5k / 1M (2%)"},
+		{`{"type":"update","revision":3,"state":{}}`, "—"},
+	} {
+		var event serverEvent
+		if err := json.Unmarshal([]byte(tc.event), &event); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = m.updateSocket(socketEvent{event: event})
+		if view := m.chatView().Content; !strings.Contains(view, "│ Context: "+tc.want) {
+			t.Errorf("after %s, expected context %q in:\n%s", tc.event, tc.want, view)
+		}
+	}
+	c.session.Lifecycle = "created"
+	c.state.ContextUsage = &contextUsage{Tokens: 1000, ContextWindow: 128_000}
+	if view := m.chatView().Content; !strings.Contains(view, "│ Context: —") {
+		t.Errorf("preview should not display context usage:\n%s", view)
 	}
 }
 

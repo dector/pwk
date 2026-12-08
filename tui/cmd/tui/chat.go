@@ -22,10 +22,15 @@ type chatMessage struct {
 	Timestamp int64      `json:"timestamp"`
 	ToolCalls []toolCall `json:"toolCalls,omitempty"`
 }
+type contextUsage struct {
+	Tokens        int64 `json:"tokens"`
+	ContextWindow int64 `json:"contextWindow"`
+}
 type chatState struct {
-	Messages []chatMessage `json:"messages"`
-	Status   string        `json:"status"`
-	Error    string        `json:"error"`
+	Messages     []chatMessage `json:"messages"`
+	Status       string        `json:"status"`
+	Error        string        `json:"error"`
+	ContextUsage *contextUsage `json:"contextUsage"`
 }
 type helpCommand struct {
 	Command     string `json:"command"`
@@ -502,6 +507,17 @@ func (c *chatScreen) configLines() []string {
 
 const sessionSidebarWidth = 30
 
+func compactTokens(tokens int64) string {
+	switch {
+	case tokens >= 1_000_000:
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(tokens)/1_000_000), ".0") + "M"
+	case tokens >= 1000:
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(tokens)/1000), ".0") + "k"
+	default:
+		return fmt.Sprint(tokens)
+	}
+}
+
 func (c *chatScreen) sessionSidebar(s *screen) []string {
 	field := func(label, value string) string {
 		if value == "" {
@@ -520,11 +536,17 @@ func (c *chatScreen) sessionSidebar(s *screen) []string {
 			model = config.Provider + "/" + model
 		}
 	}
+	var usage string
+	if u := c.state.ContextUsage; status != "preview" && u != nil && u.ContextWindow > 0 {
+		percent := 100 * float64(u.Tokens) / float64(u.ContextWindow)
+		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), percent)
+	}
 	return []string{
 		s.accent("Session info"),
 		field("Status", status),
 		field("Model", model),
 		field("Reasoning", reasoning),
+		field("Context", usage),
 		field("Directory", directory),
 	}
 }

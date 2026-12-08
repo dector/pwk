@@ -3,6 +3,7 @@ import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch, type EntryId } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage } from "./sqlite.ts";
@@ -47,7 +48,15 @@ type Command = {
   requestId?: string;
   entryId?: string;
 };
-type Session = { harness: Harness; root: Conversation; watch: ConversationWatch; state: State; config: Config; catalog: { models: Awaited<ReturnType<typeof createWorkerModels>> } };
+type Session = {
+  harness: Harness;
+  root: Conversation;
+  watch: ConversationWatch;
+  state: State;
+  config: Config;
+  catalog: { models: Awaited<ReturnType<typeof createWorkerModels>> };
+  contextEstimate?: { tail: EntryId; tokens: Promise<number | undefined> };
+};
 const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 function safeError(error: unknown): string {
@@ -73,8 +82,32 @@ function emit(frame: unknown): Promise<void> {
   return result;
 }
 
+function contextTokens(session: Session, tail: EntryId): Promise<number | undefined> {
+  if (session.contextEstimate?.tail !== tail) {
+    // Pin the read to this snapshot's last entry. Streaming-only changes can
+    // reuse the estimate, since they don't change the committed model context.
+    const tokens = session.root.context(context, { at: tail })
+      .then(({ messages }) => estimateContextTokens(messages).tokens)
+      .catch(() => {
+        console.error("Could not estimate conversation context usage");
+        return undefined;
+      });
+    session.contextEstimate = { tail, tokens };
+  }
+  return session.contextEstimate.tokens;
+}
+
 async function publish(sessionId: string, session: Session): Promise<void> {
-  session.state = snapshot(session.watch.value);
+  const view = session.watch.value;
+  const tail = view.entries[view.entries.length - 1]?.id;
+  const tokens = tail === undefined ? 0 : await contextTokens(session, tail);
+  // A command-triggered publish can overlap the watch. Never emit an older
+  // transcript after the watch has advanced.
+  if (view !== session.watch.value) return;
+  const { provider, model } = session.config;
+  const contextWindow = session.catalog.models.getModel(provider, model)?.contextWindow;
+  const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
+  session.state = snapshot(view, usage);
   if (session.state.error) session.state.error = safeError(new Error(session.state.error));
   await emit({ event: "state", sessionId, state: session.state });
 }
@@ -127,10 +160,7 @@ async function activate(command: Command): Promise<Session> {
     // Initial state must be delivered before the activate reply and before resuming lost work.
     await publish(command.sessionId, session);
     watch.start(async (call) => {
-      if (call.kind !== "value") return;
-      session.state = snapshot(call.value);
-      if (session.state.error) session.state.error = safeError(new Error(session.state.error));
-      await emit({ event: "state", sessionId: command.sessionId, state: session.state });
+      if (call.kind === "value") await publish(command.sessionId, session);
     });
     void watch.closed.then(async (end) => {
       if (!closing && (end.kind === "failed" || end.kind === "listener_error")) {
@@ -253,6 +283,7 @@ async function execute(command: Command): Promise<void> {
       }, context);
       session.catalog.models = models;
       session.config = config;
+      await publish(command.sessionId, session);
       await emit({ id: command.id, ok: true });
       return;
     }

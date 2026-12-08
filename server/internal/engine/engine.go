@@ -39,10 +39,16 @@ func ValidEntryID(id string) bool {
 	return err == nil && n > 0 && strconv.FormatUint(n, 10) == id
 }
 
+type ContextUsage struct {
+	Tokens        int64 `json:"tokens"`
+	ContextWindow int64 `json:"contextWindow"`
+}
+
 type State struct {
-	Messages []Message `json:"messages"`
-	Status   string    `json:"status"`
-	Error    string    `json:"error,omitempty"`
+	Messages     []Message     `json:"messages"`
+	Status       string        `json:"status"`
+	Error        string        `json:"error,omitempty"`
+	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
 }
 
 type Frame struct {

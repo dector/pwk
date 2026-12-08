@@ -9,7 +9,8 @@ export type ToolCall = {
   resultEntryId?: string;
 };
 export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; timestamp: number; toolCalls?: ToolCall[] };
-export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string };
+export type ContextUsage = { tokens: number; contextWindow: number };
+export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; contextUsage?: ContextUsage };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
@@ -45,7 +46,7 @@ function toolCalls(content: unknown, streaming = false): ToolCall[] | undefined 
   return calls.length ? calls : undefined;
 }
 
-export function snapshot(view: ConversationView): State {
+export function snapshot(view: ConversationView, contextUsage?: ContextUsage): State {
   const messages: Message[] = [];
   const results = new Map<string, { entryId: string; status: ToolCall["status"] }>();
   for (const entry of view.entries) {
@@ -114,6 +115,7 @@ export function snapshot(view: ConversationView): State {
   const state: State = {
     messages: messages.slice(-MAX_MESSAGES),
     status: live?.run ? "running" : failed ? "failed" : "idle",
+    contextUsage,
   };
   if (state.status === "failed") state.error = `${failure!.reason}${failure!.detail ? `: ${failure!.detail}` : ""}`.slice(0, 4096);
   // Bound oversized snapshots without silently changing argument values or
