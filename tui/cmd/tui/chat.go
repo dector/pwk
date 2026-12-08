@@ -85,6 +85,9 @@ type chatScreen struct {
 	notice     string
 	ghost      string
 	markdown   markdownCache
+
+	pulseFrame   int
+	pulsePending bool
 }
 type dialResult struct {
 	generation uint64
@@ -102,6 +105,39 @@ type writeResult struct {
 	err        error
 }
 
+const composerPulseFrames = 48 // One cycle at 50 ms per frame.
+
+type composerPulseTick struct{ generation uint64 }
+
+func (c *chatScreen) composerPulsing() bool {
+	return c.ready && c.state.Status == "running" && terminalStylesEnabled()
+}
+
+func (c *chatScreen) syncComposerPulse() tea.Cmd {
+	if !c.composerPulsing() {
+		c.pulseFrame = 0
+		return nil
+	}
+	if c.pulsePending {
+		return nil
+	}
+	c.pulsePending = true
+	tick := composerPulseTick{generation: c.generation}
+	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return tick })
+}
+
+func (m model) updateComposerPulse(msg composerPulseTick) (tea.Model, tea.Cmd) {
+	c := m.chat
+	if c == nil || c.generation != msg.generation || !c.pulsePending {
+		return m, nil
+	}
+	c.pulsePending = false
+	if c.composerPulsing() {
+		c.pulseFrame = (c.pulseFrame + 1) % composerPulseFrames
+	}
+	return m, c.syncComposerPulse()
+}
+
 func (c *chatScreen) disconnect() {
 	if c.cancel != nil {
 		c.cancel()
@@ -114,6 +150,7 @@ func (c *chatScreen) disconnect() {
 	c.tools.loading = nil
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
+	c.pulseFrame, c.pulsePending = 0, false
 }
 func (m model) openSession(s session) (tea.Model, tea.Cmd) {
 	if m.drafts == nil {
@@ -275,7 +312,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return m, readSocket(c)
+		return m, tea.Batch(readSocket(c), c.syncComposerPulse())
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -737,7 +774,7 @@ func (m model) chatView() tea.View {
 		s.line(s.muted(plain(c.notice)))
 	}
 	draft := []rune(c.draft)
-	s.composer(string(draft[:c.cursor]), string(draft[c.cursor:]), boxedComposer)
+	s.composer(string(draft[:c.cursor]), string(draft[c.cursor:]), boxedComposer, c.session.Config, c.pulseFrame)
 	if m.height >= 4 {
 		escape := "interrupt"
 		if c.showInfo || c.showHelp || c.showTools {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -30,6 +31,82 @@ func TestChatComposerBorder(t *testing.T) {
 		if rows := strings.Count(view, "\n"); rows != tc.height {
 			t.Errorf("at %dx%d: got %d rows", tc.width, tc.height, rows)
 		}
+	}
+}
+
+func TestChatComposerModelLabel(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := &chatScreen{session: session{Config: &sessionConfig{
+		Provider: "example", Model: "test-model", ThinkingLevel: "medium",
+	}}}
+	for _, tc := range []struct {
+		width int
+		label string
+	}{
+		{37, "󰙴 example/test-model · medium"},
+		{35, "example/test-model · medium"},
+		{26, "example/test-model"},
+		{18, "test-model"},
+		{14, "test-…"},
+		{9, ""},
+	} {
+		m := model{chat: c, width: tc.width, height: 7}
+		view := m.chatView().Content
+		want := "╭" + strings.Repeat("━", tc.width-2) + "╮"
+		if tc.label != "" {
+			want = "╭━╾ " + tc.label + " ╼" + strings.Repeat("━", tc.width-7-ansi.StringWidth(tc.label)) + "╮"
+		}
+		if !strings.Contains(view, "\n"+want+"\n") {
+			t.Errorf("at %d columns: expected top border %q in:\n%s", tc.width, want, view)
+		}
+	}
+}
+
+func TestChatComposerPulseFollowsAgentStatus(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	if err := os.Unsetenv("NO_COLOR"); err != nil {
+		t.Fatal(err)
+	}
+	c := &chatScreen{conn: &websocket.Conn{}, generation: 1}
+	m := model{chat: c}
+	setStatus := func(status string, revision uint64) {
+		event := serverEvent{Type: "snapshot", Revision: revision, State: chatState{Status: status}}
+		_, _ = m.Update(socketEvent{generation: c.generation, event: event})
+	}
+
+	setStatus("running", 1)
+	if !c.pulsePending || c.pulseFrame != 0 {
+		t.Fatal("running should schedule a pulse starting at muted gold")
+	}
+	if _, cmd := m.Update(composerPulseTick{generation: 0}); cmd != nil || c.pulseFrame != 0 {
+		t.Fatal("tick from an old connection should not advance the pulse")
+	}
+	tick := composerPulseTick{generation: c.generation}
+	if _, cmd := m.Update(tick); cmd == nil || c.pulseFrame != 1 {
+		t.Fatal("running tick should advance the pulse and schedule another frame")
+	}
+	setStatus("idle", 2)
+	if _, cmd := m.Update(tick); cmd != nil || c.pulseFrame != 0 || c.pulsePending {
+		t.Fatal("idle should restore muted gold and stop ticking")
+	}
+	t.Setenv("NO_COLOR", "1")
+	setStatus("running", 3)
+	if c.pulsePending {
+		t.Fatal("NO_COLOR should disable the pulse")
+	}
+}
+
+func TestComposerLabelColorPulse(t *testing.T) {
+	muted := ansi.RGBColor{R: 133, G: 125, B: 108}
+	if composerLabelColor(0) != muted || composerLabelColor(composerPulseFrames) != muted {
+		t.Fatal("pulse should start and end at muted gold")
+	}
+	if composerLabelColor(composerPulseFrames/2) != composerGold {
+		t.Fatal("pulse should reach bright gold halfway through")
+	}
+	if composerLabelColor(composerPulseFrames/4) != composerLabelColor(3*composerPulseFrames/4) {
+		t.Fatal("pulse should fade in and out at the same rate")
 	}
 }
 

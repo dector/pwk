@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"strings"
 
@@ -17,8 +18,12 @@ type screen struct {
 }
 
 func newScreen(width int) *screen {
+	return &screen{width: max(1, width), styled: terminalStylesEnabled()}
+}
+
+func terminalStylesEnabled() bool {
 	_, noColor := os.LookupEnv("NO_COLOR")
-	return &screen{width: max(1, width), styled: !noColor && os.Getenv("TERM") != "dumb"}
+	return !noColor && os.Getenv("TERM") != "dumb"
 }
 
 func (s *screen) paint(text string, attrs ...ansi.Attr) string {
@@ -81,7 +86,19 @@ func (s *screen) field(label, before, after string, focused bool) {
 	s.line(border("╰" + strings.Repeat("─", inner+2) + "╯"))
 }
 
-func (s *screen) composer(before, after string, boxed bool) {
+var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65} // #D9A441
+
+func composerLabelColor(frame int) ansi.RGBColor {
+	muted := ansi.RGBColor{R: 133, G: 125, B: 108} // #857D6C
+	// Ease in and out so neither end of the pulse changes abruptly.
+	blend := (1 - math.Cos(2*math.Pi*float64(frame)/composerPulseFrames)) / 2
+	mix := func(from, to uint8) uint8 {
+		return uint8(math.Round(float64(from) + blend*(float64(to)-float64(from))))
+	}
+	return ansi.RGBColor{R: mix(muted.R, composerGold.R), G: mix(muted.G, composerGold.G), B: mix(muted.B, composerGold.B)}
+}
+
+func (s *screen) composer(before, after string, boxed bool, config *sessionConfig, pulseFrame int) {
 	prefix := "> "
 	if boxed || s.width <= 2 {
 		prefix = ""
@@ -104,7 +121,7 @@ func (s *screen) composer(before, after string, boxed bool) {
 		return
 	}
 
-	gold := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 217, G: 164, B: 65}) // #D9A441
+	gold := ansi.NewStyle().ForegroundColor(composerGold)
 	paint := func(text string) string {
 		if !s.styled {
 			return text
@@ -113,9 +130,50 @@ func (s *screen) composer(before, after string, boxed bool) {
 	}
 	rule := strings.Repeat("━", s.width-2)
 	padding := strings.Repeat(" ", max(0, remaining-ansi.StringWidth(after)))
-	s.line(paint("╭" + rule + "╮"))
+	const topLeft, topRight = "╭━╾ ", " ╼"
+	// Leave room for the label caps, one horizontal stroke, and the corner.
+	labelWidth := s.width - ansi.StringWidth(topLeft+topRight) - 2
+	if label := composerModelLabel(config, labelWidth); label != "" {
+		tail := strings.Repeat("━", 1+labelWidth-ansi.StringWidth(label))
+		if s.styled {
+			label = ansi.NewStyle().ForegroundColor(composerLabelColor(pulseFrame)).Styled(label)
+		}
+		s.line(paint(topLeft) + label + paint(topRight+tail+"╮"))
+	} else {
+		s.line(paint("╭" + rule + "╮"))
+	}
 	s.line(paint("┃ ") + before + paint("▏") + after + padding + paint(" ┃"))
 	s.line(paint("╰" + rule + "╯"))
+}
+
+func composerModelLabel(config *sessionConfig, width int) string {
+	if config == nil || width < 2 {
+		return ""
+	}
+	model := strings.TrimSpace(plain(config.Model))
+	if model == "" {
+		return ""
+	}
+	name := model
+	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" {
+		name = provider + "/" + model
+	}
+	reasoning := strings.TrimSpace(plain(config.ThinkingLevel))
+	if reasoning != "" {
+		reasoning = " · " + reasoning
+	}
+	const sparkle = "󰙴 " // Nerd Font glyph from reference.txt.
+	// Keep the model visible: drop the sparkle, reasoning, then provider as space shrinks.
+	if ansi.StringWidth(sparkle+name+reasoning) <= width {
+		return sparkle + name + reasoning
+	}
+	if ansi.StringWidth(name+reasoning) <= width {
+		return name + reasoning
+	}
+	if ansi.StringWidth(name) <= width {
+		return name
+	}
+	return ansi.Truncate(model, width, "…")
 }
 
 func (s *screen) view() tea.View {
