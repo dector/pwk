@@ -68,8 +68,14 @@ func TestChatComposerPulseFollowsAgentStatus(t *testing.T) {
 	if err := os.Unsetenv("NO_COLOR"); err != nil {
 		t.Fatal(err)
 	}
-	c := &chatScreen{conn: &websocket.Conn{}, generation: 1}
-	m := model{chat: c}
+	c := &chatScreen{
+		conn: &websocket.Conn{}, generation: 1,
+		session: session{Config: &sessionConfig{Model: "test-model", ThinkingLevel: "medium"}},
+	}
+	m := model{chat: c, width: 40, height: 7}
+	if !m.View().ReportFocus {
+		t.Fatal("the terminal should be asked to report focus changes")
+	}
 	setStatus := func(status string, revision uint64) {
 		event := serverEvent{Type: "snapshot", Revision: revision, State: chatState{Status: status}}
 		_, _ = m.Update(socketEvent{generation: c.generation, event: event})
@@ -86,12 +92,40 @@ func TestChatComposerPulseFollowsAgentStatus(t *testing.T) {
 	if _, cmd := m.Update(tick); cmd == nil || c.pulseFrame != 1 {
 		t.Fatal("running tick should advance the pulse and schedule another frame")
 	}
-	setStatus("idle", 2)
+	blurred, cmd := m.Update(tea.BlurMsg{})
+	m = blurred.(model)
+	if cmd != nil || c.pulseFrame != 0 {
+		t.Fatal("blur should restore muted gold immediately")
+	}
+	gold := ansi.NewStyle().ForegroundColor(composerGold)
+	muted := ansi.NewStyle().ForegroundColor(composerLabelColor(0))
+	if view := m.View().Content; !strings.Contains(view, gold.Styled("> ")+muted.Styled("test-model · medium")) {
+		t.Fatal("while blurred and running, show a steady gold > instead of the sparkle")
+	}
+	if _, cmd := m.Update(tick); cmd != nil || c.pulsePending {
+		t.Fatal("a pending tick should not restart the pulse while blurred")
+	}
+	setStatus("running", 2)
+	if c.pulsePending || c.revision != 2 {
+		t.Fatal("socket updates should still apply without scheduling a pulse while blurred")
+	}
+	focused, cmd := m.Update(tea.FocusMsg{})
+	m = focused.(model)
+	if cmd == nil || !c.pulsePending {
+		t.Fatal("focus should restart the pulse while the agent is running")
+	}
+	if view := m.View().Content; !strings.Contains(view, muted.Styled("󰙴 test-model · medium")) {
+		t.Fatal("focus should restore the sparkle")
+	}
+	setStatus("idle", 3)
 	if _, cmd := m.Update(tick); cmd != nil || c.pulseFrame != 0 || c.pulsePending {
 		t.Fatal("idle should restore muted gold and stop ticking")
 	}
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, muted.Styled("󰙴 test-model · medium")) {
+		t.Fatal("blur while idle should keep the sparkle")
+	}
 	t.Setenv("NO_COLOR", "1")
-	setStatus("running", 3)
+	setStatus("running", 4)
 	if c.pulsePending {
 		t.Fatal("NO_COLOR should disable the pulse")
 	}
@@ -105,7 +139,7 @@ func TestComposerLabelColorPulse(t *testing.T) {
 	if composerLabelColor(composerPulseFrames/2) != composerGold {
 		t.Fatal("pulse should reach bright gold halfway through")
 	}
-	if composerLabelColor(composerPulseFrames/4) != composerLabelColor(3*composerPulseFrames/4) {
+	if composerLabelColor(composerPulseFrames/4) != composerLabelColor(composerPulseFrames-composerPulseFrames/4) {
 		t.Fatal("pulse should fade in and out at the same rate")
 	}
 }

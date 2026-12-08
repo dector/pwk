@@ -98,7 +98,7 @@ func composerLabelColor(frame int) ansi.RGBColor {
 	return ansi.RGBColor{R: mix(muted.R, composerGold.R), G: mix(muted.G, composerGold.G), B: mix(muted.B, composerGold.B)}
 }
 
-func (s *screen) composer(before, after string, boxed bool, config *sessionConfig, pulseFrame int) {
+func (s *screen) composer(before, after string, boxed bool, config *sessionConfig, pulseFrame int, backgroundWorking bool) {
 	prefix := "> "
 	if boxed || s.width <= 2 {
 		prefix = ""
@@ -133,10 +133,22 @@ func (s *screen) composer(before, after string, boxed bool, config *sessionConfi
 	const topLeft, topRight = "╭━╾ ", " ╼"
 	// Leave room for the label caps, one horizontal stroke, and the corner.
 	labelWidth := s.width - ansi.StringWidth(topLeft+topRight) - 2
-	if label := composerModelLabel(config, labelWidth); label != "" {
-		tail := strings.Repeat("━", 1+labelWidth-ansi.StringWidth(label))
+	const sparkle = "󰙴 " // Nerd Font glyph from reference.txt.
+	indicator := sparkle
+	if backgroundWorking {
+		indicator = "> "
+	}
+	if indicator, label := composerModelLabel(config, labelWidth, indicator); label != "" {
+		tail := strings.Repeat("━", 1+labelWidth-ansi.StringWidth(indicator+label))
 		if s.styled {
-			label = ansi.NewStyle().ForegroundColor(composerLabelColor(pulseFrame)).Styled(label)
+			labelStyle := ansi.NewStyle().ForegroundColor(composerLabelColor(pulseFrame))
+			if backgroundWorking && indicator != "" {
+				label = paint(indicator) + labelStyle.Styled(label)
+			} else {
+				label = labelStyle.Styled(indicator + label)
+			}
+		} else {
+			label = indicator + label
 		}
 		s.line(paint(topLeft) + label + paint(topRight+tail+"╮"))
 	} else {
@@ -146,13 +158,13 @@ func (s *screen) composer(before, after string, boxed bool, config *sessionConfi
 	s.line(paint("╰" + rule + "╯"))
 }
 
-func composerModelLabel(config *sessionConfig, width int) string {
+func composerModelLabel(config *sessionConfig, width int, indicator string) (string, string) {
 	if config == nil || width < 2 {
-		return ""
+		return "", ""
 	}
 	model := strings.TrimSpace(plain(config.Model))
 	if model == "" {
-		return ""
+		return "", ""
 	}
 	name := model
 	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" {
@@ -162,22 +174,22 @@ func composerModelLabel(config *sessionConfig, width int) string {
 	if reasoning != "" {
 		reasoning = " · " + reasoning
 	}
-	const sparkle = "󰙴 " // Nerd Font glyph from reference.txt.
-	// Keep the model visible: drop the sparkle, reasoning, then provider as space shrinks.
-	if ansi.StringWidth(sparkle+name+reasoning) <= width {
-		return sparkle + name + reasoning
+	// Keep the model visible: drop the indicator, reasoning, then provider as space shrinks.
+	if ansi.StringWidth(indicator+name+reasoning) <= width {
+		return indicator, name + reasoning
 	}
 	if ansi.StringWidth(name+reasoning) <= width {
-		return name + reasoning
+		return "", name + reasoning
 	}
 	if ansi.StringWidth(name) <= width {
-		return name
+		return "", name
 	}
-	return ansi.Truncate(model, width, "…")
+	return "", ansi.Truncate(model, width, "…")
 }
 
 func (s *screen) view() tea.View {
 	view := tea.NewView(s.String())
 	view.AltScreen = true
+	view.ReportFocus = true
 	return view
 }

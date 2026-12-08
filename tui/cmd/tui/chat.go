@@ -105,16 +105,24 @@ type writeResult struct {
 	err        error
 }
 
-const composerPulseFrames = 48 // One cycle at 50 ms per frame.
+const (
+	composerPulseInterval = 80 * time.Millisecond
+	composerPulseFrames   = 30 // One full cycle in 2.4 seconds.
+)
 
 type composerPulseTick struct{ generation uint64 }
 
-func (c *chatScreen) composerPulsing() bool {
-	return c.ready && c.state.Status == "running" && terminalStylesEnabled()
+func (m model) composerPulsing() bool {
+	c := m.chat
+	return c != nil && !m.terminalBlurred && c.ready && c.state.Status == "running" && terminalStylesEnabled()
 }
 
-func (c *chatScreen) syncComposerPulse() tea.Cmd {
-	if !c.composerPulsing() {
+func (m model) syncComposerPulse() tea.Cmd {
+	c := m.chat
+	if c == nil {
+		return nil
+	}
+	if !m.composerPulsing() {
 		c.pulseFrame = 0
 		return nil
 	}
@@ -123,7 +131,7 @@ func (c *chatScreen) syncComposerPulse() tea.Cmd {
 	}
 	c.pulsePending = true
 	tick := composerPulseTick{generation: c.generation}
-	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return tick })
+	return tea.Tick(composerPulseInterval, func(time.Time) tea.Msg { return tick })
 }
 
 func (m model) updateComposerPulse(msg composerPulseTick) (tea.Model, tea.Cmd) {
@@ -132,10 +140,10 @@ func (m model) updateComposerPulse(msg composerPulseTick) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	c.pulsePending = false
-	if c.composerPulsing() {
+	if m.composerPulsing() {
 		c.pulseFrame = (c.pulseFrame + 1) % composerPulseFrames
 	}
-	return m, c.syncComposerPulse()
+	return m, m.syncComposerPulse()
 }
 
 func (c *chatScreen) disconnect() {
@@ -312,7 +320,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return m, tea.Batch(readSocket(c), c.syncComposerPulse())
+		return m, tea.Batch(readSocket(c), m.syncComposerPulse())
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -774,7 +782,8 @@ func (m model) chatView() tea.View {
 		s.line(s.muted(plain(c.notice)))
 	}
 	draft := []rune(c.draft)
-	s.composer(string(draft[:c.cursor]), string(draft[c.cursor:]), boxedComposer, c.session.Config, c.pulseFrame)
+	backgroundWorking := m.terminalBlurred && c.ready && c.state.Status == "running"
+	s.composer(string(draft[:c.cursor]), string(draft[c.cursor:]), boxedComposer, c.session.Config, c.pulseFrame, backgroundWorking)
 	if m.height >= 4 {
 		escape := "interrupt"
 		if c.showInfo || c.showHelp || c.showTools {

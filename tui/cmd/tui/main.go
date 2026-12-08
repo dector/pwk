@@ -49,24 +49,25 @@ type sessionsLoaded struct {
 }
 
 type model struct {
-	serverURL      string
-	client         *http.Client
-	sessions       []session
-	loading        bool
-	err            error
-	width          int
-	height         int
-	offset         int
-	form           *createForm
-	selected       int
-	selectUID      string
-	chat           *chatScreen
-	drafts         map[string]*chatScreen
-	generation     uint64
-	menuUID        string
-	menuTitle      string
-	confirmArchive bool
-	archiving      bool
+	serverURL       string
+	client          *http.Client
+	sessions        []session
+	loading         bool
+	err             error
+	width           int
+	height          int
+	offset          int
+	form            *createForm
+	selected        int
+	selectUID       string
+	chat            *chatScreen
+	terminalBlurred bool
+	drafts          map[string]*chatScreen
+	generation      uint64
+	menuUID         string
+	menuTitle       string
+	confirmArchive  bool
+	archiving       bool
 }
 
 func (m model) Init() tea.Cmd {
@@ -112,6 +113,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSocket(msg)
 	case composerPulseTick:
 		return m.updateComposerPulse(msg)
+	case tea.FocusMsg, tea.BlurMsg:
+		_, m.terminalBlurred = msg.(tea.BlurMsg)
+		return m, m.syncComposerPulse()
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.keepSelectionVisible()
