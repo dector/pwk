@@ -119,10 +119,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.submitting = false
 		m.form.err = msg.err
 		if msg.err == nil {
+			// Capture form values before clearing the form
+			title := m.form.title
+			cwd := m.form.cwd
 			m.form = nil
-			m.loading, m.err = true, nil
-			m.selectUID = msg.uid
-			return m, m.fetchSessions()
+			// Automatically open the newly created session
+			newSession := session{
+				UID:       msg.uid,
+				Title:     title,
+				CWD:       cwd,
+				Lifecycle: "created",
+			}
+			m, cmd := m.openSession(newSession)
+			return m, cmd
 		}
 	case tea.PasteMsg:
 		if m.chat != nil {
