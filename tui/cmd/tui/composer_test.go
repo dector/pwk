@@ -65,7 +65,7 @@ func TestChatComposerViewport(t *testing.T) {
 		!strings.Contains(view, "┃ line 10"+strings.Repeat(" ", 10)+"▓") {
 		t.Fatalf("composer should show the last seven rows and a bottom-aligned thumb:\n%s", view)
 	}
-	_, _, v := m.chatLayout()
+	_, v := m.chatLayout()
 	m.Update(tea.MouseWheelMsg{Y: v.y + 1, Button: tea.MouseWheelUp})
 	if view := m.View(); !strings.Contains(view.Content, "┃ line 1"+strings.Repeat(" ", 11)+"▓") || strings.Contains(view.Content, "line 10") || view.Cursor != nil {
 		t.Fatalf("wheel over composer should reveal the first rows and hide the offscreen cursor:\n%s", view.Content)

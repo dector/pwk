@@ -86,7 +86,7 @@ type composerViewport struct {
 	boxed                   bool
 }
 
-func (m model) chatLayout() (headerRows, room int, v composerViewport) {
+func (m model) chatLayout() (room int, v composerViewport) {
 	c := m.chat
 	height := max(1, m.height)
 	footerRows := min(height, 3) // Status, notice, and one composer row.
@@ -94,12 +94,12 @@ func (m model) chatLayout() (headerRows, room int, v composerViewport) {
 	if v.boxed {
 		footerRows += 2
 	}
-	// Keep the header and at least one transcript row when there's room for both.
+	// Reserve a transcript row whenever the footer leaves room.
 	minTranscript := 0
-	if height >= 2+footerRows+1 {
-		headerRows, minTranscript = 2, 1
+	if height > footerRows {
+		minTranscript = 1
 	}
-	maxRows := min(maxComposerRows, height-headerRows-footerRows-minTranscript+1)
+	maxRows := min(maxComposerRows, height-footerRows-minTranscript+1)
 	v.lines = strings.Split(c.draft, "\n")
 	v.rows = min(maxRows, len(v.lines))
 	before := string([]rune(c.draft)[:c.cursor])
@@ -110,19 +110,19 @@ func (m model) chatLayout() (headerRows, room int, v composerViewport) {
 	if !c.composerManualScroll {
 		v.top = clamp(v.top, max(0, v.cursorRow-v.rows+1), v.cursorRow)
 	}
-	room = height - headerRows - footerRows - (v.rows - 1)
+	room = height - footerRows - (v.rows - 1)
 	v.height = v.rows
 	if v.boxed {
 		v.height += 2
 	}
-	v.y = headerRows + room + min(2, height-1) // Status and notice, if visible.
-	return headerRows, room, v
+	v.y = room + min(2, height-1) // Status and notice, if visible.
+	return room, v
 }
 
 func clamp(value, low, high int) int { return min(max(value, low), high) }
 
 func (m model) scrollChatAt(y, delta int) {
-	_, _, v := m.chatLayout()
+	_, v := m.chatLayout()
 	if y >= v.y && y < v.y+v.height && len(v.lines) > v.rows {
 		m.chat.composerTop = clamp(v.top+delta, 0, len(v.lines)-v.rows)
 		m.chat.composerManualScroll = true

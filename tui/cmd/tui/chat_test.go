@@ -291,11 +291,49 @@ func TestTranscriptSeparatesOnlyUserBlocksAndReplies(t *testing.T) {
 	}
 }
 
+func TestStartupBannerScrollsWithTranscript(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	const motto = "finish a thought, not a marathon"
+	const banner = "/pwk · " + motto
+	c := &chatScreen{
+		session: session{UID: "session-id", Title: "Old header title", CWD: "/workspace", Lifecycle: "started"},
+		motto:   motto,
+	}
+	m := model{chat: c, width: 70, height: 12}
+	if view := m.chatView().Content; !strings.HasPrefix(view, "\n"+banner+"\n") || strings.Contains(view, c.session.CWD) || strings.Contains(view, c.session.Title) || strings.Contains(view, c.session.UID) {
+		t.Fatalf("expected the chat banner in place of the old session header:\n%s", view)
+	}
+	c.state.Messages = []chatMessage{{Role: "user", Content: strings.Repeat("First prompt\n", 12)}}
+	if view := m.chatView().Content; strings.Contains(view, banner) {
+		t.Fatalf("banner should scroll out of view with the oldest content:\n%s", view)
+	}
+	c.scrollBy(-100)
+	if view := m.chatView().Content; !strings.HasPrefix(view, "\n"+banner+"\n\n> First prompt\n") {
+		t.Fatalf("scrolling to the top should show the banner before messages:\n%s", view)
+	}
+}
+
+func TestStartupMottoIsKeptWhenReopeningSession(t *testing.T) {
+	m := model{serverURL: "http://localhost"}
+	s := session{UID: "session-id"}
+	opened, _ := m.openSession(s)
+	m = opened.(model)
+	defer m.chat.disconnect()
+	motto := m.chat.motto
+	if !slices.Contains(startupMottos[:], motto) {
+		t.Fatalf("selected motto %q is not in the startup motto list", motto)
+	}
+	reopened, _ := m.openSession(s)
+	if got := reopened.(model).chat.motto; got != motto {
+		t.Fatalf("reopening changed the motto from %q to %q", motto, got)
+	}
+}
+
 func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	message := strings.Repeat("界", 30)
 	c := &chatScreen{
-		session: session{Lifecycle: "started", CWD: "/workspace", Config: &sessionConfig{
+		session: session{UID: "session-id", Lifecycle: "started", CWD: "/workspace", Config: &sessionConfig{
 			Provider: "example", Model: "test-model", ThinkingLevel: "medium",
 		}},
 		state: chatState{
@@ -313,7 +351,13 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 			}
 			continue
 		}
-		for _, want := range []string{"Session info", "Status: started", "Model: example/test-model", "Reasoning: medium", "Context: ~24k / 128k (19%)", "Directory: /workspace"} {
+		if id, status := strings.Index(view, "│ ID: session-id"), strings.Index(view, "│ Status: started"); id < 0 || status < 0 || id >= status {
+			t.Errorf("at %d columns: expected ID before status in the sidebar:\n%s", width, view)
+		}
+		if strings.Count(view, "/workspace") != 1 {
+			t.Errorf("at %d columns: expected the working directory only in the sidebar:\n%s", width, view)
+		}
+		for _, want := range []string{"Session info", "Model: example/test-model", "Reasoning: medium", "Context: ~24k / 128k (19%)", "Directory: /workspace"} {
 			if !strings.Contains(view, "│ "+want) {
 				t.Errorf("at %d columns: missing sidebar field %q", width, want)
 			}
@@ -389,7 +433,7 @@ func TestSessionInfoRemainsFullWidth(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	prompt := strings.Repeat("x", 55)
 	c := &chatScreen{
-		session: session{Lifecycle: "started", Config: &sessionConfig{SystemPrompt: prompt}},
+		session: session{UID: "session-id", Lifecycle: "started", Config: &sessionConfig{SystemPrompt: prompt}},
 		draft:   "/info",
 		cursor:  len("/info"),
 	}
@@ -398,7 +442,7 @@ func TestSessionInfoRemainsFullWidth(t *testing.T) {
 	for _, width := range []int{74, 75} {
 		m.width = width
 		view := m.chatView().Content
-		if strings.Contains(view, "│") || !strings.Contains(view, "System prompt: "+prompt) {
+		if strings.Contains(view, "│") || strings.Contains(view, "/pwk") || !strings.Contains(view, "ID: session-id") || !strings.Contains(view, "System prompt: "+prompt) {
 			t.Errorf("at %d columns: /info should show full-width details without the sidebar\n%s", width, view)
 		}
 	}

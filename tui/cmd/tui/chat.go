@@ -60,6 +60,7 @@ type command struct {
 }
 type chatScreen struct {
 	session    session
+	motto      string
 	draft      string
 	cursor     int
 	scroll     int
@@ -169,7 +170,7 @@ func (m model) openSession(s session) (tea.Model, tea.Cmd) {
 	}
 	c := m.drafts[s.UID]
 	if c == nil {
-		c = &chatScreen{}
+		c = &chatScreen{motto: pickStartupMotto()}
 		m.drafts[s.UID] = c
 	}
 	c.session = s
@@ -616,6 +617,7 @@ func (c *chatScreen) sessionSidebar(s *screen) []string {
 	}
 	return []string{
 		s.accent("Session info"),
+		field("ID", c.session.UID),
 		field("Status", status),
 		field("Model", model),
 		field("Reasoning", reasoning),
@@ -628,7 +630,7 @@ func (c *chatScreen) sessionSidebar(s *screen) []string {
 func (m model) chatView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
-	headerRows, room, composer := m.chatLayout()
+	room, composer := m.chatLayout()
 	c.composerTop = composer.top
 	fullPanel := c.showInfo || c.showHelp || c.showTools
 	mainWidth := s.width
@@ -639,6 +641,12 @@ func (m model) chatView() tea.View {
 	}
 
 	var lines []string
+	if !fullPanel {
+		lines = append(lines, "", ansi.Truncate(s.startupBanner(c.motto), mainWidth, "…"))
+		if c.session.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.session.Notices) > 0 || c.ghost != "" {
+			lines = append(lines, "")
+		}
+	}
 	if c.session.Lifecycle == "created" && !fullPanel {
 		preview := append([]string{"Preview — durable conversation not started"}, c.configLines()...)
 		preview = append(preview, "", "Type /mode <mini|normal> for instructions; /set for model and reasoning settings; /+tool <read|bash|edit|write> or /++basic to enable tools; /start to start chatting.", "")
@@ -731,7 +739,7 @@ func (m model) chatView() tea.View {
 	}
 	if c.showInfo || c.showHelp {
 		lines = nil
-		info := append([]string{"Session info — Esc closes", ""}, c.configLines()...)
+		info := append([]string{"Session info — Esc closes", "", "ID: " + c.session.UID}, c.configLines()...)
 		if c.showHelp {
 			info = []string{"Available commands — " + c.helpState + " — Esc closes", ""}
 			for _, command := range c.help {
@@ -746,10 +754,6 @@ func (m model) chatView() tea.View {
 	}
 	if c.showTools {
 		lines = c.toolPanelLines(m.width)
-	}
-	if headerRows > 0 {
-		s.line(s.accent(plain(c.session.Title) + " [" + plain(c.session.UID) + "]"))
-		s.line(s.muted(plain(c.session.CWD)))
 	}
 	if c.showTools && c.tools.follow {
 		c.infoScroll = max(0, c.tools.selectedLine-min(2, max(0, room-1)))
