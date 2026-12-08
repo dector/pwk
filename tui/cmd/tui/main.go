@@ -370,6 +370,18 @@ func (m model) View() tea.View {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "+init" {
+		if len(os.Args) != 2 {
+			return fmt.Errorf("usage: %s +init", os.Args[0])
+		}
+		path, err := initUserConfig()
+		if err != nil {
+			return err
+		}
+		fmt.Println(path)
+		return nil
+	}
+
 	serverURL := strings.TrimRight(os.Getenv("SERVER_URL"), "/")
 	if serverURL == "" {
 		serverURL = "http://localhost:10789"

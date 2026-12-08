@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -26,12 +27,19 @@ func (c userConfig) displayLocation() *time.Location {
 	return c.location
 }
 
-func loadUserConfig() (userConfig, error) {
+func userConfigPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		return userConfig{}, fmt.Errorf("locate pwk config: %w", err)
+		return "", fmt.Errorf("locate pwk config: %w", err)
 	}
-	path := filepath.Join(dir, "pwk", "config.json")
+	return filepath.Join(dir, "pwk", "config.json"), nil
+}
+
+func loadUserConfig() (userConfig, error) {
+	path, err := userConfigPath()
+	if err != nil {
+		return userConfig{}, err
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return userConfig{}, nil
@@ -40,6 +48,10 @@ func loadUserConfig() (userConfig, error) {
 		return userConfig{}, fmt.Errorf("read pwk config: %w", err)
 	}
 
+	return parseUserConfig(path, data)
+}
+
+func parseUserConfig(path string, data []byte) (userConfig, error) {
 	var config userConfig
 	if err := json.Unmarshal(data, &config); err != nil {
 		return userConfig{}, fmt.Errorf("parse %s: %w", path, err)
@@ -60,4 +72,112 @@ func loadUserConfig() (userConfig, error) {
 		config.location = location
 	}
 	return config, nil
+}
+
+func initUserConfig() (string, error) {
+	path, err := userConfigPath()
+	if err != nil {
+		return "", err
+	}
+	if err := fillUserConfig(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func fillUserConfig(path string) error {
+	fields := make(map[string]json.RawMessage)
+	data, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		if fields == nil {
+			return fmt.Errorf("%s: expected a JSON object", path)
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+
+	defaults := map[string]any{
+		"version":        configVersion,
+		"default_preset": "bare",
+		"timezone":       "Local",
+	}
+	changed := false
+	for name, value := range defaults {
+		if hasConfigField(fields, name) {
+			continue
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		fields[name] = encoded
+		changed = true
+	}
+	if !changed {
+		_, err := parseUserConfig(path, data)
+		return err
+	}
+
+	data, err = json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode %s: %w", path, err)
+	}
+	if _, err := parseUserConfig(path, data); err != nil {
+		return err
+	}
+	if err := writeUserConfig(path, append(data, '\n')); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
+func hasConfigField(fields map[string]json.RawMessage, name string) bool {
+	// The config decoder also accepts case-insensitive field names.
+	for key := range fields {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func writeUserConfig(path string, data []byte) error {
+	mode := os.FileMode(0600)
+	if _, err := os.Lstat(path); err == nil {
+		// Update the config itself rather than replacing a symlink to it.
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("config is not a regular file")
+		}
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, ".config-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.Write(data)
+	modeErr := file.Chmod(mode)
+	if err := errors.Join(writeErr, modeErr, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
