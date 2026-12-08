@@ -165,6 +165,7 @@ func (c *chatScreen) disconnect() {
 }
 func (m model) openSession(s session) (tea.Model, tea.Cmd) {
 	m.preview.stop()
+	m.git.stop()
 	if m.drafts == nil {
 		m.drafts = make(map[string]*chatScreen)
 	}
@@ -424,7 +425,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			// Sending a message in an archived session can move it back to the active list.
 			return m.refreshHistory()
 		}
-		cmd := m.loadHistoryPreview()
+		cmd := m.loadHistorySelection()
 		return m, cmd
 	case "ctrl+r":
 		return m.connectChat()

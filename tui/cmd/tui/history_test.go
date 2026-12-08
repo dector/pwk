@@ -28,15 +28,17 @@ func TestHistoryPreviewFollowsSelection(t *testing.T) {
 	if m.selected != 1 || m.preview.cancel == nil || !strings.Contains(m.View().Content, "Loading preview") {
 		t.Fatal("moving the selection did not load a new preview")
 	}
-	if got := first(); got != nil {
-		t.Fatalf("superseded preview ran: %#v", got)
+	for _, cmd := range first().(tea.BatchMsg) {
+		if got := cmd(); got != nil {
+			t.Fatalf("superseded selection request ran: %#v", got)
+		}
 	}
 	updated, _ = m.Update(historyPreviewLoaded{request: old, preview: historyPreview{First: &historyExcerpt{Text: "Stale prompt"}}})
 	m = updated.(model)
 	if m.preview.First != nil || m.preview.cancel == nil {
 		t.Fatal("a stale response replaced the pending preview")
 	}
-	updated, _ = m.Update(second())
+	updated, _ = m.Update(second().(tea.BatchMsg)[0]())
 	m = updated.(model)
 	if !strings.Contains(m.View().Content, "Second session prompt") || m.preview.cancel != nil {
 		t.Fatal("preview did not settle on the new selection")

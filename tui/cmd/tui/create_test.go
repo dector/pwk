@@ -13,6 +13,10 @@ import (
 
 func TestCreatedSessionVisibleAfterClosingChat(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/sessions/new/git-stats" {
+			fmt.Fprint(w, `{"git":{"added":1,"removed":0}}`)
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/sessions" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
@@ -46,8 +50,11 @@ func TestCreatedSessionVisibleAfterClosingChat(t *testing.T) {
 
 	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'q', Mod: tea.ModCtrl})
 	m = updated.(model)
-	if m.chat != nil || cmd != nil {
-		t.Fatal("Ctrl+Q should return to the list without fetching")
+	if m.chat != nil || m.loading || cmd == nil {
+		t.Fatal("Ctrl+Q should return to the list immediately and refresh Git stats")
+	}
+	if result, ok := cmd().(gitStatsLoaded); !ok || result.stats == nil || result.stats.Added != 1 {
+		t.Fatalf("expected a Git stats refresh for the new session, got %+v", result)
 	}
 	if len(m.sessions) != 3 || m.selected != 0 || m.offset != 0 || m.sessions[0].UID != "new" {
 		t.Fatalf("new session should be selected at the top: selected=%d offset=%d sessions=%+v", m.selected, m.offset, m.sessions)

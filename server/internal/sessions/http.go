@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"pwk/server/internal/engine"
+	"pwk/server/internal/gitstats"
 )
 
 type handler struct {
@@ -28,6 +29,7 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	mux.HandleFunc("GET /sessions/working", h.workingSessions)
 	mux.HandleFunc("GET /sessions/{uid}", h.get)
 	mux.HandleFunc("GET /sessions/{uid}/history-preview", h.historyPreview)
+	mux.HandleFunc("GET /sessions/{uid}/git-stats", h.gitStats)
 	mux.HandleFunc("GET /sessions/{uid}/tool-results/{entryId}", h.toolResult)
 	mux.HandleFunc("PATCH /sessions/{uid}", h.rename)
 	mux.HandleFunc("DELETE /sessions/{uid}", h.delete)
@@ -247,6 +249,36 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, preview)
+}
+
+func (h *handler) gitStats(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	session, err := h.store.Get(r.Context(), r.PathValue("uid"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	stats, err := gitstats.Read(ctx, session.CWD)
+	if r.Context().Err() != nil {
+		return
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		writeError(w, http.StatusGatewayTimeout, "git stats timed out")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Git *gitstats.Stats `json:"git"`
+	}{Git: stats})
 }
 
 // Results are fetched from Durable history, not the bounded live transcript.

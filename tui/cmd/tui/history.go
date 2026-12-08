@@ -192,9 +192,14 @@ func historyServerLabel(serverURL string) string {
 	return ":" + port
 }
 
+func (m *model) loadHistorySelection() tea.Cmd {
+	return tea.Batch(m.loadHistoryPreview(), m.loadGitStats())
+}
+
 func (m model) refreshHistory() (tea.Model, tea.Cmd) {
 	m.loading, m.err = true, nil
 	m.preview.stop()
+	m.git.stop()
 	return m, m.fetchSessions()
 }
 
@@ -214,7 +219,7 @@ func (m model) historyView() tea.View {
 		if m.showArchived {
 			heading += s.muted(" · Archived sessions")
 		}
-		s.line(heading)
+		s.line(m.git.stats.appendToHeader(s, heading))
 	}
 	if m.height >= 7 {
 		s.line("")

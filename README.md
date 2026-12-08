@@ -5,6 +5,12 @@ message and the latest saved message, separated by an ellipsis. It moves below
 the list on narrow terminals and doesn't open or resume the session. Press
 **Enter** to open the selected session or **N** to start a new one.
 
+The top-right Git badge shows the selected session's worktree on the server.
+`+N -M` counts uncommitted line changes against `HEAD`, excluding untracked and
+binary files. `↑N` and `↓N` appear only for nonzero ahead and behind counts
+against the configured upstream as of the last fetch. The badge never fetches
+from the remote. Press **r** to refresh.
+
 ## Chat shortcuts
 
 Press **Ctrl+?** (or **F1** if your terminal doesn't send Ctrl+?) to open the

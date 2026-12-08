@@ -76,6 +76,7 @@ type model struct {
 	confirmArchive  bool
 	archiving       bool
 	preview         historySelection
+	git             gitStatsSelection
 	workingSessions map[string]bool
 }
 
@@ -150,6 +151,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.preview.historyPreview, m.preview.err = msg.preview, msg.err
 			}
 		}
+	case gitStatsLoaded:
+		if msg.request == m.git.request && m.git.cancel != nil {
+			m.git.stop()
+			m.git.stats = msg.stats
+		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
 	case dialResult, socketEvent, writeResult:
@@ -207,7 +213,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.selectUID = ""
 			m.keepSelectionVisible()
-			cmd := m.loadHistoryPreview()
+			cmd := m.loadHistorySelection()
 			return m, cmd
 		}
 	case tea.MouseWheelMsg:
@@ -261,6 +267,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "ctrl+q", "ctrl+c":
+			m.git.stop()
 			return m, tea.Quit
 		case "r":
 			if !m.loading {
@@ -282,7 +289,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.keepSelectionVisible()
 			if m.selected != previous {
-				cmd := m.loadHistoryPreview()
+				cmd := m.loadHistorySelection()
 				return m, cmd
 			}
 		}
