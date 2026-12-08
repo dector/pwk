@@ -468,5 +468,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(engineError(cmd.RequestID, err))
 		return
 	}
+	if cmd.Type == "submit" && session.Archived {
+		if _, err := h.store.SetArchived(callCtx, uid, false); err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
+		}
+		h.notifyChanged(uid)
+	}
 	send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submissionID})
 }

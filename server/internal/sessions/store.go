@@ -28,6 +28,7 @@ type Session struct {
 	Title     string         `json:"title"`
 	CWD       string         `json:"cwd"`
 	Lifecycle string         `json:"lifecycle"`
+	Archived  bool           `json:"archived"`
 	Config    *engine.Config `json:"config"`
 	Notices   []Notice       `json:"notices"`
 	CreatedAt time.Time      `json:"created_at"`
@@ -104,7 +105,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 3 {
+	if version > 4 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
@@ -134,6 +135,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				PRIMARY KEY (session_uid, id)
 			);
 			PRAGMA user_version = 3;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 4 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+			PRAGMA user_version = 4;
 		`); err != nil {
 			return err
 		}
@@ -175,7 +184,7 @@ func (s *Store) Create(ctx context.Context, title, cwd string, config engine.Con
 
 func (s *Store) Get(ctx context.Context, uid string) (Session, error) {
 	session, err := scanSession(s.db.QueryRowContext(ctx,
-		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at FROM sessions WHERE uid = ? AND deleted_at IS NULL`, uid))
+		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived FROM sessions WHERE uid = ? AND deleted_at IS NULL`, uid))
 	if err != nil {
 		return Session{}, err
 	}
@@ -183,9 +192,15 @@ func (s *Store) Get(ctx context.Context, uid string) (Session, error) {
 	return session, err
 }
 
-func (s *Store) List(ctx context.Context) ([]Session, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at FROM sessions WHERE deleted_at IS NULL ORDER BY created_at DESC, uid`)
+// List excludes archived sessions unless explicitly requested. A nil filter lists all.
+func (s *Store) List(ctx context.Context, archived *bool) ([]Session, error) {
+	query := `SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived FROM sessions WHERE deleted_at IS NULL`
+	var args []any
+	if archived != nil {
+		query += ` AND archived = ?`
+		args = append(args, *archived)
+	}
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY created_at DESC, uid`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +234,7 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Session, error) 
 	session, err := scanSession(s.db.QueryRowContext(ctx, `
 		UPDATE sessions SET title = ?, updated_at = ?
 		WHERE uid = ? AND deleted_at IS NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, title, now, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, title, now, uid))
 	if err != nil {
 		return Session{}, err
 	}
@@ -240,7 +255,7 @@ func (s *Store) AddTool(ctx context.Context, uid, tool string) (Session, error) 
 			updated_at = CASE WHEN EXISTS (SELECT 1 FROM json_each(config, '$.tools') WHERE value = ?)
 				THEN updated_at ELSE ? END
 		WHERE uid = ? AND deleted_at IS NULL AND lifecycle = 'created' AND config IS NOT NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, tool, tool, tool, now, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, tool, tool, tool, now, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, lookupErr := s.Get(ctx, uid); lookupErr != nil {
 			return Session{}, lookupErr
@@ -258,7 +273,7 @@ func (s *Store) Start(ctx context.Context, uid string) (Session, error) {
 			updated_at = CASE WHEN lifecycle = 'started' THEN updated_at ELSE ? END,
 			lifecycle = 'started'
 		WHERE uid = ? AND deleted_at IS NULL AND config IS NOT NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, now, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, now, uid))
 }
 
 // EnsureConfig freezes a legacy session's preview without overwriting an existing snapshot.
@@ -270,7 +285,23 @@ func (s *Store) EnsureConfig(ctx context.Context, uid string, config engine.Conf
 	return scanSession(s.db.QueryRowContext(ctx, `
 		UPDATE sessions SET config = COALESCE(config, ?)
 		WHERE uid = ? AND deleted_at IS NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at`, string(configJSON), uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, string(configJSON), uid))
+}
+
+// SetArchived changes visibility without changing lifecycle or conversation history.
+func (s *Store) SetArchived(ctx context.Context, uid string, archived bool) (Session, error) {
+	now := time.Now().UTC().Format(timestampLayout)
+	session, err := scanSession(s.db.QueryRowContext(ctx, `
+		UPDATE sessions SET
+			updated_at = CASE WHEN archived = ? THEN updated_at ELSE ? END,
+			archived = ?
+		WHERE uid = ? AND deleted_at IS NULL
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived`, archived, now, archived, uid))
+	if err != nil {
+		return Session{}, err
+	}
+	session.Notices, err = s.Notices(ctx, uid)
+	return session, err
 }
 
 func (s *Store) Delete(ctx context.Context, uid string) error {
@@ -295,7 +326,7 @@ func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	session := Session{Notices: []Notice{}}
 	var createdAt, updatedAt string
 	var configJSON sql.NullString
-	if err := row.Scan(&session.UID, &session.Title, &session.CWD, &session.Lifecycle, &configJSON, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&session.UID, &session.Title, &session.CWD, &session.Lifecycle, &configJSON, &createdAt, &updatedAt, &session.Archived); err != nil {
 		return Session{}, err
 	}
 	if configJSON.Valid {

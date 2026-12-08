@@ -27,6 +27,7 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	mux.HandleFunc("GET /sessions/{uid}", h.get)
 	mux.HandleFunc("PATCH /sessions/{uid}", h.rename)
 	mux.HandleFunc("DELETE /sessions/{uid}", h.delete)
+	mux.HandleFunc("POST /sessions/{uid}/archive", h.archive)
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +79,19 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
-	sessions, err := h.store.List(r.Context())
+	archived := false
+	var filter *bool = &archived
+	switch r.URL.Query().Get("archived") {
+	case "", "false":
+	case "true":
+		archived = true
+	case "all":
+		filter = nil
+	default:
+		writeError(w, http.StatusBadRequest, "archived must be false, true, or all")
+		return
+	}
+	sessions, err := h.store.List(r.Context(), filter)
 	if err != nil {
 		internalError(w, err)
 		return
@@ -146,6 +159,25 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	session, err := h.store.Rename(r.Context(), r.PathValue("uid"), strings.TrimSpace(*input.Title))
 	unlock()
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, session)
+}
+
+func (h *handler) archive(w http.ResponseWriter, r *http.Request) {
+	unlock, err := h.store.tryLockSession(r.PathValue("uid"))
+	if err != nil {
+		writeError(w, http.StatusConflict, "session is busy")
+		return
+	}
+	defer unlock()
+	session, err := h.store.SetArchived(r.Context(), r.PathValue("uid"), true)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return

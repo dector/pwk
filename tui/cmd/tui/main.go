@@ -47,20 +47,24 @@ type sessionsLoaded struct {
 }
 
 type model struct {
-	serverURL  string
-	client     *http.Client
-	sessions   []session
-	loading    bool
-	err        error
-	width      int
-	height     int
-	offset     int
-	form       *createForm
-	selected   int
-	selectUID  string
-	chat       *chatScreen
-	drafts     map[string]*chatScreen
-	generation uint64
+	serverURL      string
+	client         *http.Client
+	sessions       []session
+	loading        bool
+	err            error
+	width          int
+	height         int
+	offset         int
+	form           *createForm
+	selected       int
+	selectUID      string
+	chat           *chatScreen
+	drafts         map[string]*chatScreen
+	generation     uint64
+	menuUID        string
+	menuTitle      string
+	confirmArchive bool
+	archiving      bool
 }
 
 func (m model) Init() tea.Cmd {
@@ -123,6 +127,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)
 		}
+	case sessionArchived:
+		m.archiving = false
+		m.menuUID, m.menuTitle = "", ""
+		m.confirmArchive = false
+		m.err = msg.err
+		if msg.err == nil {
+			m.loading = true
+			return m, m.fetchSessions()
+		}
 	case sessionsLoaded:
 		m.loading = false
 		m.err = msg.err
@@ -148,7 +161,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.form != nil {
 			return m.updateCreateForm(msg)
 		}
+		if m.menuUID != "" {
+			return m.updateSessionMenu(msg)
+		}
 		switch msg.String() {
+		case "ctrl+o":
+			if !m.loading && len(m.sessions) > 0 {
+				selected := m.sessions[m.selected]
+				m.menuUID, m.menuTitle = selected.UID, selected.Title
+				m.confirmArchive = false
+			}
 		case "N":
 			if !m.loading {
 				cwd, err := os.Getwd()
@@ -224,7 +246,20 @@ func (m model) View() tea.View {
 		s.line(s.muted(fmt.Sprintf("%d–%d of %d sessions", m.offset+1, end, len(m.sessions))))
 	}
 	s.line("")
-	s.help("↑/↓ jk", "select", "Enter", "open", "N", "new session", "r", "refresh", "Ctrl+Q/Ctrl+C", "quit")
+	if m.menuUID != "" {
+		s.line(s.bold(plain(m.menuTitle)))
+		switch {
+		case m.archiving:
+			s.line(s.muted("Archiving…"))
+		case m.confirmArchive:
+			s.line("Archive this session? [y/n]")
+		default:
+			s.line(s.accent("› Archive"))
+			s.help("Enter", "select", "Esc", "cancel")
+		}
+	} else {
+		s.help("↑/↓ jk", "select", "Enter", "open", "Ctrl+O", "menu", "N", "new session", "r", "refresh", "Ctrl+Q/Ctrl+C", "quit")
+	}
 	return s.view()
 }
 
