@@ -63,6 +63,9 @@ type model struct {
 	selectUID       string
 	chat            *chatScreen
 	terminalBlurred bool
+	kittyLogo       bool
+	kittyLogoReady  bool
+	kittyLogoQueued bool
 	drafts          map[string]*chatScreen
 	generation      uint64
 	menuUID         string
@@ -71,10 +74,11 @@ type model struct {
 	confirmArchive  bool
 	archiving       bool
 	preview         historySelection
+	workingSessions map[string]bool
 }
 
 func (m model) Init() tea.Cmd {
-	return m.fetchSessions()
+	return tea.Batch(m.fetchSessions(), m.fetchWorkingSessions())
 }
 
 func (m model) fetchSessions() tea.Cmd {
@@ -106,6 +110,27 @@ func (m model) fetchSessions() tea.Cmd {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.KeyboardEnhancementsMsg:
+		// The renderer queries this in its first frame, after entering the
+		// alternate screen. Upload here so the main screen can use the image.
+		cmd := m.queueKittyLogo()
+		return m, cmd
+	case tea.RawMsg:
+		if _, ok := msg.Msg.(kittyLogoUpload); ok {
+			// Bubble Tea queues the upload before drawing this updated view.
+			m.kittyLogoReady = true
+		}
+	case tea.ColorProfileMsg:
+		// The placeholders need their indexed foreground color intact.
+		m.kittyLogo = m.kittyLogo && msg.Profile.Convert(ansi.IndexedColor(kittyLogoID)) == ansi.IndexedColor(kittyLogoID)
+	case historyWorkingTick:
+		if m.chat == nil && m.form == nil {
+			return m, m.fetchWorkingSessions()
+		}
+		return m, nextHistoryWorkingTick()
+	case historyWorkingLoaded:
+		m.workingSessions = msg.sessions
+		return m, nextHistoryWorkingTick()
 	case historyPreviewLoaded:
 		if msg.request == m.preview.request && m.preview.cancel != nil {
 			m.preview.stop()
@@ -283,6 +308,7 @@ func run() error {
 		serverURL: serverURL,
 		client:    &http.Client{Timeout: 10 * time.Second},
 		loading:   true,
+		kittyLogo: kittyLogoSupported(),
 		width:     80,
 		height:    24,
 	}

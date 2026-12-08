@@ -87,6 +87,35 @@ func fetchHistoryPreview(ctx context.Context, client *http.Client, endpoint stri
 	return json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(preview)
 }
 
+type historyWorkingTick struct{}
+
+type historyWorkingLoaded struct{ sessions map[string]bool }
+
+func nextHistoryWorkingTick() tea.Cmd {
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return historyWorkingTick{} })
+}
+
+func (m model) fetchWorkingSessions() tea.Cmd {
+	return func() tea.Msg {
+		res, err := m.client.Get(m.serverURL + "/sessions/working")
+		if err != nil {
+			return historyWorkingLoaded{}
+		}
+		defer res.Body.Close()
+		var ids []string
+		if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&ids) != nil {
+			return historyWorkingLoaded{}
+		}
+		working := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			working[id] = true
+		}
+		return historyWorkingLoaded{sessions: working}
+	}
+}
+
+const historyColumnGap = 3
+
 type historyLayout struct {
 	listWidth   int
 	bodyRows    int
@@ -95,7 +124,7 @@ type historyLayout struct {
 }
 
 func (m model) historyLayout() historyLayout {
-	l := historyLayout{listWidth: m.width, bodyRows: max(1, m.height-6), entryRows: 2}
+	l := historyLayout{listWidth: m.width, bodyRows: max(1, m.height-4), entryRows: 2}
 	switch {
 	case m.width >= 76 && m.height >= 8:
 		l.listWidth = min(50, m.width*2/5)
@@ -123,14 +152,35 @@ func (m model) pageSize() int {
 	return max(1, l.listRows(m.width)/l.entryRows)
 }
 
+func historyServerLabel(serverURL string) string {
+	u, err := url.Parse(serverURL)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	if !strings.EqualFold(u.Hostname(), "localhost") {
+		return u.Host + u.EscapedPath()
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	return ":" + port
+}
+
 func (m model) historyView() tea.View {
 	s := newScreen(m.width)
 	if m.height != 1 {
-		s.line(s.paint("Session history", 1, 33))
+		heading := s.pwkLogo(m.kittyLogo && m.kittyLogoReady)
+		if label := historyServerLabel(m.serverURL); label != "" {
+			heading += s.muted(" (" + plain(label) + ")")
+		}
+		s.line(heading)
 	}
 	if m.height >= 7 {
-		s.line(s.muted(plain(m.serverURL)))
-		s.line(s.muted(strings.Repeat("─", s.width)))
+		s.line("")
 	}
 	l := m.historyLayout()
 	var list []string
@@ -150,7 +200,7 @@ func (m model) historyView() tea.View {
 	if hasSelection && l.previewRows > 0 {
 		width := s.width
 		if wide {
-			width -= l.listWidth + 3
+			width -= l.listWidth + historyColumnGap
 		}
 		preview = m.historyPreviewLines(s, width, l.previewRows, wide)
 	}
@@ -161,22 +211,20 @@ func (m model) historyView() tea.View {
 		}
 		if wide && hasSelection {
 			line = ansi.Truncate(line, l.listWidth, "…")
-			line += strings.Repeat(" ", l.listWidth-ansi.StringWidth(line)) + s.muted(" │ ")
-			if row < len(preview) {
-				line += preview[row]
+			if row < len(preview) && preview[row] != "" {
+				line += strings.Repeat(" ", l.listWidth+historyColumnGap-ansi.StringWidth(line)) + preview[row]
 			}
 		} else if i := row - l.listRows(m.width); hasSelection && i >= 0 && i < len(preview) {
 			line = preview[i]
 		}
 		s.line(line)
 	}
-	s.line(s.muted(strings.Repeat("─", s.width)))
 	if hasSelection {
 		s.line(s.muted(fmt.Sprintf("%d of %d sessions", m.selected+1, len(m.sessions))))
 	} else {
 		s.line("")
 	}
-	s.help("↑↓", "move", "Enter", "open", "N", "new", "Ctrl+,", "menu", "r", "refresh", "Ctrl+Q", "quit")
+	s.line(s.muted("↑↓ move · Enter open · N new · Ctrl+, menu · r refresh · Ctrl+Q quit"))
 	view := s.view()
 	lines := strings.Split(strings.TrimSuffix(s.String(), "\n"), "\n")
 	if m.height > 0 {
@@ -203,15 +251,20 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			date = item.CreatedAt.Local().Format("02 Jan 06")
 			titleWidth -= len(date) + 2
 		}
+		var indicator string
+		if m.workingSessions[item.UID] && titleWidth >= 3 {
+			indicator = s.paint("●", 32) + " "
+			titleWidth -= 2
+		}
 		title = ansi.Truncate(title, titleWidth, "…")
-		edge, titleStyle := "  ", s.bold
+		edge := "  "
 		if i == m.selected {
-			edge, titleStyle = s.accent("┃"), s.accent
+			edge = s.accent("┃")
 			if l.listWidth > 1 {
 				edge += " "
 			}
 		}
-		line := edge + titleStyle(title)
+		line := edge + indicator + title
 		if date != "" {
 			line += strings.Repeat(" ", l.listWidth-ansi.StringWidth(line)-len(date)) + s.muted(date)
 		}

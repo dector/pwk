@@ -99,6 +99,7 @@ type Engine interface {
 	Interrupt(context.Context, string, Config, string) error
 	ToolResult(context.Context, string, Config, string) (ToolResult, error)
 	HistoryPreview(context.Context, string) (HistoryPreview, error)
+	WorkingSessions() []string
 	Close() error
 }
 

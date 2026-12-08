@@ -203,25 +203,22 @@ func TestUserMessageTranscriptBackground(t *testing.T) {
 		t.Fatalf("unexpected role labels:\n%s", view)
 	}
 	var rows []string
-	divider := newScreen(m.width).muted("│")
 	for _, line := range strings.Split(view, "\n") {
-		left, right, hasDivider := strings.Cut(line, divider)
-		if strings.Contains(right, background) {
-			t.Fatalf("user background extends into sidebar: %q", line)
+		if !strings.Contains(line, background) {
+			continue
 		}
-		if strings.Contains(left, background) {
-			if !strings.Contains(left, "38;2;184;184;184") {
-				t.Fatalf("expected muted gray text on the user message: %q", line)
-			}
-			if !hasDivider || ansi.StringWidth(left) != 43 || !strings.HasSuffix(left, "\x1b[m") {
-				t.Fatalf("expected a full-width highlight reset before the sidebar: %q", line)
-			}
-			text := ansi.Strip(left)
-			if !strings.HasPrefix(text, "  ") || !strings.HasSuffix(text, "  ") {
-				t.Fatalf("expected padding on both sides: %q", text)
-			}
-			rows = append(rows, strings.TrimSpace(text))
+		left, right, reset := strings.Cut(line, "\x1b[m")
+		if !strings.Contains(left, "38;2;184;184;184") {
+			t.Fatalf("expected muted gray text on the user message: %q", line)
 		}
+		if !reset || ansi.StringWidth(left) != 43 || strings.Contains(right, background) {
+			t.Fatalf("expected a full-width highlight ending before the sidebar: %q", line)
+		}
+		text := ansi.Strip(left)
+		if !strings.HasPrefix(text, "  ") || !strings.HasSuffix(text, "  ") {
+			t.Fatalf("expected padding on both sides: %q", text)
+		}
+		rows = append(rows, strings.TrimSpace(text))
 	}
 	want := "\n" + strings.Repeat("界", 19) + "\n界界\n\nhello\n"
 	if strings.Join(rows, "\n") != want || strings.Contains(view, "\x1b[31mhello") {
@@ -294,7 +291,7 @@ func TestTranscriptSeparatesOnlyUserBlocksAndReplies(t *testing.T) {
 func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	const motto = "finish a thought, not a marathon"
-	const banner = "/pwk · " + motto
+	const banner = " ✧ /pwk · " + motto
 	c := &chatScreen{
 		session: session{UID: "session-id", Title: "Old header title", CWD: "/workspace", Lifecycle: "started"},
 		motto:   motto,
@@ -346,28 +343,30 @@ func TestSessionSidebarResizesWithTranscript(t *testing.T) {
 		m.width = width
 		view := m.chatView().Content
 		if width < 75 {
-			if strings.Contains(view, "│") || !strings.Contains(view, message) {
+			if strings.Contains(view, "✧ pwk") || !strings.Contains(view, message) {
 				t.Errorf("at %d columns: expected full-width chat without the sidebar\n%s", width, view)
 			}
 			continue
 		}
-		if id, status := strings.Index(view, "│ ID: session-id"), strings.Index(view, "│ Status: started"); id < 0 || status < 0 || id >= status {
+		if id, status := strings.Index(view, "  ID: session-id"), strings.Index(view, "  Status: started"); id < 0 || status < 0 || id >= status {
 			t.Errorf("at %d columns: expected ID before status in the sidebar:\n%s", width, view)
 		}
 		if strings.Count(view, "/workspace") != 1 {
 			t.Errorf("at %d columns: expected the working directory only in the sidebar:\n%s", width, view)
 		}
-		for _, want := range []string{"Session info", "Model: example/test-model", "Reasoning: medium", "Context: ~24k / 128k (19%)", "Directory: /workspace"} {
-			if !strings.Contains(view, "│ "+want) {
-				t.Errorf("at %d columns: missing sidebar field %q", width, want)
-			}
+		if strings.Contains(view, "│") {
+			t.Errorf("at %d columns: sidebar should not have a divider", width)
 		}
+		var sidebar []string
 		for _, line := range strings.Split(view, "\n") {
-			if left, _, ok := strings.Cut(line, "│"); ok && ansi.StringWidth(left) != width-32 {
-				t.Errorf("at %d columns: misplaced divider on %q", width, line)
-			}
+			sidebar = append(sidebar, ansi.TruncateLeft(line, width-sessionSidebarWidth, ""))
 			if ansi.StringWidth(line) > width {
 				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
+			}
+		}
+		for _, want := range []string{"✧ pwk", "Model: example/test-model", "Reasoning: medium", "Context: ~24k / 128k (19%)", "Directory: /workspace"} {
+			if !slices.Contains(sidebar, want) {
+				t.Errorf("at %d columns: missing or misaligned sidebar field %q", width, want)
 			}
 		}
 		if strings.Contains(view, message) != (width == 120) {
@@ -393,13 +392,13 @@ func TestSidebarContextFollowsState(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = m.updateSocket(socketEvent{event: event})
-		if view := m.chatView().Content; !strings.Contains(view, "│ Context: "+tc.want) {
+		if view := m.chatView().Content; !strings.Contains(view, "  Context: "+tc.want) {
 			t.Errorf("after %s, expected context %q in:\n%s", tc.event, tc.want, view)
 		}
 	}
 	c.session.Lifecycle = "created"
 	c.state.ContextUsage = &contextUsage{Tokens: 1000, ContextWindow: 128_000}
-	if view := m.chatView().Content; !strings.Contains(view, "│ Context: —") {
+	if view := m.chatView().Content; !strings.Contains(view, "  Context: —") {
 		t.Errorf("preview should not display context usage:\n%s", view)
 	}
 }
@@ -423,7 +422,7 @@ func TestSidebarSkillsFollowSessionConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = m.updateSocket(socketEvent{event: event})
-		if view := m.chatView().Content; !strings.Contains(view, "│ Skills: "+tc.want+"\n") {
+		if view := m.chatView().Content; !strings.Contains(view, "  Skills: "+tc.want+"\n") {
 			t.Errorf("after %s, expected skills %q in:\n%s", tc.session, tc.want, view)
 		}
 	}
@@ -442,12 +441,12 @@ func TestSessionInfoRemainsFullWidth(t *testing.T) {
 	for _, width := range []int{74, 75} {
 		m.width = width
 		view := m.chatView().Content
-		if strings.Contains(view, "│") || strings.Contains(view, "/pwk") || !strings.Contains(view, "ID: session-id") || !strings.Contains(view, "System prompt: "+prompt) {
+		if strings.Contains(view, "✧ pwk") || strings.Contains(view, "/pwk") || !strings.Contains(view, "ID: session-id") || !strings.Contains(view, "System prompt: "+prompt) {
 			t.Errorf("at %d columns: /info should show full-width details without the sidebar\n%s", width, view)
 		}
 	}
 	m.updateChatKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if !strings.Contains(m.chatView().Content, "│ Session info") {
+	if !strings.Contains(m.chatView().Content, "  ✧ pwk") {
 		t.Error("closing /info should restore the sidebar on a wide terminal")
 	}
 }

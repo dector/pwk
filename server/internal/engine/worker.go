@@ -544,6 +544,22 @@ func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview,
 	return *r.HistoryPreview, nil
 }
 
+// WorkingSessions reads the live projection without activating any sessions.
+func (w *Worker) WorkingSessions() []string {
+	ids := []string{}
+	w.mu.Lock()
+	if w.process != nil && !w.closed {
+		for id := range w.process.active {
+			if s := w.sessions[id]; s != nil && s.state.Status == "running" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	w.mu.Unlock()
+	slices.Sort(ids)
+	return ids
+}
+
 func (w *Worker) Close() error {
 	w.mu.Lock()
 	if w.closed {

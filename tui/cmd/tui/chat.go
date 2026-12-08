@@ -175,7 +175,11 @@ func (m model) openSession(s session) (tea.Model, tea.Cmd) {
 	}
 	c.session = s
 	m.chat = c
-	return m.connectChat()
+	// Fall back to uploading here if the terminal didn't answer the
+	// startup keyboard query.
+	logo := m.queueKittyLogo()
+	next, connect := m.connectChat()
+	return next, tea.Batch(logo, connect)
 }
 func (m model) connectChat() (tea.Model, tea.Cmd) {
 	c := m.chat
@@ -403,6 +407,17 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case "ctrl+q":
+		if c.ready {
+			// Use the latest chat snapshot until the session list polls again.
+			if m.workingSessions == nil {
+				m.workingSessions = make(map[string]bool)
+			}
+			if c.state.Status == "running" {
+				m.workingSessions[c.session.UID] = true
+			} else {
+				delete(m.workingSessions, c.session.UID)
+			}
+		}
 		c.disconnect()
 		m.chat = nil
 		cmd := m.loadHistoryPreview()
@@ -575,7 +590,10 @@ func (c *chatScreen) configLines() []string {
 		"Reasoning: "+config.ThinkingLevel)
 }
 
-const sessionSidebarWidth = 30
+const (
+	sessionSidebarWidth = 30
+	sessionSidebarGap   = 2
+)
 
 func compactTokens(tokens int64) string {
 	switch {
@@ -588,7 +606,7 @@ func compactTokens(tokens int64) string {
 	}
 }
 
-func (c *chatScreen) sessionSidebar(s *screen) []string {
+func (c *chatScreen) sessionSidebar(s *screen, logoReady bool) []string {
 	field := func(label, value string) string {
 		if value == "" {
 			value = "—"
@@ -616,7 +634,8 @@ func (c *chatScreen) sessionSidebar(s *screen) []string {
 		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), percent)
 	}
 	return []string{
-		s.accent("Session info"),
+		s.galaxyLogo(logoReady) + " " + s.pwkWordmark(),
+		"",
 		field("ID", c.session.UID),
 		field("Status", status),
 		field("Model", model),
@@ -633,16 +652,17 @@ func (m model) chatView() tea.View {
 	room, composer := m.chatLayout()
 	c.composerTop = composer.top
 	fullPanel := c.showInfo || c.showHelp || c.showTools
+	logoReady := m.kittyLogo && m.kittyLogoReady
 	mainWidth := s.width
 	var sidebar []string
 	if s.width >= 75 && room > 0 && !fullPanel {
-		mainWidth -= sessionSidebarWidth + 2 // Divider and space.
-		sidebar = c.sessionSidebar(s)
+		mainWidth -= sessionSidebarWidth + sessionSidebarGap
+		sidebar = c.sessionSidebar(s, logoReady)
 	}
 
 	var lines []string
 	if !fullPanel {
-		lines = append(lines, "", ansi.Truncate(s.startupBanner(c.motto), mainWidth, "…"))
+		lines = append(lines, "", ansi.Truncate(s.startupBanner(c.motto, logoReady), mainWidth, "…"))
 		if c.session.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.session.Notices) > 0 || c.ghost != "" {
 			lines = append(lines, "")
 		}
@@ -778,8 +798,8 @@ func (m model) chatView() tea.View {
 		}
 		if sidebar != nil {
 			line = ansi.Truncate(line, mainWidth, "…")
-			line += strings.Repeat(" ", mainWidth-ansi.StringWidth(line)) + s.muted("│") + " "
-			if row < len(sidebar) {
+			if row < len(sidebar) && sidebar[row] != "" {
+				line += strings.Repeat(" ", mainWidth+sessionSidebarGap-ansi.StringWidth(line))
 				line += ansi.Truncate(sidebar[row], sessionSidebarWidth, "…")
 			}
 		}

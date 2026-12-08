@@ -61,6 +61,9 @@ func TestHistoryLayout(t *testing.T) {
 				t.Errorf("%v: line too wide: %q", size, line)
 			}
 		}
+		if strings.ContainsAny(view, "─│") {
+			t.Errorf("%v: history should not draw dividers:\n%s", size, view)
+		}
 		if !strings.Contains(view, "┃") {
 			t.Errorf("%v: selection isn't visible", size)
 		}
@@ -68,9 +71,9 @@ func TestHistoryLayout(t *testing.T) {
 			if !strings.Contains(view, "┃ Selected session") || !strings.Contains(view, "┃ /selected") {
 				t.Errorf("%v: selection bar should mark both rows:\n%s", size, view)
 			}
-			for i, line := range lines {
-				if _, right, ok := strings.Cut(line, " │ "); ok {
-					lines[i] = right
+			if l := m.historyLayout(); l.listWidth < m.width {
+				for i, line := range lines {
+					lines[i] = ansi.TruncateLeft(line, l.listWidth+historyColumnGap, "")
 				}
 			}
 			preview := strings.Join(lines, "\n")
@@ -79,5 +82,46 @@ func TestHistoryLayout(t *testing.T) {
 				t.Errorf("%v: unexpected preview:\n%s", size, view)
 			}
 		}
+	}
+}
+
+func TestHistoryServerLabel(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	for _, tc := range []struct{ url, want string }{
+		{"http://localhost:10789", ":10789"},
+		{"https://localhost", ":443"},
+		{"https://example.com:8443/pwk", "example.com:8443/pwk"},
+		{"http://[2001:db8::1]:10789", "[2001:db8::1]:10789"},
+	} {
+		m := model{serverURL: tc.url, width: 90, height: 24}
+		view := m.View().Content
+		if !strings.HasPrefix(view, "✧ /pwk ("+tc.want+")\n") || strings.Count(view, tc.want) != 1 || strings.Contains(view, tc.url) {
+			t.Errorf("expected %q only beside the logo, got:\n%s", tc.want, view)
+		}
+	}
+}
+
+func TestHistoryMarksOnlyWorkingSessions(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sessions/working" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		io.WriteString(w, `["one"]`)
+	}))
+	defer server.Close()
+	m := model{serverURL: server.URL, client: server.Client(), width: 70, height: 24,
+		sessions: []session{{UID: "one", Title: "First session"}, {UID: "two", Title: "Second session"}},
+	}
+	_, poll := m.Update(historyWorkingTick{})
+	updated, nextTick := m.Update(poll())
+	m = updated.(model)
+	view := m.View().Content
+	if nextTick == nil || !strings.Contains(view, "┃ ● First session\n") || strings.Count(view, "●") != 1 || !strings.Contains(view, "\n  Second session\n") {
+		t.Fatalf("expected one dot for the running session and no label for idle:\n%s", view)
+	}
+	updated, _ = m.Update(historyWorkingLoaded{})
+	if view := updated.(model).View().Content; strings.Contains(view, "●") {
+		t.Fatalf("working markers should clear when no sessions are reported:\n%s", view)
 	}
 }

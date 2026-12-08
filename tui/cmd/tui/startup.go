@@ -134,17 +134,29 @@ func pickStartupMotto() string {
 	return startupMottos[rand.IntN(len(startupMottos))]
 }
 
-func (s *screen) startupBanner(motto string) string {
-	color := func(text string, r, g, b uint8) string {
-		if !s.styled {
-			return text
-		}
-		return ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: r, G: g, B: b}).Styled(text)
+func (s *screen) brandColor(text string, r, g, b uint8) string {
+	if !s.styled {
+		return text
 	}
-	mark := color("/", 0x01, 0xcd, 0xfe) + color("p", 0xff, 0x71, 0xce) +
-		color("w", 0xb9, 0x67, 0xff) + color("k", 0x72, 0xf1, 0xb8)
+	return ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: r, G: g, B: b}).Styled(text)
+}
+
+func (s *screen) brandPurple(text string) string {
+	return s.brandColor(text, 0xb9, 0x67, 0xff)
+}
+
+func (s *screen) pwkWordmark() string {
+	return s.brandColor("p", 0xff, 0x5c, 0x5c) + s.brandColor("w", 0x6b, 0x98, 0xff) + s.brandPurple("k")
+}
+
+func (s *screen) pwkLogo(logoReady bool) string {
+	return s.galaxyLogo(logoReady) + " " + s.brandColor("/", 0xb8, 0xf3, 0x4a) + s.pwkWordmark()
+}
+
+func (s *screen) startupBanner(motto string, logoReady bool) string {
+	mark := " " + s.pwkLogo(logoReady)
 	if motto != "" {
-		return mark + color(" · "+motto, 0xa9, 0x9a, 0xc2)
+		return mark + s.brandColor(" · "+motto, 0xa9, 0x9a, 0xc2)
 	}
 	return mark
 }

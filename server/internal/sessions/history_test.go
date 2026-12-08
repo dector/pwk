@@ -56,3 +56,17 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 		t.Fatalf("started session: got %d %q, engine called for %q", w.Code, w.Body, e.requested)
 	}
 }
+
+type workingTestEngine struct{ engine.Engine }
+
+func (workingTestEngine) WorkingSessions() []string { return []string{"running"} }
+
+func TestWorkingSessionsEndpoint(t *testing.T) {
+	mux := http.NewServeMux()
+	Register(mux, nil, workingTestEngine{})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sessions/working", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "[\"running\"]\n" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected an uncached list of working IDs, got %d %q %v", w.Code, w.Body.String(), w.Header())
+	}
+}

@@ -25,6 +25,7 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 	h := &handler{store: store, engine: e}
 	mux.HandleFunc("POST /sessions", h.create)
 	mux.HandleFunc("GET /sessions", h.list)
+	mux.HandleFunc("GET /sessions/working", h.workingSessions)
 	mux.HandleFunc("GET /sessions/{uid}", h.get)
 	mux.HandleFunc("GET /sessions/{uid}/history-preview", h.historyPreview)
 	mux.HandleFunc("GET /sessions/{uid}/tool-results/{entryId}", h.toolResult)
@@ -107,6 +108,11 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, sessions)
+}
+
+func (h *handler) workingSessions(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, h.engine.WorkingSessions())
 }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request) {
