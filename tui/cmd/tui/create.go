@@ -96,9 +96,10 @@ func (m model) updateCreateForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m model) createHuddle(cwd, title string) tea.Cmd {
 	return func() tea.Msg {
 		body, err := json.Marshal(struct {
-			CWD   string `json:"cwd"`
-			Title string `json:"title"`
-		}{CWD: cwd, Title: title})
+			CWD    string `json:"cwd"`
+			Title  string `json:"title"`
+			Preset string `json:"preset,omitempty"`
+		}{CWD: cwd, Title: title, Preset: m.config.DefaultPreset})
 		if err != nil {
 			return huddleCreated{err: err}
 		}

@@ -52,6 +52,7 @@ type huddlesLoaded struct {
 }
 
 type model struct {
+	config          userConfig
 	serverURL       string
 	client          *http.Client
 	huddles         []huddle
@@ -377,7 +378,12 @@ func run() error {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return fmt.Errorf("SERVER_URL must be an HTTP(S) URL without a query or fragment")
 	}
+	config, err := loadUserConfig()
+	if err != nil {
+		return err
+	}
 	m := model{
+		config:    config,
 		serverURL: serverURL,
 		client:    &http.Client{Timeout: 10 * time.Second},
 		loading:   true,

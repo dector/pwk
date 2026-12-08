@@ -39,14 +39,15 @@ func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Title string `json:"title"`
-		CWD   string `json:"cwd"`
+		Title  string `json:"title"`
+		CWD    string `json:"cwd"`
+		Preset string `json:"preset"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title")
+		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title and preset")
 		return
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
@@ -55,6 +56,12 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(input.CWD) == "" {
 		writeError(w, http.StatusBadRequest, "cwd is required")
+		return
+	}
+	switch input.Preset {
+	case "", "bare", "basic":
+	default:
+		writeError(w, http.StatusBadRequest, "preset must be bare or basic")
 		return
 	}
 	cwd, err := filepath.Abs(input.CWD)
@@ -75,6 +82,9 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		internalError(w, err)
 		return
+	}
+	if input.Preset == "basic" {
+		config = withBasicPreset(config)
 	}
 	huddle, err := h.store.Create(r.Context(), title, cwd, config)
 	if err != nil {

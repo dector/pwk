@@ -40,6 +40,12 @@ func previewPreset(huddle Huddle) string {
 	return "Custom"
 }
 
+func withBasicPreset(config engine.Config) engine.Config {
+	config.Mode, config.Model, config.ThinkingLevel = "normal", basicModel, basicReasoning
+	config.Tools = slices.Clone(basicTools)
+	return config
+}
+
 // The caller holds the huddle lock, so the toggle uses the latest saved config.
 func (h *Chat) togglePreset(ctx context.Context, old engine.Config) (engine.Config, error) {
 	next := old
@@ -51,8 +57,7 @@ func (h *Chat) togglePreset(ctx context.Context, old engine.Config) (engine.Conf
 		next.Mode, next.Model, next.ThinkingLevel = defaults.Mode, defaults.Model, defaults.ThinkingLevel
 		next.Tools, next.Skills, next.SystemPrompt = defaults.Tools, defaults.Skills, defaults.SystemPrompt
 	} else {
-		next.Mode, next.Model, next.ThinkingLevel = "normal", basicModel, basicReasoning
-		next.Tools = slices.Clone(basicTools)
+		next = withBasicPreset(old)
 	}
 	return next, nil
 }
