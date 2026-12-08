@@ -192,12 +192,27 @@ func historyServerLabel(serverURL string) string {
 	return ":" + port
 }
 
+func (m model) refreshHistory() (tea.Model, tea.Cmd) {
+	m.loading, m.err = true, nil
+	m.preview.stop()
+	return m, m.fetchSessions()
+}
+
+func (m model) switchHistory(archived bool) (tea.Model, tea.Cmd) {
+	m.showArchived = archived
+	m.sessions, m.selected, m.offset = nil, 0, 0
+	return m.refreshHistory()
+}
+
 func (m model) historyView() tea.View {
 	s := newScreen(m.width)
 	if m.height != 1 {
 		heading := s.pwkLogo(m.kittyLogo && m.kittyLogoReady)
 		if label := historyServerLabel(m.serverURL); label != "" {
 			heading += s.muted(" (" + plain(label) + ")")
+		}
+		if m.showArchived {
+			heading += s.muted(" · Archived sessions")
 		}
 		s.line(heading)
 	}
@@ -212,7 +227,7 @@ func (m model) historyView() tea.View {
 	case m.err != nil:
 		list = []string{s.failure(m.err)}
 	case len(m.sessions) == 0:
-		list = []string{s.bold("No sessions yet"), s.muted("Press ") + s.accent("N") + s.muted(" to start a new session.")}
+		list = m.historyEmptyLines(s, l.bodyRows)
 	default:
 		list = m.historyList(s, l)
 	}
@@ -246,7 +261,16 @@ func (m model) historyView() tea.View {
 	} else {
 		s.line("")
 	}
-	s.line(s.muted("↑↓ move · Enter open · N new · Ctrl+, menu · r refresh · Ctrl+Q quit"))
+	footer := "r refresh · Ctrl+Q quit"
+	if m.showArchived {
+		footer = "Esc back · " + footer
+		if hasSelection {
+			footer = "↑↓ move · Enter open · " + footer
+		}
+	} else if hasSelection {
+		footer = "↑↓ move · Enter open · N new · va archived · Ctrl+, menu · " + footer
+	}
+	s.line(s.muted(footer))
 	view := s.view()
 	lines := strings.Split(strings.TrimSuffix(s.String(), "\n"), "\n")
 	if m.height > 0 {
@@ -257,6 +281,23 @@ func (m model) historyView() tea.View {
 		view.Content = m.renderSessionMenu(s, view.Content)
 	}
 	return view
+}
+
+func (m model) historyEmptyLines(s *screen, rows int) []string {
+	hint := func(key, label string) string {
+		return s.paint(key, 94) + s.muted(" - "+label)
+	}
+	lines := []string{s.bold("No sessions available"), hint("N", "create"), hint("va", "view archived")}
+	if m.showArchived {
+		lines = []string{s.bold("No archived sessions"), hint("Esc", "back")}
+	}
+	lines = lines[:min(rows, len(lines))]
+	centered := make([]string, (rows-len(lines))/2)
+	for _, line := range lines {
+		line = ansi.Truncate(line, s.width, "…")
+		centered = append(centered, strings.Repeat(" ", (s.width-ansi.StringWidth(line))/2)+line)
+	}
+	return centered
 }
 
 func (m model) historyList(s *screen, l historyLayout) []string {

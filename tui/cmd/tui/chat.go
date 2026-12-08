@@ -420,6 +420,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		c.disconnect()
 		m.chat = nil
+		if m.showArchived {
+			// Sending a message in an archived session can move it back to the active list.
+			return m.refreshHistory()
+		}
 		cmd := m.loadHistoryPreview()
 		return m, cmd
 	case "ctrl+r":

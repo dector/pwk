@@ -94,8 +94,8 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 	if !strings.HasPrefix(ansi.Strip(view), cells+" /pwk (:10789)\n") {
 		t.Fatalf("expected the galaxy logo on the main screen: %q", view)
 	}
-	const hints = "↑↓ move · Enter open · N new · Ctrl+, menu · r refresh · Ctrl+Q quit"
+	const hints = "r refresh · Ctrl+Q quit"
 	if !strings.HasSuffix(view, "\x1b[2m"+hints+"\x1b[m") {
-		t.Fatalf("expected one muted style for all keyboard hints: %q", view)
+		t.Fatalf("expected a muted footer while loading: %q", view)
 	}
 }

@@ -53,6 +53,8 @@ type model struct {
 	serverURL       string
 	client          *http.Client
 	sessions        []session
+	showArchived    bool
+	archivePrefix   bool
 	loading         bool
 	err             error
 	width           int
@@ -82,8 +84,12 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) fetchSessions() tea.Cmd {
+	endpoint := m.serverURL + "/sessions"
+	if m.showArchived {
+		endpoint += "?archived=true"
+	}
 	return func() tea.Msg {
-		response, err := m.client.Get(m.serverURL + "/sessions")
+		response, err := m.client.Get(endpoint)
 		if err != nil {
 			return sessionsLoaded{err: err}
 		}
@@ -182,9 +188,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.closeSessionMenu()
 		m.err = msg.err
 		if msg.err == nil {
-			m.loading = true
-			m.preview.stop()
-			return m, m.fetchSessions()
+			return m.refreshHistory()
 		}
 	case sessionsLoaded:
 		m.loading = false
@@ -231,14 +235,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.menuUID != "" {
 			return m.updateSessionMenu(msg)
 		}
-		switch msg.String() {
+		key := msg.String()
+		archivePrefix := m.archivePrefix
+		m.archivePrefix = false
+		switch key {
+		case "v":
+			m.archivePrefix = !m.loading && !m.archiving && !m.showArchived
+		case "a":
+			if archivePrefix && !m.loading && !m.archiving {
+				return m.switchHistory(true)
+			}
+		case "esc":
+			if m.showArchived && !m.loading {
+				return m.switchHistory(false)
+			}
 		case sessionMenuKey:
-			if !m.loading && !m.archiving && len(m.sessions) > 0 {
+			if !m.showArchived && !m.loading && !m.archiving && len(m.sessions) > 0 {
 				selected := m.sessions[m.selected]
 				m.menuUID, m.menuTitle = selected.UID, selected.Title
 			}
 		case "N":
-			if !m.loading {
+			if !m.loading && !m.showArchived {
 				cwd, err := os.Getwd()
 				m.form = &createForm{cwd: cwd, cursor: len([]rune(cwd)), err: err}
 			}
@@ -247,9 +264,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "r":
 			if !m.loading {
-				m.loading, m.err = true, nil
-				m.preview.stop()
-				return m, m.fetchSessions()
+				return m.refreshHistory()
 			}
 		case "enter":
 			if !m.loading && len(m.sessions) > 0 {

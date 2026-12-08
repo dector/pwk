@@ -85,6 +85,81 @@ func TestHistoryLayout(t *testing.T) {
 	}
 }
 
+func TestHistoryEmptyState(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	m := model{width: 80, height: 24}
+	s := &screen{width: m.width, styled: true}
+	lines := m.historyEmptyLines(s, m.historyLayout().bodyRows)
+	for i, want := range []string{"No sessions available", "N - create", "va - view archived"} {
+		line := lines[8+i]
+		if plain := ansi.Strip(line); plain != strings.Repeat(" ", (m.width-len(want))/2)+want {
+			t.Errorf("empty state row %d not centered: %q", i, plain)
+		}
+	}
+	if !strings.Contains(lines[9], "\x1b[94mN\x1b[m\x1b[2m - create") ||
+		!strings.Contains(lines[10], "\x1b[94mva\x1b[m\x1b[2m - view archived") {
+		t.Fatalf("expected blue keys and muted labels: %q", lines)
+	}
+	t.Setenv("NO_COLOR", "1")
+	if got := strings.Split(m.View().Content, "\n")[10:13]; strings.Join(got, "\n") != ansi.Strip(strings.Join(lines[8:11], "\n")) {
+		t.Fatalf("empty state not shown in the middle of the history panel: %q", got)
+	}
+	m.width, m.height = 1, 1
+	if got := m.View().Content; strings.Contains(got, "\n") || ansi.StringWidth(got) != 1 {
+		t.Fatalf("expected a one-cell empty state, got %q", got)
+	}
+}
+
+func TestHistoryViewArchivedShortcut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sessions" {
+			t.Errorf("unexpected request: %s", r.URL)
+		}
+		if r.URL.Query().Get("archived") == "true" {
+			io.WriteString(w, `[{"uid":"old","title":"Archived chat","lifecycle":"created"}]`)
+			return
+		}
+		io.WriteString(w, `[]`)
+	}))
+	defer server.Close()
+	m := model{serverURL: server.URL, client: server.Client(), width: 80, height: 24}
+	press := func(code rune) tea.Cmd {
+		next, cmd := m.Update(tea.KeyPressMsg{Code: code})
+		m = next.(model)
+		return cmd
+	}
+	if press('a') != nil || press('v') != nil || m.showArchived {
+		t.Fatal("single keys should not switch to archived sessions")
+	}
+	press(tea.KeyDown)
+	if press('a') != nil || m.showArchived {
+		t.Fatal("an unrelated key should cancel the shortcut")
+	}
+	press('v')
+	load := press('a')
+	if load == nil || !m.showArchived || !m.loading {
+		t.Fatal("va should load archived sessions")
+	}
+	next, _ := m.Update(load())
+	m = next.(model)
+	if view := m.View().Content; !strings.Contains(view, "Archived chat") || !strings.Contains(view, "Esc back") {
+		t.Fatalf("expected archived sessions and a way back:\n%s", view)
+	}
+	load = press(tea.KeyEscape)
+	if load == nil || m.showArchived || !m.loading {
+		t.Fatal("Esc should return to the active list")
+	}
+	next, _ = m.Update(load())
+	m = next.(model)
+	if view := m.View().Content; !strings.Contains(ansi.Strip(view), "No sessions available") {
+		t.Fatalf("expected the active empty state:\n%s", view)
+	}
+	press('N')
+	if m.form == nil {
+		t.Fatal("N should open the create form from the empty state")
+	}
+}
+
 func TestHistoryServerLabel(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for _, tc := range []struct{ url, want string }{
