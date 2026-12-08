@@ -219,6 +219,9 @@ func historyServerLabel(serverURL string) string {
 }
 
 func (m *model) loadHistorySelection() tea.Cmd {
+	if m.draftRecovery {
+		return nil
+	}
 	return tea.Batch(m.loadHistoryPreview(), m.loadGitStats())
 }
 
@@ -239,7 +242,9 @@ func (m model) historyView() tea.View {
 	s := newScreen(m.width)
 	if m.height != 1 {
 		heading := s.pwkLogo(m.kittyLogo && m.kittyLogoReady)
-		if m.showArchived {
+		if m.draftRecovery {
+			heading += s.muted(" · Local draft recovery")
+		} else if m.showArchived {
 			heading += s.muted(" · Archived huddles")
 		} else if m.showCompleted {
 			heading += s.muted(" · Completed huddles")
@@ -259,7 +264,7 @@ func (m model) historyView() tea.View {
 	switch {
 	case m.loading:
 		list = []string{s.accent("◌ Loading huddles…")}
-	case m.err != nil:
+	case m.err != nil && !m.draftRecovery:
 		list = []string{s.failure(m.err)}
 	case len(m.huddles) == 0:
 		list = m.historyEmptyLines(s, l.bodyRows)
@@ -267,9 +272,9 @@ func (m model) historyView() tea.View {
 		list = m.historyList(s, l)
 	}
 	wide := l.listWidth < m.width
-	hasSelection := !m.loading && m.err == nil && len(m.huddles) > 0
+	hasSelection := !m.loading && (m.err == nil || m.draftRecovery) && len(m.huddles) > 0
 	var preview []string
-	if hasSelection && l.previewRows > 0 {
+	if hasSelection && !m.draftRecovery && l.previewRows > 0 {
 		width := s.width
 		if wide {
 			width -= l.listWidth + historyColumnGap
@@ -304,7 +309,9 @@ func (m model) historyView() tea.View {
 		}
 		s.line(line)
 	}
-	if hasSelection {
+	if hasSelection && m.draftRecovery {
+		s.line(s.muted(fmt.Sprintf("Server unavailable · %d of %d local drafts", m.selected+1, len(m.huddles))))
+	} else if hasSelection {
 		position := fmt.Sprintf("%d of %d huddles", m.selected+1, len(m.huddles))
 		item := m.huddles[m.selected]
 		if m.failedHuddles[item.UID] {
@@ -318,7 +325,9 @@ func (m model) historyView() tea.View {
 		s.line("")
 	}
 	footer := "Ctrl+R refresh · Ctrl+Q quit"
-	if m.showArchived || m.showCompleted {
+	if m.draftRecovery && hasSelection {
+		footer = "↑↓ move · Enter recover · " + footer
+	} else if m.showArchived || m.showCompleted {
 		footer = "Esc back · " + footer
 		if hasSelection {
 			footer = "↑↓ move · Enter open · " + footer

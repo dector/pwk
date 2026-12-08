@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -77,6 +78,8 @@ type model struct {
 	kittyLogoReady  bool
 	kittyLogoTries  uint8
 	drafts          map[string]*chatScreen
+	draftStore      draftStore
+	draftRecovery   bool
 	generation      uint64
 	menuUID         string
 	menuIndex       int
@@ -126,7 +129,17 @@ func (m model) fetchHuddles() tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	c := m.chat
+	var before string
+	if c != nil {
+		before = c.draft
+	}
 	next, cmd := m.update(msg)
+	// Compare around the whole update so paste, commands, and server
+	// acknowledgements are persisted just like keyboard edits.
+	if c != nil && c.draft != before {
+		m.saveDraft(c)
+	}
 	if updated, ok := next.(model); ok {
 		if seen := updated.markVisibleReplySeen(); seen != nil {
 			return updated, tea.Batch(cmd, seen)
@@ -182,7 +195,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		var refresh tea.Cmd
-		if m.chat == nil && m.form == nil && !m.loading && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil || newReply) {
+		if m.chat == nil && m.form == nil && !m.loading && !m.draftRecovery && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil || newReply) {
 			refresh = m.requestHistoryPreview(true)
 		}
 		return m, tea.Batch(nextHistoryWorkingTick(), refresh)
@@ -304,7 +317,16 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case huddlesLoaded:
 		m.loading = false
 		m.err = msg.err
-		if msg.err == nil {
+		m.draftRecovery = false
+		if msg.err != nil && m.draftStore != "" && !m.showArchived && !m.showCompleted {
+			var err error
+			msg.huddles, err = m.draftStore.recoveryHuddles()
+			if err != nil {
+				m.err = errors.Join(m.err, fmt.Errorf("read local drafts: %w", err))
+			}
+			m.draftRecovery = len(msg.huddles) > 0
+		}
+		if msg.err == nil || m.draftRecovery {
 			uid := m.selectUID
 			if uid == "" && m.selected < len(m.huddles) {
 				uid = m.huddles[m.selected].UID
@@ -356,6 +378,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		key := msg.String()
 		viewPrefix := m.viewPrefix
 		m.viewPrefix = false
+		if m.draftRecovery {
+			switch key {
+			case "v", "N", menuKey:
+				return m, nil
+			}
+		}
 		switch key {
 		case "v":
 			m.viewPrefix = !m.loading && !m.archiving && !m.showArchived && !m.showCompleted
@@ -465,18 +493,31 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	store, err := newDraftStore(serverURL)
+	if err != nil {
+		return err
+	}
 	m := model{
-		config:    config,
-		serverURL: serverURL,
-		client:    &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
-		loading:   true,
-		kittyLogo: kittyLogoSupported(),
-		width:     80,
-		height:    24,
+		config:     config,
+		serverURL:  serverURL,
+		client:     &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
+		draftStore: store,
+		loading:    true,
+		kittyLogo:  kittyLogoSupported(),
+		width:      80,
+		height:     24,
 	}
 	result, err := tea.NewProgram(m).Run()
-	if final, ok := result.(model); ok && final.chat != nil {
-		final.chat.disconnect()
+	if final, ok := result.(model); ok {
+		if final.chat != nil {
+			final.chat.disconnect()
+		}
+		for _, c := range final.drafts {
+			if c.draftDirty {
+				final.saveDraft(c)
+				err = errors.Join(err, c.draftErr)
+			}
+		}
 	}
 	return err
 }

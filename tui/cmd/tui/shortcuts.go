@@ -26,7 +26,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+T", "Retry unacknowledged request"},
 	{"Ctrl+P", "Switch preset before /start"},
 	{"Ctrl+Q", "Return to huddle history"},
-	{"Ctrl+D", "Quit with an empty draft"},
+	{"Ctrl+D", "Save draft locally and quit"},
 	{"/help", "List huddle commands"},
 	{"/new", "Complete huddle and open the new huddle form"},
 	{"/info", "Show huddle info"},

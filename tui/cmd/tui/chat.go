@@ -65,6 +65,8 @@ type chatScreen struct {
 	huddle      huddle
 	motto       string
 	draft       string
+	draftErr    error
+	draftDirty  bool // The most recent edit has not been backed up.
 	cursor      int
 	scroll      int
 	showInfo    bool
@@ -235,6 +237,13 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	c := m.drafts[s.UID]
 	if c == nil {
 		c = &chatScreen{motto: pickStartupMotto()}
+		if m.draftStore != "" {
+			c.draft, c.draftErr = m.draftStore.load(s.UID)
+			c.cursor = len([]rune(c.draft))
+			if c.draftErr != nil {
+				c.draftErr = fmt.Errorf("load local draft: %w", c.draftErr)
+			}
+		}
 		m.drafts[s.UID] = c
 	}
 	c.huddle = s
@@ -529,10 +538,14 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	r := []rune(c.draft)
 	switch key.String() {
 	case "ctrl+d":
-		if c.draft == "" {
-			c.disconnect()
-			return m, tea.Quit
+		if c.draftDirty {
+			m.saveDraft(c)
+			if c.draftDirty {
+				return m, nil
+			}
 		}
+		c.disconnect()
+		return m, tea.Quit
 	case "ctrl+q":
 		if c.ready {
 			// Use the latest chat snapshot until the huddle list polls again.
@@ -1016,6 +1029,9 @@ func (c *chatScreen) footerLines(s *screen) (string, string) {
 	}
 	status = plain(strings.Join(statusParts, " · "))
 	notice := plain(c.notice)
+	if c.draftErr != nil {
+		return s.accent(plain(c.draftErr.Error())), ""
+	}
 	if status != "" {
 		status = s.accent(status)
 	}

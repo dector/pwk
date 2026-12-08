@@ -125,10 +125,6 @@ func TestChatComposerDeleteShortcuts(t *testing.T) {
 func TestChatComposerClearAndQuitShortcuts(t *testing.T) {
 	c := &chatScreen{draft: " \n", cursor: 2, ready: true, composerTop: 1, composerManualScroll: true}
 	m := model{chat: c}
-	ctrlD := tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}
-	if _, cmd := m.Update(ctrlD); cmd != nil || !c.ready || c.draft != " \n" {
-		t.Fatal("Ctrl+D should do nothing when the draft contains text, including whitespace")
-	}
 	ctrlC := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 	if _, cmd := m.Update(ctrlC); cmd != nil || !c.ready || c.draft != "" || c.cursor != 0 || c.composerTop != 0 || c.composerManualScroll {
 		t.Fatal("Ctrl+C should clear the composer without disconnecting or quitting")
@@ -136,9 +132,10 @@ func TestChatComposerClearAndQuitShortcuts(t *testing.T) {
 	if _, cmd := m.Update(ctrlC); cmd != nil || !c.ready {
 		t.Fatal("Ctrl+C should not quit even when the draft is empty")
 	}
-	_, cmd := m.Update(ctrlD)
-	if cmd == nil || c.ready {
-		t.Fatal("Ctrl+D should disconnect and quit when the draft is empty")
+	c.draft, c.cursor = " \n", 2
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	if cmd == nil || c.ready || c.draft != " \n" {
+		t.Fatal("Ctrl+D should disconnect and quit without clearing the draft")
 	}
 	if msg := cmd(); msg != (tea.QuitMsg{}) {
 		t.Fatalf("expected a quit message, got %T", msg)
