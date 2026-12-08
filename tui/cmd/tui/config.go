@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 const configVersion = 1
@@ -13,6 +14,16 @@ const configVersion = 1
 type userConfig struct {
 	Version       int    `json:"version"`
 	DefaultPreset string `json:"default_preset"`
+	Timezone      string `json:"timezone"`
+
+	location *time.Location
+}
+
+func (c userConfig) displayLocation() *time.Location {
+	if c.location == nil {
+		return time.Local
+	}
+	return c.location
 }
 
 func loadUserConfig() (userConfig, error) {
@@ -38,8 +49,15 @@ func loadUserConfig() (userConfig, error) {
 	}
 	switch config.DefaultPreset {
 	case "", "bare", "basic":
-		return config, nil
 	default:
 		return userConfig{}, fmt.Errorf("%s: default_preset must be bare or basic, got %q", path, config.DefaultPreset)
 	}
+	if config.Timezone != "" {
+		location, err := time.LoadLocation(config.Timezone)
+		if err != nil {
+			return userConfig{}, fmt.Errorf("%s: invalid timezone %q: %w", path, config.Timezone, err)
+		}
+		config.location = location
+	}
+	return config, nil
 }

@@ -358,6 +358,7 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 }
 
 func (m model) historyList(s *screen, l historyLayout) []string {
+	location := m.config.displayLocation()
 	var lines []string
 	end := min(len(m.huddles), m.offset+m.pageSize())
 	for i := m.offset; i < end; i++ {
@@ -374,14 +375,14 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 		}
 		date := ""
 		if l.listWidth >= 28 && !item.CreatedAt.IsZero() {
-			date = item.CreatedAt.Local().Format("02 Jan 06")
+			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
 		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID]))
 		if l.entryRows > 1 {
 			clock := ""
 			if date != "" && !item.UpdatedAt.IsZero() {
-				clock = item.UpdatedAt.Local().Format("15:04")
+				clock = item.UpdatedAt.In(location).Format("15:04")
 			}
 			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false))
 		}
