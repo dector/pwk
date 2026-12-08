@@ -66,7 +66,7 @@ func TestChatComposerModelLabel(t *testing.T) {
 	}
 }
 
-func TestChatComposerPulseFollowsAgentStatus(t *testing.T) {
+func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")
 	if err := os.Unsetenv("NO_COLOR"); err != nil {
@@ -85,66 +85,81 @@ func TestChatComposerPulseFollowsAgentStatus(t *testing.T) {
 		_, _ = m.Update(socketEvent{generation: c.generation, event: event})
 	}
 
+	const sparkle = "󰙴"
+	gold := ansi.NewStyle().ForegroundColor(composerGold).Styled(sparkle)
+	muted := ansi.NewStyle().ForegroundColor(composerLabelColor)
+	setStatus("idle", 0)
+	idle := m.View().Content
+	if !strings.Contains(idle, gold+" "+muted.Styled("test-model · medium")) {
+		t.Fatal("idle should show a gold sparkle next to the model label")
+	}
+
 	setStatus("running", 1)
-	if !c.pulsePending || c.pulseFrame != 0 {
-		t.Fatal("running should schedule a pulse starting at muted gold")
+	if !c.animationPending || c.animationFrame != 0 {
+		t.Fatal("running should schedule the rainbow animation")
 	}
-	if _, cmd := m.Update(composerPulseTick{generation: 0}); cmd != nil || c.pulseFrame != 0 {
-		t.Fatal("tick from an old connection should not advance the pulse")
+	if _, cmd := m.Update(composerAnimationTick{generation: 0}); cmd != nil || c.animationFrame != 0 {
+		t.Fatal("tick from an old connection should not advance the animation")
 	}
-	tick := composerPulseTick{generation: c.generation}
-	if _, cmd := m.Update(tick); cmd == nil || c.pulseFrame != 1 {
-		t.Fatal("running tick should advance the pulse and schedule another frame")
+	tick := composerAnimationTick{generation: c.generation}
+	firstGlyph := ansi.NewStyle().ForegroundColor(composerRainbow[0]).Styled(sparkle)
+	running := m.View().Content
+	if !strings.Contains(running, firstGlyph+" "+muted.Styled("test-model · medium")) {
+		t.Fatal("running should show a rainbow-colored sparkle next to the unchanged model label")
 	}
+	for _, color := range composerRainbow {
+		glyph := ansi.NewStyle().ForegroundColor(color).Styled(sparkle)
+		if want := strings.Replace(running, firstGlyph, glyph, 1); m.View().Content != want {
+			t.Fatalf("only the sparkle should change color on frame %d", c.animationFrame)
+		}
+		if _, cmd := m.Update(tick); cmd == nil {
+			t.Fatal("running tick should schedule another frame")
+		}
+	}
+	if c.animationFrame != 0 {
+		t.Fatal("animation should wrap after the last rainbow color")
+	}
+	_, _ = m.Update(tick)
+
 	blurred, cmd := m.Update(tea.BlurMsg{})
 	m = blurred.(model)
-	if cmd != nil || c.pulseFrame != 0 {
-		t.Fatal("blur should restore muted gold immediately")
+	if cmd != nil || c.animationFrame != 0 {
+		t.Fatal("blur should reset the animation immediately")
 	}
-	gold := ansi.NewStyle().ForegroundColor(composerGold)
-	muted := ansi.NewStyle().ForegroundColor(composerLabelColor(0))
-	if view := m.View().Content; !strings.Contains(view, gold.Styled("> ")+muted.Styled("test-model · medium")) {
-		t.Fatal("while blurred and running, show a steady gold > instead of the sparkle")
+	if view := m.View().Content; !strings.Contains(view, gold+" "+muted.Styled("[working] test-model · medium")) {
+		t.Fatal("while blurred and running, show a steady gold sparkle followed by [working]")
 	}
-	if _, cmd := m.Update(tick); cmd != nil || c.pulsePending {
-		t.Fatal("a pending tick should not restart the pulse while blurred")
+	narrow := m
+	narrow.width = 19
+	if view := ansi.Strip(narrow.View().Content); !strings.Contains(view, "󰙴 [working] ╼") {
+		t.Fatal("[working] should take priority over the model when space is limited")
+	}
+	if _, cmd := m.Update(tick); cmd != nil || c.animationPending {
+		t.Fatal("a pending tick should not restart the animation while blurred")
 	}
 	setStatus("running", 2)
-	if c.pulsePending || c.revision != 2 {
-		t.Fatal("socket updates should still apply without scheduling a pulse while blurred")
+	if c.animationPending || c.revision != 2 {
+		t.Fatal("socket updates should still apply without scheduling an animation while blurred")
 	}
 	focused, cmd := m.Update(tea.FocusMsg{})
 	m = focused.(model)
-	if cmd == nil || !c.pulsePending {
-		t.Fatal("focus should restart the pulse while the agent is running")
-	}
-	if view := m.View().Content; !strings.Contains(view, muted.Styled("󰙴 test-model · medium")) {
-		t.Fatal("focus should restore the sparkle")
+	if cmd == nil || !c.animationPending || strings.Contains(m.View().Content, "[working]") {
+		t.Fatal("focus should restart the animation and remove the working marker")
 	}
 	setStatus("idle", 3)
-	if _, cmd := m.Update(tick); cmd != nil || c.pulseFrame != 0 || c.pulsePending {
-		t.Fatal("idle should restore muted gold and stop ticking")
+	if _, cmd := m.Update(tick); cmd != nil || c.animationFrame != 0 || c.animationPending || m.View().Content != idle {
+		t.Fatal("idle should restore the steady gold sparkle and stop ticking")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, muted.Styled("󰙴 test-model · medium")) {
-		t.Fatal("blur while idle should keep the sparkle")
+	if blurred, _ := m.Update(tea.BlurMsg{}); blurred.View().Content != idle {
+		t.Fatal("blur while idle should keep the steady gold sparkle")
 	}
 	t.Setenv("NO_COLOR", "1")
 	setStatus("running", 4)
-	if c.pulsePending {
-		t.Fatal("NO_COLOR should disable the pulse")
+	if c.animationPending {
+		t.Fatal("NO_COLOR should disable the animation")
 	}
-}
-
-func TestComposerLabelColorPulse(t *testing.T) {
-	muted := ansi.RGBColor{R: 133, G: 125, B: 108}
-	if composerLabelColor(0) != muted || composerLabelColor(composerPulseFrames) != muted {
-		t.Fatal("pulse should start and end at muted gold")
-	}
-	if composerLabelColor(composerPulseFrames/2) != composerGold {
-		t.Fatal("pulse should reach bright gold halfway through")
-	}
-	if composerLabelColor(composerPulseFrames/4) != composerLabelColor(composerPulseFrames-composerPulseFrames/4) {
-		t.Fatal("pulse should fade in and out at the same rate")
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "󰙴 [working] test-model · medium") {
+		t.Fatal("NO_COLOR should not hide the working marker")
 	}
 }
 

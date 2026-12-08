@@ -89,8 +89,8 @@ type chatScreen struct {
 	composerTop          int
 	composerManualScroll bool
 
-	pulseFrame   int
-	pulsePending bool
+	animationFrame   int
+	animationPending bool
 }
 type dialResult struct {
 	generation uint64
@@ -108,45 +108,42 @@ type writeResult struct {
 	err        error
 }
 
-const (
-	composerPulseInterval = 80 * time.Millisecond
-	composerPulseFrames   = 30 // One full cycle in 2.4 seconds.
-)
+const composerAnimationInterval = time.Second / 5
 
-type composerPulseTick struct{ generation uint64 }
+type composerAnimationTick struct{ generation uint64 }
 
-func (m model) composerPulsing() bool {
+func (m model) composerAnimating() bool {
 	c := m.chat
 	return c != nil && !m.terminalBlurred && c.ready && c.state.Status == "running" && terminalStylesEnabled()
 }
 
-func (m model) syncComposerPulse() tea.Cmd {
+func (m model) syncComposerAnimation() tea.Cmd {
 	c := m.chat
 	if c == nil {
 		return nil
 	}
-	if !m.composerPulsing() {
-		c.pulseFrame = 0
+	if !m.composerAnimating() {
+		c.animationFrame = 0
 		return nil
 	}
-	if c.pulsePending {
+	if c.animationPending {
 		return nil
 	}
-	c.pulsePending = true
-	tick := composerPulseTick{generation: c.generation}
-	return tea.Tick(composerPulseInterval, func(time.Time) tea.Msg { return tick })
+	c.animationPending = true
+	tick := composerAnimationTick{generation: c.generation}
+	return tea.Tick(composerAnimationInterval, func(time.Time) tea.Msg { return tick })
 }
 
-func (m model) updateComposerPulse(msg composerPulseTick) (tea.Model, tea.Cmd) {
+func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if c == nil || c.generation != msg.generation || !c.pulsePending {
+	if c == nil || c.generation != msg.generation || !c.animationPending {
 		return m, nil
 	}
-	c.pulsePending = false
-	if m.composerPulsing() {
-		c.pulseFrame = (c.pulseFrame + 1) % composerPulseFrames
+	c.animationPending = false
+	if m.composerAnimating() {
+		c.animationFrame = (c.animationFrame + 1) % len(composerRainbow)
 	}
-	return m, m.syncComposerPulse()
+	return m, m.syncComposerAnimation()
 }
 
 func (c *chatScreen) disconnect() {
@@ -161,7 +158,7 @@ func (c *chatScreen) disconnect() {
 	c.tools.loading = nil
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
-	c.pulseFrame, c.pulsePending = 0, false
+	c.animationFrame, c.animationPending = 0, false
 }
 func (m model) openSession(s session) (tea.Model, tea.Cmd) {
 	if m.drafts == nil {
@@ -323,7 +320,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return m, tea.Batch(readSocket(c), m.syncComposerPulse())
+		return m, tea.Batch(readSocket(c), m.syncComposerAnimation())
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -789,7 +786,11 @@ func (m model) chatView() tea.View {
 		s.line(s.muted(plain(c.notice)))
 	}
 	backgroundWorking := m.terminalBlurred && c.ready && c.state.Status == "running"
-	cursor := s.composer(composer, c.session.Config, c.pulseFrame, backgroundWorking)
+	glyphColor := composerGold
+	if m.composerAnimating() {
+		glyphColor = composerRainbow[c.animationFrame]
+	}
+	cursor := s.composer(composer, c.session.Config, glyphColor, backgroundWorking)
 	if m.height >= 4 {
 		escape := "interrupt"
 		if c.showInfo || c.showHelp || c.showTools {

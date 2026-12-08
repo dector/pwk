@@ -111,11 +111,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateToolResult(msg)
 	case dialResult, socketEvent, writeResult:
 		return m.updateSocket(msg)
-	case composerPulseTick:
-		return m.updateComposerPulse(msg)
+	case composerAnimationTick:
+		return m.updateComposerAnimation(msg)
 	case tea.FocusMsg, tea.BlurMsg:
 		_, m.terminalBlurred = msg.(tea.BlurMsg)
-		return m, m.syncComposerPulse()
+		return m, m.syncComposerAnimation()
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.keepSelectionVisible()

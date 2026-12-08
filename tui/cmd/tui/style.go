@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"os"
 	"strings"
 
@@ -86,16 +85,17 @@ func (s *screen) field(label, before, after string, focused bool) {
 	s.line(border("╰" + strings.Repeat("─", inner+2) + "╯"))
 }
 
-var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65} // #D9A441
+var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}        // #D9A441
+var composerLabelColor = ansi.RGBColor{R: 133, G: 125, B: 108} // #857D6C
 
-func composerLabelColor(frame int) ansi.RGBColor {
-	muted := ansi.RGBColor{R: 133, G: 125, B: 108} // #857D6C
-	// Ease in and out so neither end of the pulse changes abruptly.
-	blend := (1 - math.Cos(2*math.Pi*float64(frame)/composerPulseFrames)) / 2
-	mix := func(from, to uint8) uint8 {
-		return uint8(math.Round(float64(from) + blend*(float64(to)-float64(from))))
-	}
-	return ansi.RGBColor{R: mix(muted.R, composerGold.R), G: mix(muted.G, composerGold.G), B: mix(muted.B, composerGold.B)}
+var composerRainbow = [...]ansi.RGBColor{
+	{R: 255, G: 92, B: 92},   // Red
+	{R: 255, G: 153, B: 72},  // Orange
+	{R: 247, G: 220, B: 83},  // Yellow
+	{R: 106, G: 214, B: 104}, // Green
+	{R: 73, G: 211, B: 227},  // Cyan
+	{R: 107, G: 152, B: 255}, // Blue
+	{R: 201, G: 112, B: 255}, // Violet
 }
 
 func composerCursorLine(before, after string, width int) (content string, column int) {
@@ -110,7 +110,7 @@ func composerCursorLine(before, after string, width int) (content string, column
 	return before + ansi.Truncate(after, width-column, ""), column
 }
 
-func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame int, backgroundWorking bool) *tea.Cursor {
+func (s *screen) composer(v composerViewport, config *sessionConfig, glyphColor ansi.RGBColor, backgroundWorking bool) *tea.Cursor {
 	gold := ansi.NewStyle().ForegroundColor(composerGold)
 	paint := func(text string) string {
 		if !s.styled {
@@ -141,7 +141,7 @@ func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame 
 	}
 	y := v.y
 	if v.boxed {
-		s.composerTopBorder(config, pulseFrame, backgroundWorking, paint)
+		s.composerTopBorder(config, glyphColor, backgroundWorking, paint)
 		y++
 	}
 	var cursor *tea.Cursor
@@ -180,32 +180,34 @@ func (s *screen) composer(v composerViewport, config *sessionConfig, pulseFrame 
 	return cursor
 }
 
-func (s *screen) composerTopBorder(config *sessionConfig, pulseFrame int, backgroundWorking bool, paint func(string) string) {
-	rule := strings.Repeat("━", s.width-2)
+func (s *screen) composerTopBorder(config *sessionConfig, glyphColor ansi.RGBColor, backgroundWorking bool, paint func(string) string) {
 	const topLeft, topRight = "╭━╾ ", " ╼"
+	const sparkle = "󰙴" // Nerd Font glyph from reference.txt.
+	const working = "[working]"
 	// Leave room for the label caps, one horizontal stroke, and the corner.
 	labelWidth := s.width - ansi.StringWidth(topLeft+topRight) - 2
-	const sparkle = "󰙴 " // Nerd Font glyph from reference.txt.
-	indicator := sparkle
-	if backgroundWorking {
-		indicator = "> "
-	}
-	if indicator, label := composerModelLabel(config, labelWidth, indicator); label != "" {
-		tail := strings.Repeat("━", 1+labelWidth-ansi.StringWidth(indicator+label))
-		if s.styled {
-			labelStyle := ansi.NewStyle().ForegroundColor(composerLabelColor(pulseFrame))
-			if backgroundWorking && indicator != "" {
-				label = paint(indicator) + labelStyle.Styled(label)
-			} else {
-				label = labelStyle.Styled(indicator + label)
-			}
-		} else {
-			label = indicator + label
+	var indicator, label string
+	if markerWidth := ansi.StringWidth(sparkle + " " + working); backgroundWorking && markerWidth <= labelWidth {
+		// Keep the working marker intact before fitting the model into the remaining space.
+		indicator, label = sparkle+" ", working
+		if _, model := composerModelLabel(config, labelWidth-markerWidth-1, ""); model != "" {
+			label += " " + model
 		}
-		s.line(paint(topLeft) + label + paint(topRight+tail+"╮"))
 	} else {
-		s.line(paint("╭" + rule + "╮"))
+		indicator, label = composerModelLabel(config, labelWidth, sparkle+" ")
 	}
+	if label == "" {
+		s.line(paint("╭" + strings.Repeat("━", s.width-2) + "╮"))
+		return
+	}
+	tail := strings.Repeat("━", 1+labelWidth-ansi.StringWidth(indicator+label))
+	if s.styled {
+		if indicator != "" {
+			indicator = ansi.NewStyle().ForegroundColor(glyphColor).Styled(sparkle) + " "
+		}
+		label = ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(label)
+	}
+	s.line(paint(topLeft) + indicator + label + paint(topRight+tail+"╮"))
 }
 
 func composerModelLabel(config *sessionConfig, width int, indicator string) (string, string) {
