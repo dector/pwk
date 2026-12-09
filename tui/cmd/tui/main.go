@@ -84,6 +84,7 @@ type model struct {
 	kittyLogoReady     bool
 	kittyMainLogoReady bool
 	kittyLogoTries     uint8
+	kittyLogoEpoch     uint64
 	fantailEnabled     bool
 	fantail            fantailAnimation
 	drafts             map[string]*chatScreen
@@ -217,9 +218,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.RawMsg:
-		if _, ok := msg.Msg.(kittyLogoUpload); ok && m.kittyLogoTries == 1 {
+		if upload, ok := msg.Msg.(kittyLogoUpload); ok && upload.generation == m.kittyLogoEpoch && m.kittyLogoTries == 1 {
 			// Start waiting once Bubble Tea has queued the bytes for output.
-			return m, tea.Tick(kittyLogoReplyTimeout, func(time.Time) tea.Msg { return kittyLogoTimeout{} })
+			return m, tea.Tick(kittyLogoReplyTimeout, func(time.Time) tea.Msg { return kittyLogoTimeout(upload.generation) })
 		}
 	case uv.KittyGraphicsEvent:
 		if m.kittyLogoTries > 0 && string(msg.Payload) == "OK" {
@@ -234,7 +235,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case kittyLogoTimeout:
-		if m.kittyLogoTries == 1 {
+		if uint64(msg) == m.kittyLogoEpoch && m.kittyLogoTries == 1 {
+			cmd := m.queueKittyLogo()
+			return m, cmd
+		}
+	case kittyLogoRefresh:
+		if m.kittyLogo && uint64(msg) == m.kittyLogoEpoch {
+			m.kittyLogoReady, m.kittyMainLogoReady = false, false
+			m.kittyLogoTries = 0
+			m.keepSelectionVisible()
 			cmd := m.queueKittyLogo()
 			return m, cmd
 		}
@@ -346,6 +355,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.chat.blurSidebar()
 			}
 		}
+		cmd := m.scheduleKittyLogoRefresh()
+		return m, cmd
 	case huddleCreated:
 		if m.form == nil {
 			return m, nil

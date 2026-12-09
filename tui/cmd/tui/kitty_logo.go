@@ -29,10 +29,31 @@ type kittyHeaderGraphic struct {
 var mascotGraphic = kittyHeaderGraphic{kittyLogoID, 6, 3, logoPNG}
 var mainPageGraphic = kittyHeaderGraphic{kittyMainLogoID, 6, 3, mainPageLogoPNG}
 
-const kittyLogoReplyTimeout = 500 * time.Millisecond
+const (
+	kittyLogoReplyTimeout = 500 * time.Millisecond
+	kittyLogoResizeDelay  = 200 * time.Millisecond
+)
 
-type kittyLogoUpload string
-type kittyLogoTimeout struct{}
+type kittyLogoUpload struct {
+	generation uint64
+	sequence   string
+}
+
+func (u kittyLogoUpload) String() string { return u.sequence }
+
+type kittyLogoTimeout uint64
+type kittyLogoRefresh uint64
+
+func (m *model) scheduleKittyLogoRefresh() tea.Cmd {
+	if !m.kittyLogo || m.kittyLogoTries == 0 {
+		return nil
+	}
+	// Let the resize redraw settle before restoring the virtual placements.
+	// Newer resizes supersede older refresh and retry timers.
+	m.kittyLogoEpoch++
+	refresh := kittyLogoRefresh(m.kittyLogoEpoch)
+	return tea.Tick(kittyLogoResizeDelay, func(time.Time) tea.Msg { return refresh })
+}
 
 func kittyLogoSupported() bool {
 	// Use terminals known to support Unicode image placeholders. Don't send
@@ -56,7 +77,7 @@ func (m *model) queueKittyLogo() tea.Cmd {
 	if !m.kittyMainLogoReady {
 		mainPageGraphic.appendUpload(&seq)
 	}
-	return tea.Raw(kittyLogoUpload(seq.String()))
+	return tea.Raw(kittyLogoUpload{generation: m.kittyLogoEpoch, sequence: seq.String()})
 }
 
 func (g kittyHeaderGraphic) appendUpload(seq *strings.Builder) {
