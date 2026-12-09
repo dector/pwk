@@ -85,10 +85,8 @@ func (c *markdownCache) render(index int, content string) []string {
 	if !c.styled {
 		text = ansi.Strip(text)
 	}
-	var lines []string
-	for _, line := range strings.Split(text, "\n") {
-		lines = append(lines, strings.Split(ansi.Hardwrap(line, c.width, true), "\n")...)
-	}
+	wrapped := ansi.Hardwrap(text, c.width, true)
+	lines := strings.Split(isolateStyledLines(wrapped), "\n")
 	// The transcript owns spacing between blocks. Keep only interior markdown gaps.
 	isBlank := func(line string) bool { return strings.TrimSpace(ansi.Strip(line)) == "" }
 	for len(lines) > 0 && isBlank(lines[0]) {

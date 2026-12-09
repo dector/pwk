@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -91,6 +92,18 @@ func messageNumberPrefix(number, width int) string {
 	return prefix
 }
 
+// Make each row safe to render independently of its neighbors.
+func isolateStyledLines(text string) string {
+	if strings.IndexByte(text, ansi.ESC) < 0 {
+		return text
+	}
+	var rows strings.Builder
+	w := lipgloss.NewWrapWriter(&rows)
+	_, _ = w.Write([]byte(text))
+	_ = w.Close()
+	return rows.String()
+}
+
 func (s *screen) numberReply(lines []string, number, width int) []string {
 	prefix := messageNumberPrefix(number, width)
 	if prefix == "" {
@@ -104,7 +117,7 @@ func (s *screen) numberReply(lines []string, number, width int) []string {
 	if ansi.StringWidth(strings.TrimRight(ansi.Strip(first), " ")) <= width {
 		first = ansi.Truncate(first, width, "")
 	} else {
-		first = ansi.Hardwrap(first, width, true)
+		first = isolateStyledLines(ansi.Hardwrap(first, width, true))
 	}
 	// The markdown cache owns lines, so only decorate a fresh slice.
 	return append(strings.Split(first, "\n"), lines[1:]...)

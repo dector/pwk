@@ -1063,8 +1063,12 @@ func (m model) chatView() tea.View {
 				sidebarLine = limitRows[metadataRow-len(sidebar)]
 			}
 			if sidebarLine != "" {
-				line += strings.Repeat(" ", mainWidth+huddleSidebarGap-ansi.StringWidth(line))
-				line += ansi.Truncate(sidebarLine, huddleSidebarWidth, "…")
+				padding := mainWidth + huddleSidebarGap - ansi.StringWidth(line)
+				// The gap and sidebar must not inherit the transcript's style.
+				if s.styled && strings.IndexByte(line, ansi.ESC) >= 0 && !strings.HasSuffix(line, ansi.ResetStyle) {
+					line += ansi.ResetStyle
+				}
+				line += strings.Repeat(" ", padding) + ansi.Truncate(sidebarLine, huddleSidebarWidth, "…")
 			}
 		}
 		s.line(line)
