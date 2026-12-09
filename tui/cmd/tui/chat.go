@@ -29,12 +29,13 @@ type contextUsage struct {
 	ContextWindow int64 `json:"contextWindow"`
 }
 type chatState struct {
-	FinishedReplyID uint64        `json:"finishedReplyId"`
-	Messages        []chatMessage `json:"messages"`
-	Status          string        `json:"status"`
-	Error           string        `json:"error"`
-	ContextUsage    *contextUsage `json:"contextUsage"`
-	RateLimits      *rateLimits   `json:"rateLimits"`
+	FinishedReplyID       uint64        `json:"finishedReplyId"`
+	Messages              []chatMessage `json:"messages"`
+	Status                string        `json:"status"`
+	Error                 string        `json:"error"`
+	UsageLimitResetAtUnix int64         `json:"usageLimitResetAtUnix"`
+	ContextUsage          *contextUsage `json:"contextUsage"`
+	RateLimits            *rateLimits   `json:"rateLimits"`
 }
 type helpCommand struct {
 	Command     string `json:"command"`
@@ -992,7 +993,7 @@ func (m model) chatView() tea.View {
 			c.tools.follow = false
 		}
 	}
-	status, notice := c.footerLines()
+	status, notice := m.footerLines()
 	if status != "" {
 		status = s.accent(status)
 	}
@@ -1120,10 +1121,12 @@ func (m model) chatView() tea.View {
 	return view
 }
 
-func (c *chatScreen) footerLines() (string, string) {
+func (m model) footerLines() (string, string) {
+	c := m.chat
 	status := c.state.Status
 	// The composer already signals whether the assistant is working.
-	if status == "idle" || status == "running" || status == "created" {
+	if status == "idle" || status == "running" || status == "created" ||
+		(status == "failed" && c.state.UsageLimitResetAtUnix > 0) {
 		status = ""
 	}
 	if !c.ready {
@@ -1146,7 +1149,9 @@ func (c *chatScreen) footerLines() (string, string) {
 			statusParts = append(statusParts, "unacknowledged request (Ctrl+T retry)")
 		}
 	}
-	if c.state.Error != "" {
+	if resetAt := c.state.UsageLimitResetAtUnix; resetAt > 0 {
+		statusParts = append(statusParts, usageLimitStatus(resetAt, time.Now(), m.config.displayLocation()))
+	} else if c.state.Error != "" {
 		statusParts = append(statusParts, c.state.Error)
 	}
 	status = plain(strings.Join(statusParts, " · "))

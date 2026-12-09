@@ -102,7 +102,8 @@ type model struct {
 	workingHuddles     map[string]bool
 	failedHuddles      map[string]bool
 
-	rateLimitTickPending bool
+	rateLimitTickPending  bool
+	usageLimitTickPending bool
 }
 
 func (m model) Init() tea.Cmd {
@@ -201,6 +202,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = tea.Batch(cmd, tick)
 		}
 		if tick := updated.syncRateLimitTick(); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
+		if tick := updated.syncUsageLimitTick(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
 		if seen := updated.markVisibleReplySeen(); seen != nil {
@@ -334,6 +338,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSocket(msg)
 	case rateLimitTick:
 		m.rateLimitTickPending = false
+		return m, nil
+	case usageLimitTick:
+		m.usageLimitTickPending = false
 		return m, nil
 	case composerAnimationTick:
 		return m.updateComposerAnimation(msg)

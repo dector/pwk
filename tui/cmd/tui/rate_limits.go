@@ -96,6 +96,42 @@ func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time) []string {
 	return rows
 }
 
+func usageLimitStatus(resetAtUnix int64, now time.Time, location *time.Location) string {
+	seconds := resetAtUnix - now.Unix()
+	if seconds <= 0 {
+		return "Usage limit reset · Try again"
+	}
+	var parts []string
+	if hours := seconds / 3600; hours > 0 {
+		parts = append(parts, fmt.Sprintf("%dh", hours))
+	}
+	if minutes := seconds / 60 % 60; minutes > 0 {
+		parts = append(parts, fmt.Sprintf("%dm", minutes))
+	}
+	if secs := seconds % 60; secs > 0 {
+		parts = append(parts, fmt.Sprintf("%ds", secs))
+	}
+	resetAt := time.Unix(resetAtUnix, 0).In(location)
+	now = now.In(location)
+	layout := "15:04:05 MST"
+	if resetAt.YearDay() != now.YearDay() || resetAt.Year() != now.Year() {
+		layout = "02 Jan 2006 " + layout
+	}
+	return "Usage limit reached · Retry in " + strings.Join(parts, " ") + " · Resets at " + resetAt.Format(layout)
+}
+
+type usageLimitTick struct{}
+
+func (m *model) syncUsageLimitTick() tea.Cmd {
+	now := time.Now()
+	if m.usageLimitTickPending || m.chat == nil || m.chat.state.UsageLimitResetAtUnix <= now.Unix() {
+		return nil
+	}
+	m.usageLimitTickPending = true
+	delay := now.Truncate(time.Second).Add(time.Second).Sub(now)
+	return tea.Tick(delay, func(time.Time) tea.Msg { return usageLimitTick{} })
+}
+
 type rateLimitTick struct{}
 
 func (m *model) syncRateLimitTick() tea.Cmd {

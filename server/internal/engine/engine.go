@@ -73,12 +73,13 @@ type RateLimits struct {
 }
 
 type State struct {
-	FinishedReplyID uint64        `json:"finishedReplyId,omitempty"`
-	Messages        []Message     `json:"messages"`
-	Status          string        `json:"status"`
-	Error           string        `json:"error,omitempty"`
-	ContextUsage    *ContextUsage `json:"contextUsage,omitempty"`
-	RateLimits      *RateLimits   `json:"rateLimits,omitempty"`
+	FinishedReplyID       uint64        `json:"finishedReplyId,omitempty"`
+	Messages              []Message     `json:"messages"`
+	Status                string        `json:"status"`
+	Error                 string        `json:"error,omitempty"`
+	UsageLimitResetAtUnix int64         `json:"usageLimitResetAtUnix,omitempty"`
+	ContextUsage          *ContextUsage `json:"contextUsage,omitempty"`
+	RateLimits            *RateLimits   `json:"rateLimits,omitempty"`
 }
 
 type Frame struct {

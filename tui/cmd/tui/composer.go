@@ -162,7 +162,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	}
 	feedbackRows := min(2, height-1) // Status and notice, if visible.
 	if c.composerSize == composerMax {
-		status, notice := c.footerLines()
+		status, notice := m.footerLines()
 		used := 0
 		for _, line := range []string{status, notice} {
 			if line != "" {
