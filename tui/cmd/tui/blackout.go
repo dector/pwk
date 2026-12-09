@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,6 +14,9 @@ var blackoutMenu = chatPaletteLevel{items: []chatAction{
 }}
 
 var blackoutBackground = ansi.RGBColor{R: 7, G: 8, B: 11}
+
+var blackoutTitleColor = ansi.RGBColor{R: 104, G: 104, B: 110}
+var blackoutPathColor = ansi.RGBColor{R: 76, G: 76, B: 82}
 
 var blackoutBirdPalette = func() map[byte]ansi.RGBColor {
 	// Blend the bird into the dark room, keeping a little of its original color.
@@ -72,6 +76,8 @@ func (m *model) updateBlackoutKey(key tea.KeyPressMsg) tea.Cmd {
 func (m model) blackoutView() tea.View {
 	width, height := max(1, m.width), max(1, m.height)
 	buffer := uv.NewScreenBuffer(width, height)
+	const textWidth = ansi.WcWidth
+	buffer.Method = textWidth
 	buffer.Fill(&uv.Cell{Content: " ", Width: 1, Style: uv.Style{Bg: blackoutBackground}})
 
 	frame := fantailSleepingSteps[m.blackout.frame].frame
@@ -88,9 +94,45 @@ func (m model) blackoutView() tea.View {
 		}
 	}
 
+	if m.chat != nil {
+		title := strings.TrimSpace(plain(m.chat.huddle.Title))
+		if title == "" {
+			title = "Untitled huddle"
+		}
+		path := plain(m.chat.huddle.CWD)
+		if pathWidth := textWidth.StringWidth(path); pathWidth > width {
+			// If the cut lands inside a wide glyph, move it past that glyph.
+			room := width - textWidth.StringWidth("…")
+			for drop := pathWidth - room; ; drop++ {
+				suffix := textWidth.TruncateLeft(path, drop, "")
+				if textWidth.StringWidth(suffix) <= room {
+					path = "…" + suffix
+					break
+				}
+			}
+		}
+		// Drop the gap first in a short terminal, without covering the bird.
+		birdBottom := top + fantailRows
+		labelTop := max(birdBottom, min(birdBottom+1, height-2))
+		for i, label := range []struct {
+			text string
+			fg   ansi.RGBColor
+		}{
+			{textWidth.Truncate(title, width, "…"), blackoutTitleColor},
+			{path, blackoutPathColor},
+		} {
+			y := labelTop + i
+			w := textWidth.StringWidth(label.text)
+			if y >= 0 && y < height && w > 0 {
+				style := ansi.NewStyle().ForegroundColor(label.fg).BackgroundColor(blackoutBackground)
+				uv.NewStyledString(style.Styled(label.text)).Draw(buffer, uv.Rect((width-w)/2, y, w, 1))
+			}
+		}
+	}
+
 	s := newScreen(width)
 	content := buffer.Render()
-	if m.chat.palette != nil {
+	if m.chat != nil && m.chat.palette != nil {
 		content = m.renderChatPalette(s, content)
 	}
 	s.WriteString(content)
