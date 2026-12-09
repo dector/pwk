@@ -70,7 +70,11 @@ function responsesOptions<T extends StreamOptions>(options?: T) {
     const data = object(body);
     return data && data.instructions === undefined ? { ...data, instructions: "" } : body;
   };
-  return { ...options, onPayload };
+  // Keep routing tied to the durable provider session even when caching is off.
+  const headers = options?.sessionId
+    ? { "session-id": options.sessionId, ...options.headers }
+    : options?.headers;
+  return { ...options, headers, onPayload };
 }
 
 function readRateLimits(headers: Record<string, string>): RateLimitWindow[] {
