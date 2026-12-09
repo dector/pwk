@@ -64,7 +64,13 @@ type command struct {
 	Tool      string `json:"tool,omitempty"`
 
 	startsHuddle bool // Client-only: distinguish /start from a no-op on an active huddle.
+	keepDraft    bool // Client-only: the command did not come from the composer.
 }
+
+func (cmd command) matchesDraft(draft string) bool {
+	return !cmd.keepDraft && cmd.Type != "toggle_preset" && cmd.Content == draft
+}
+
 type chatScreen struct {
 	huddle       huddle
 	motto        string
@@ -413,7 +419,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "help":
 			if c.pending != nil && c.pending.Type == "help" && e.RequestID == c.pending.RequestID {
-				if c.draft == c.pending.Content {
+				if c.pending.matchesDraft(c.draft) {
 					c.draft, c.cursor = "", 0
 				}
 				c.pending = nil
@@ -425,7 +431,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "notice":
 			c.ghost = e.Content
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
-				if c.draft == c.pending.Content {
+				if c.pending.matchesDraft(c.draft) {
 					c.draft, c.cursor = "", 0
 				}
 				c.pending = nil
@@ -436,7 +442,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				interruptTimer = c.confirmInterrupt()
 			}
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
-				if c.pending.Type != "toggle_preset" && c.draft == c.pending.Content {
+				if c.pending.matchesDraft(c.draft) {
 					c.draft, c.cursor = "", 0
 				}
 				if m.fantailEnabled {
@@ -676,90 +682,95 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "enter", "ctrl+t", "ctrl+p":
-		if key.String() == "ctrl+p" && c.huddle.Lifecycle != "created" {
-			c.notice = "Presets can only be switched before /start"
-			return m, nil
-		}
-		if c.activity == "preparing" {
-			c.notice = "Huddle is preparing; wait before sending. Input kept."
-			return m, nil
-		}
-		if !c.ready || c.conn == nil {
-			c.notice = "Not connected; Ctrl+R reconnect"
-			return m, nil
-		}
-		if c.writing {
-			c.notice = "Write in progress; wait before sending"
-			return m, nil
-		}
-		if key.String() == "ctrl+t" {
-			if c.pending == nil {
-				c.notice = "No uncertain request to retry"
-				return m, nil
-			}
-			// Replays are safe even while running: the server deduplicates requestId.
-			c.notice = "Retrying original request…"
-			return m, writeSocket(c, *c.pending)
-		}
-		if c.pending != nil {
-			c.notice = "Awaiting acknowledgement; Ctrl+T retries the same request"
-			return m, nil
-		}
-		if key.String() == "ctrl+p" {
-			c.pending = &command{Type: "toggle_preset", RequestID: newRequestID()}
-			c.notice = "Switching preset…"
-			return m, writeSocket(c, *c.pending)
-		}
-		text := strings.TrimSpace(c.draft)
-		if text == "" {
-			return m, nil
-		}
-		if c.state.Status == "running" {
-			c.notice = "Huddle is running; press Ctrl+X twice to interrupt. Input kept."
-			return m, nil
-		}
-		kind, tool := "submit", ""
-		parts := strings.Fields(text)
-		if parts[0] == "/set" {
-			kind = "set"
-		} else if text == "/help" {
-			kind = "help"
-		} else if parts[0] == "/+tool" {
-			if len(parts) != 2 || (parts[1] != "read" && parts[1] != "bash" && parts[1] != "edit" && parts[1] != "write") {
-				c.notice = "Usage: /+tool <read|bash|edit|write>"
-				return m, nil
-			}
-			kind, tool = "add_tool", parts[1]
-		} else if parts[0] == "/++basic" {
-			if len(parts) != 1 {
-				c.notice = "Usage: /++basic"
-				return m, nil
-			}
-			kind = "add_basic"
-		} else if text == "/start" {
-			kind = "start"
-		} else if parts[0] != "/mode" && c.huddle.Lifecycle == "created" {
-			c.notice = "Type /start first · Ctrl+, then s s to stash this draft"
-			return m, nil
-		}
-		cmd := command{
-			Type: kind, RequestID: newRequestID(), Content: c.draft, Tool: tool,
-			startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
-		}
-		encoded, err := json.Marshal(cmd)
-		if err != nil || len(encoded) > 64<<10 {
-			c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
-			return m, nil
-		}
-		c.pending = &cmd
-		c.showInfo, c.showHelp, c.showTools = false, false, false
-		c.ghost = ""
-		c.notice, c.scroll = "Sending…", 0
-		return m, writeSocket(c, *c.pending)
+		return m, c.sendChatInput(key.String(), c.draft, false)
 	default:
 		c.editDraftKey(key)
 	}
 	return m, nil
+}
+
+func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
+	if key == "ctrl+p" && c.huddle.Lifecycle != "created" {
+		c.notice = "Presets can only be switched before /start"
+		return nil
+	}
+	if c.activity == "preparing" {
+		c.notice = "Huddle is preparing; wait before sending. Input kept."
+		return nil
+	}
+	if !c.ready || c.conn == nil {
+		c.notice = "Not connected; Ctrl+R reconnect"
+		return nil
+	}
+	if c.writing {
+		c.notice = "Write in progress; wait before sending"
+		return nil
+	}
+	if key == "ctrl+t" {
+		if c.pending == nil {
+			c.notice = "No uncertain request to retry"
+			return nil
+		}
+		// Replays are safe even while running: the server deduplicates requestId.
+		c.notice = "Retrying original request…"
+		return writeSocket(c, *c.pending)
+	}
+	if c.pending != nil {
+		c.notice = "Awaiting acknowledgement; Ctrl+T retries the same request"
+		return nil
+	}
+	if key == "ctrl+p" {
+		c.pending = &command{Type: "toggle_preset", RequestID: newRequestID()}
+		c.notice = "Switching preset…"
+		return writeSocket(c, *c.pending)
+	}
+	text := strings.TrimSpace(input)
+	if text == "" {
+		return nil
+	}
+	if c.state.Status == "running" {
+		c.notice = "Huddle is running; press Ctrl+X twice to interrupt. Input kept."
+		return nil
+	}
+	kind, tool := "submit", ""
+	parts := strings.Fields(text)
+	if parts[0] == "/set" {
+		kind = "set"
+	} else if text == "/help" {
+		kind = "help"
+	} else if parts[0] == "/+tool" {
+		if len(parts) != 2 || (parts[1] != "read" && parts[1] != "bash" && parts[1] != "edit" && parts[1] != "write") {
+			c.notice = "Usage: /+tool <read|bash|edit|write>"
+			return nil
+		}
+		kind, tool = "add_tool", parts[1]
+	} else if parts[0] == "/++basic" {
+		if len(parts) != 1 {
+			c.notice = "Usage: /++basic"
+			return nil
+		}
+		kind = "add_basic"
+	} else if text == "/start" {
+		kind = "start"
+	} else if parts[0] != "/mode" && c.huddle.Lifecycle == "created" {
+		c.notice = "Choose Start in the Ctrl+, menu or type /start. Draft kept."
+		return nil
+	}
+	cmd := command{
+		Type: kind, RequestID: newRequestID(), Content: input, Tool: tool,
+		keepDraft:    keepDraft,
+		startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
+	}
+	encoded, err := json.Marshal(cmd)
+	if err != nil || len(encoded) > 64<<10 {
+		c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
+		return nil
+	}
+	c.pending = &cmd
+	c.showInfo, c.showHelp, c.showTools = false, false, false
+	c.ghost = ""
+	c.notice, c.scroll = "Sending…", 0
+	return writeSocket(c, *c.pending)
 }
 
 func (c *chatScreen) configLines() []string {

@@ -20,6 +20,9 @@ type chatPaletteLevel struct {
 }
 
 var chatActions = chatPaletteLevel{items: []chatAction{
+	{label: "Start", hotkey: "s", group: "CHAT", run: startChatFromMenu, available: func(c *chatScreen) bool {
+		return c.huddle.Lifecycle == "created"
+	}},
 	{label: "Notes", hotkey: "n", group: "INPUT", submenu: &chatPaletteLevel{section: "Notes", items: []chatAction{
 		{label: "Save draft", hotkey: "s", run: stashDraft},
 		{label: "Restore draft", hotkey: "r", run: restoreDraft},
@@ -83,6 +86,11 @@ func (p *chatPalette) resetSelection() {
 	p.searching = false
 }
 
+func (c *chatScreen) openChatPalette() {
+	c.showShortcuts = false
+	c.palette = &chatPalette{chat: c, levels: []*chatPaletteLevel{&chatActions}}
+}
+
 func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	c := m.chat
 	pressed := key.String()
@@ -92,8 +100,7 @@ func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	}
 	if pressed == menuKey {
 		if p == nil {
-			c.showShortcuts = false
-			c.palette = &chatPalette{chat: c, levels: []*chatPaletteLevel{&chatActions}}
+			c.openChatPalette()
 		} else {
 			c.palette = nil
 		}
@@ -165,6 +172,14 @@ func (m *model) selectChatAction(item chatAction) tea.Cmd {
 	return nil
 }
 
+func startChatFromMenu(m *model) tea.Cmd {
+	c := m.chat
+	c.palette = nil
+	// Return to chat so startup progress and connection notices are visible.
+	c.blurSidebar()
+	return c.sendChatInput("enter", "/start", true)
+}
+
 func renameChat(m *model) tea.Cmd {
 	m.chat.palette = nil
 	m.openRenameDialog(m.chat.huddle)
@@ -212,7 +227,7 @@ func restoreDraft(m *model) tea.Cmd {
 		c.notice = "No stashed draft"
 	case c.draft != "":
 		c.notice = "Empty the composer before restoring the stash"
-	case c.pending != nil && c.pending.Type != "toggle_preset" && c.pending.Content == c.stash.text:
+	case c.pending != nil && c.pending.matchesDraft(c.stash.text):
 		c.notice = "Wait for acknowledgement before restoring this draft"
 	default:
 		c.draft, c.cursor = c.stash.text, c.stash.cursor

@@ -21,6 +21,8 @@ const (
 	sidebarGitHeight    = 3
 	sidebarButton       = "[*-*]"
 	sidebarButtonInset  = (huddleSidebarWidth - len(sidebarButton)) / 2
+	sidebarMenuButton   = "[Menu]"
+	sidebarMenuInset    = (huddleSidebarWidth - len(sidebarMenuButton)) / 2
 	sidebarDialogOK     = "[OK]"
 	sidebarDialogWidth  = 12
 )
@@ -171,7 +173,11 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 		case metadataRow < 0:
 			// Blank line after the title.
 		case c.sidebarFocused && row == footer.buttonRow:
-			rows[row] = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
+			if m.sidebarExclusive() {
+				rows[row] = strings.Repeat(" ", sidebarMenuInset) + s.paint(sidebarMenuButton, 7)
+			} else {
+				rows[row] = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
+			}
 		case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(git):
 			rows[row] = git[row-footer.gitTop]
 		case footer.model != "" && row == footer.modelRow:
@@ -305,17 +311,15 @@ func (m model) handleSidebarKey(key string) bool {
 	case "esc":
 		c.blurSidebar()
 	case "enter":
-		if !m.sidebarExclusive() || m.sidebarDialogFits() {
+		if m.sidebarExclusive() {
+			c.openChatPalette()
+		} else {
 			c.sidebarDialog = true
 		}
 	case "ctrl+q":
 		return false
 	}
 	return true
-}
-
-func (m model) sidebarDialogFits() bool {
-	return m.width >= sidebarDialogWidth && m.height >= 4
 }
 
 func (m model) sidebarDialogPosition() (x, y int) {
@@ -337,9 +341,9 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 	}
 	if m.sidebarExclusive() {
 		room, left, clip := m.exclusiveSidebarLayout()
-		x := left + sidebarButtonInset - clip
-		if m.sidebarDialogFits() && msg.Y == c.sidebarFooter(room).buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
-			c.sidebarDialog = true
+		x := left + sidebarMenuInset - clip
+		if msg.Y >= 0 && msg.Y == c.sidebarFooter(room).buttonRow && msg.X >= x && msg.X < x+len(sidebarMenuButton) {
+			c.openChatPalette()
 		}
 		return
 	}

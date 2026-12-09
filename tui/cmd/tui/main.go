@@ -375,11 +375,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case wasNarrow != narrow:
 				// Focus belongs to the old layout; keep the wide visibility preference.
 				m.chat.blurSidebar()
-			case narrow:
-				if !m.sidebarDialogFits() {
-					m.chat.sidebarDialog = false
-				}
-			default:
+			case !narrow:
 				room, _ := m.chatLayout()
 				if !m.sidebarVisible(room) {
 					m.chat.blurSidebar()
