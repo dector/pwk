@@ -79,7 +79,32 @@ var userMessageStyle = ansi.NewStyle().
 	BackgroundColor(ansi.RGBColor{R: 28, G: 28, B: 28}).
 	ForegroundColor(ansi.RGBColor{R: 184, G: 184, B: 184})
 
-func (s *screen) userMessageLines(text string, width int) []string {
+// Leave space for at least one wide character after the number.
+func messageNumberPrefix(number, width int) string {
+	prefix := fmt.Sprintf("#%d ", number)
+	if len(prefix)+2 > width {
+		return ""
+	}
+	return prefix
+}
+
+func (s *screen) numberReply(lines []string, number, width int) []string {
+	prefix := messageNumberPrefix(number, width-1)
+	if prefix == "" {
+		return lines
+	}
+	// Glamour pads some lines. Don't wrap that padding onto a new row.
+	first := " " + s.muted(prefix) + lines[0]
+	if ansi.StringWidth(strings.TrimRight(ansi.Strip(first), " ")) <= width {
+		first = ansi.Truncate(first, width, "")
+	} else {
+		first = ansi.Hardwrap(first, width, true)
+	}
+	// The markdown cache owns lines, so only decorate a fresh slice.
+	return append(strings.Split(first, "\n"), lines[1:]...)
+}
+
+func (s *screen) userMessageLines(text string, number, width int) []string {
 	inner := width
 	var prefix, blankRow string
 	var lines []string
@@ -94,9 +119,19 @@ func (s *screen) userMessageLines(text string, width int) []string {
 		prefix = "> "
 		inner -= len(prefix)
 	}
-	for _, line := range strings.Split(text, "\n") {
-		for _, wrapped := range strings.Split(ansi.Hardwrap(plain(line), inner, true), "\n") {
-			row := prefix + ansi.Truncate(wrapped, inner, "…")
+	numberPrefix := messageNumberPrefix(number, inner)
+	for i, line := range strings.Split(text, "\n") {
+		line = plain(line)
+		if i == 0 {
+			line = numberPrefix + line
+		}
+		for j, wrapped := range strings.Split(ansi.Hardwrap(line, inner, true), "\n") {
+			wrapped = ansi.Truncate(wrapped, inner, "…")
+			if i == 0 && j == 0 && s.styled && numberPrefix != "" {
+				// Reset intensity without resetting the block's background.
+				wrapped = ansi.NewStyle(2).String() + numberPrefix + ansi.NewStyle(22).String() + strings.TrimPrefix(wrapped, numberPrefix)
+			}
+			row := prefix + wrapped
 			if s.styled {
 				row += strings.Repeat(" ", width-ansi.StringWidth(row))
 				row = userMessageStyle.Styled(row)

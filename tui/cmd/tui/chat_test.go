@@ -220,7 +220,7 @@ func TestUserMessageTranscriptBackground(t *testing.T) {
 		}
 		rows = append(rows, strings.TrimSpace(text))
 	}
-	want := "\n" + strings.Repeat("界", 19) + "\n界界\n\nhello\n"
+	want := "\n#1 " + strings.Repeat("界", 18) + "\n界界界\n\nhello\n"
 	if strings.Join(rows, "\n") != want || strings.Contains(view, "\x1b[31mhello") {
 		t.Fatalf("unexpected highlighted rows: %q", rows)
 	}
@@ -282,7 +282,7 @@ func TestTranscriptSeparatesOnlyUserBlocksAndReplies(t *testing.T) {
 	for i, row := range rows {
 		rows[i] = strings.TrimRight(row, " ")
 	}
-	want := "\n> First prompt\n\nFirst reply\n\n> Second prompt\n\n· Plan\n· Then act\n✓ read\n✓ edit\n· Recheck\n\nSecond reply\n\nAnother paragraph\n\n✓ write\n"
+	want := "\n> #1 First prompt\n\n #2 First reply\n\n> #3 Second prompt\n\n· Plan\n· Then act\n✓ read\n✓ edit\n· Recheck\n\n #4 Second reply\n\nAnother paragraph\n\n✓ write\n"
 	if !strings.Contains(strings.Join(rows, "\n"), want) {
 		t.Fatalf("expected a single separator around user blocks and replies, and no gaps around thinking and tools:\n%s", view)
 	}
@@ -305,7 +305,7 @@ func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 		t.Fatalf("banner should scroll out of view with the oldest content:\n%s", view)
 	}
 	c.scrollBy(-100)
-	if view := m.chatView().Content; !strings.HasPrefix(view, "\n"+banner+"\n\n> First prompt\n") {
+	if view := m.chatView().Content; !strings.HasPrefix(view, "\n"+banner+"\n\n> #1 First prompt\n") {
 		t.Fatalf("scrolling to the top should show the banner before messages:\n%s", view)
 	}
 }

@@ -74,6 +74,7 @@ type chatScreen struct {
 	recoveryCopy *string
 	cursor       int
 	scroll       int
+	jumpToLatest bool
 	showInfo     bool
 	showHelp     bool
 	showTools    bool
@@ -320,7 +321,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred ||
-		c.scroll != 0 || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
+		c.scroll != 0 || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -544,7 +545,14 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, c.tapInterrupt()
 	}
-	if m.handleShortcutKey(key) || m.handleSidebarKey(key.String()) {
+	if m.handleShortcutKey(key) {
+		return m, nil
+	}
+	if key.Keystroke() == "alt+o" {
+		c.jumpToLatest = !c.showInfo && !c.showHelp && !c.showTools
+		return m, nil
+	}
+	if m.handleSidebarKey(key.String()) {
 		return m, nil
 	}
 	draft, cursor := c.draft, c.cursor
@@ -858,6 +866,13 @@ func (m model) chatView() tea.View {
 	}
 
 	var lines []string
+	latestEntry := -1
+	appendEntry := func(entry []string) {
+		if len(entry) > 0 {
+			latestEntry = len(lines)
+			lines = append(lines, entry...)
+		}
+	}
 	if !fullPanel {
 		lines = append(lines, "")
 		for _, line := range s.startupBanner(c.motto, m.largeLogoFits(mainWidth, room-1)) {
@@ -883,56 +898,50 @@ func (m model) chatView() tea.View {
 				return
 			}
 			appendGap()
-			lines = append(lines, block...)
+			appendEntry(block)
 			appendGap()
 		}
-		noticeIndex := 0
-		appendNotice := func(notice systemNotice) {
-			lines = append(lines, s.muted("[system notice]"))
-			for _, line := range strings.Split(notice.Content, "\n") {
-				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
-			}
+		noticeIndex, messageNumber := 0, 0
+		appendLabeledEntry := func(label, content string) {
+			appendEntry([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))})
+			lines = append(lines, toolTextLines(content, mainWidth)...)
 		}
 		for index, message := range c.state.Messages {
 			// Notices arrive in creation order. Merge them without reordering the
 			// durable transcript or changing markdown cache indexes.
 			for noticeIndex < len(c.huddle.Notices) && message.Timestamp > 0 && !c.huddle.Notices[noticeIndex].CreatedAt.After(time.UnixMilli(message.Timestamp)) {
-				appendNotice(c.huddle.Notices[noticeIndex])
+				appendLabeledEntry("[system notice]", c.huddle.Notices[noticeIndex].Content)
 				noticeIndex++
 			}
-			if message.Role != "assistant" && message.Role != "user" {
-				lines = append(lines, s.muted("["+plain(message.Role)+"]"))
-			}
 			if message.Role == "assistant" {
-				lines = append(lines, s.thinkingLines(message.Thinking, mainWidth, false)...)
+				appendEntry(s.thinkingLines(message.Thinking, mainWidth, false))
 				if strings.TrimSpace(message.Content) == "" {
 					delete(c.markdown.entries, index)
-				} else {
-					appendBlock(c.markdown.render(index, message.Content))
+				} else if reply := c.markdown.render(index, message.Content); len(reply) > 0 {
+					messageNumber++
+					appendBlock(s.numberReply(reply, messageNumber, mainWidth))
 				}
 			} else {
 				delete(c.markdown.entries, index)
 				if message.Role == "user" {
-					appendBlock(s.userMessageLines(message.Content, mainWidth))
-				} else {
-					for _, line := range strings.Split(message.Content, "\n") {
-						wrapped := ansi.Hardwrap(plain(line), mainWidth, true)
-						lines = append(lines, strings.Split(wrapped, "\n")...)
+					messageNumber++
+					appendBlock(s.userMessageLines(message.Content, messageNumber, mainWidth))
+					if s.styled {
+						latestEntry++ // Skip the block's top padding.
 					}
+				} else {
+					appendLabeledEntry("["+plain(message.Role)+"]", message.Content)
 				}
 			}
 			for _, call := range message.ToolCalls {
-				lines = append(lines, s.toolSummaryLines(call, mainWidth)...)
+				appendEntry(s.toolSummaryLines(call, mainWidth))
 			}
 		}
 		for ; noticeIndex < len(c.huddle.Notices); noticeIndex++ {
-			appendNotice(c.huddle.Notices[noticeIndex])
+			appendLabeledEntry("[system notice]", c.huddle.Notices[noticeIndex].Content)
 		}
 		if c.ghost != "" {
-			lines = append(lines, s.muted("[system notice · ghost]"))
-			for _, line := range strings.Split(c.ghost, "\n") {
-				lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), mainWidth, true), "\n")...)
-			}
+			appendLabeledEntry("[system notice · ghost]", c.ghost)
 		}
 	}
 	if c.showInfo || c.showHelp {
@@ -978,6 +987,12 @@ func (m model) chatView() tea.View {
 	if fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
 	} else {
+		if c.jumpToLatest && latestEntry >= 0 && transcriptRoom > 0 {
+			// Offsets are measured from the bottom. Put the entry as close
+			// to the top as possible without scrolling past the transcript.
+			c.scroll = max(0, len(lines)-transcriptRoom-latestEntry)
+		}
+		c.jumpToLatest = false
 		c.scroll = min(c.scroll, max(0, len(lines)-transcriptRoom))
 	}
 	end := max(0, len(lines)-c.scroll)
