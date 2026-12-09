@@ -219,7 +219,7 @@ func (m *model) flushDrafts() {
 func (s draftSyncState) warning(text string) string {
 	switch {
 	case s.conflict != nil:
-		return "Draft conflict · Ctrl+, then d to review"
+		return "Draft conflict · Ctrl+, then d r to resolve"
 	case len(text) > maxDraftText && s.pending:
 		return "Draft too large to sync"
 	default:

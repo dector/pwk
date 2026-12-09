@@ -24,8 +24,12 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Save draft", hotkey: "s", run: stashDraft},
 		{label: "Restore draft", hotkey: "r", run: restoreDraft},
 	}}},
-	{label: "Review draft conflict", hotkey: "d", group: "INPUT", run: reviewDraftConflict, available: (*chatScreen).canReviewDraft},
-	{label: "Restore draft recovery copy", hotkey: "u", group: "INPUT", run: reviewDraftRecovery, available: (*chatScreen).canReviewRecovery},
+	{label: "Drafts", hotkey: "d", group: "INPUT", available: func(c *chatScreen) bool {
+		return c.canReviewDraft() || c.canReviewRecovery()
+	}, submenu: &chatPaletteLevel{section: "Drafts", items: []chatAction{
+		{label: "Resolve conflict", hotkey: "r", run: reviewDraftConflict, available: (*chatScreen).canReviewDraft},
+		{label: "Restore recovery copy", hotkey: "u", run: reviewDraftRecovery, available: (*chatScreen).canReviewRecovery},
+	}}},
 	{label: "Bar", hotkey: "b", group: "TOOLS", submenu: &chatPaletteLevel{section: "Bar", items: []chatAction{
 		{label: "Focus", hotkey: "f", run: toggleSidebarFocus},
 		{label: "Toggle", hotkey: "t", run: toggleChatSidebar},

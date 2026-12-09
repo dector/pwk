@@ -231,50 +231,63 @@ func (c *chatScreen) replaceDraft(text string) {
 func (m model) draftReviewView() tea.View {
 	r := m.chat.draftReview
 	s := newScreen(m.width)
-	left, right := fmt.Sprintf("This device · base r%d", r.base), fmt.Sprintf("Server · r%d", r.remote.Revision)
+	left := draftReviewPane{title: "This device", revision: fmt.Sprintf("base r%d", r.base), text: r.local}
+	right := draftReviewPane{title: "Server", revision: fmt.Sprintf("r%d", r.remote.Revision), text: r.remote.Text}
 	title := "Draft conflict"
 	if r.recovery {
-		title, left, right = "Restore draft recovery copy", "Current draft", "Recovery copy"
+		title = "Draft recovery"
+		left.title, left.revision = "Current draft", ""
+		right.title, right.revision = "Recovery copy", ""
 	}
-	s.line(s.bold(title))
+	s.line(reviewGold(s, "◆ "+title))
 	if !m.draftReviewFits() {
 		if m.height > 1 {
 			s.line(s.muted("Resize to review · Esc back"))
 		}
 		return s.view()
 	}
+	headerRows := 1
+	if m.height >= 17 {
+		s.line("")
+		headerRows++
+	}
 	wide := s.width >= 60
 	var hints []string
 	switch {
 	case r.recovery:
-		hints = []string{s.muted("Enter Restore copy"), s.muted("↑/↓ or PgUp/PgDn Scroll · Esc Back")}
+		hints = []string{reviewKey(s, "Enter") + " Restore copy", s.muted("PgUp/PgDn scroll · Esc back")}
 	case r.merging:
-		hints = []string{s.muted("Ctrl+S Apply · Enter Newline"), s.muted("PgUp/PgDn Compare · Esc Back")}
+		hints = []string{reviewKey(s, "Ctrl+S") + " Apply  " + s.muted("Enter new line"), s.muted("PgUp/PgDn scroll · Esc back")}
 	default:
 		hints = r.actionHints(s, wide)
 	}
-	compareRows := m.height - 2 - len(hints) // Title and a status row.
+	compareRows := m.height - headerRows - 1 - len(hints) // Leave one row for feedback.
 	var editor composerViewport
 	if r.merging {
-		minCompare := 2
+		minCompare := 3
 		if !wide {
-			minCompare = 4 // A heading and at least one row per draft.
+			minCompare = 6 // Two framed panes with at least one row of text each.
 		}
-		editor = r.editor.draftViewport(min(5, m.height/3, compareRows-minCompare-1))
+		borderRows := 0
+		if compareRows-minCompare >= 4 {
+			borderRows = 2
+		}
+		editor = r.editor.draftViewport(min(5, m.height/3, compareRows-minCompare-1-borderRows))
+		editor.boxed = borderRows != 0
 		r.editor.composerTop = editor.top
-		compareRows -= editor.rows + 1
+		compareRows -= editor.rows + 1 + borderRows
 	}
-	m.renderDraftComparison(s, left, right, compareRows, wide)
+	r.renderComparison(s, left, right, compareRows, wide)
 	var cursor *tea.Cursor
 	if r.merging {
-		s.line(s.bold("Merged result"))
-		editor.y = 2 + compareRows
+		s.line(reviewGold(s, "Merged result"))
+		editor.y = headerRows + compareRows + 1
 		cursor = s.composer(editor, nil, composerLabelColor, false, nil, false)
 	}
 	if r.saving {
 		s.line(s.muted("Applying…"))
 	} else {
-		s.line(s.muted(r.notice))
+		s.line(reviewGold(s, r.notice))
 	}
 	for _, hint := range hints {
 		s.line(hint)
@@ -287,66 +300,121 @@ func (m model) draftReviewView() tea.View {
 	return view
 }
 
-func (r *draftReview) actionHints(s *screen, wide bool) []string {
-	button := func(action draftReviewAction, label string) string {
-		if r.selected == action {
-			return s.accent("[" + label + "]")
-		}
-		return s.muted(" " + label + " ")
+func reviewGold(s *screen, text string) string {
+	if !s.styled || text == "" {
+		return text
 	}
-	buttons := []string{
-		button(draftReviewKeepMine, "← Keep mine"),
-		button(draftReviewUseServer, "→ Use server"),
-		button(draftReviewMerge, "↓ Merge…"),
-	}
-	if wide {
-		return []string{strings.Join(buttons, "  "), s.muted("Enter confirm · PgUp/PgDn scroll · Esc back")}
-	}
-	return append(buttons, s.muted("Enter confirm · Esc back"), s.muted("PgUp/PgDn scroll"))
+	return ansi.NewStyle(1).ForegroundColor(composerGold).Styled(text)
 }
 
-func (m model) renderDraftComparison(s *screen, left, right string, rows int, wide bool) {
-	r := m.chat.draftReview
-	wrap := func(text string, width int) []string {
-		if text == "" {
-			return []string{s.muted("(empty)")}
+func reviewKey(s *screen, key string) string {
+	return s.muted("[") + s.bold(key) + s.muted("]")
+}
+
+func (r *draftReview) actionHints(s *screen, wide bool) []string {
+	button := func(action draftReviewAction, key, label string) string {
+		if r.selected != action {
+			return "  " + reviewKey(s, key) + " " + s.muted(label) + " "
 		}
-		var lines []string
-		for _, line := range strings.Split(text, "\n") {
-			lines = append(lines, strings.Split(ansi.Hardwrap(plain(line), width, true), "\n")...)
+		text := "› [" + key + "] " + label + " "
+		if !s.styled {
+			return text
 		}
-		return lines
+		return ansi.NewStyle(1).ForegroundColor(composerGold).BackgroundColor(historySelectionBackground).Styled(text)
 	}
-	lineAt := func(lines []string, i, width int) string {
-		if i >= len(lines) {
-			return ""
-		}
-		return ansi.Truncate(lines[i], width, "…")
+	buttons := []string{
+		button(draftReviewKeepMine, "←", "Keep mine"),
+		button(draftReviewMerge, "↓", "Merge…"),
+		button(draftReviewUseServer, "→", "Use server"),
 	}
+	confirm := reviewKey(s, "Enter") + " confirm"
 	if wide {
-		lw := (s.width - 3) / 2
-		rw := s.width - 3 - lw
-		row := func(a, b string) {
-			a, b = ansi.Truncate(a, lw, "…"), ansi.Truncate(b, rw, "…")
-			s.line(a + strings.Repeat(" ", lw-ansi.StringWidth(a)) + s.muted(" │ ") + b)
+		bar := strings.Join(buttons, "  ")
+		return []string{bar, confirm + s.muted("  ·  PgUp/PgDn scroll  ·  Esc back")}
+	}
+	return append(buttons, confirm+s.muted(" · PgUp/Dn · Esc"))
+}
+
+type draftReviewPane struct {
+	title, revision, text string
+	width, height         int
+	lines                 []string
+	selected              bool
+}
+
+func (p *draftReviewPane) layout(s *screen, width, height int) {
+	p.width, p.height = width, height
+	if p.text == "" {
+		p.lines = []string{s.muted("(empty)")}
+		return
+	}
+	for _, line := range strings.Split(p.text, "\n") {
+		p.lines = append(p.lines, strings.Split(ansi.Hardwrap(plain(line), width-4, true), "\n")...)
+	}
+}
+
+func (p draftReviewPane) maxOffset() int {
+	return max(0, len(p.lines)-(p.height-2))
+}
+
+func (p draftReviewPane) render(s *screen, offset int) []string {
+	inner := p.width - 2
+	title := " " + s.bold(p.title) + " "
+	var revision string
+	if p.revision != "" {
+		revision = " " + s.muted(ansi.Truncate(p.revision, inner-ansi.StringWidth(title)-4, "…")) + " "
+	}
+	tl, tr, bl, br, horizontal, vertical := "╭", "╮", "╰", "╯", "─", "│"
+	border := s.muted
+	if p.selected {
+		border = func(text string) string { return reviewGold(s, text) }
+		if !s.styled {
+			tl, tr, bl, br, horizontal, vertical = "╔", "╗", "╚", "╝", "═", "║"
 		}
-		a, b := wrap(r.local, lw), wrap(r.remote.Text, rw)
-		r.offset = min(r.offset, max(0, max(len(a), len(b))-(rows-1)))
-		row(s.bold(left), s.bold(right))
-		for i := r.offset; i < r.offset+rows-1; i++ {
-			row(lineAt(a, i, lw), lineAt(b, i, rw))
+	}
+	fill := strings.Repeat(horizontal, inner-2-ansi.StringWidth(title+revision))
+	rows := []string{border(tl+horizontal) + title + border(fill) + revision + border(horizontal+tr)}
+	offset = min(offset, p.maxOffset())
+	for i := offset; i < offset+p.height-2; i++ {
+		var content string
+		if i < len(p.lines) {
+			content = ansi.Truncate(p.lines[i], inner-2, "…")
+		}
+		rows = append(rows, border(vertical)+" "+content+strings.Repeat(" ", inner-1-ansi.StringWidth(content))+border(vertical))
+	}
+	var position string
+	if p.maxOffset() > 0 {
+		position = fmt.Sprintf(" %d–%d / %d ", offset+1, offset+p.height-2, len(p.lines))
+		position = ansi.Truncate(position, inner-2, "…")
+	}
+	rows = append(rows, border(bl+strings.Repeat(horizontal, inner-ansi.StringWidth(position)))+s.muted(position)+border(br))
+	return rows
+}
+
+func (r *draftReview) renderComparison(s *screen, left, right draftReviewPane, rows int, wide bool) {
+	const gap = 2
+	left.selected = r.selected == draftReviewKeepMine
+	right.selected = r.selected == draftReviewUseServer
+	if wide {
+		leftWidth := (s.width - gap) / 2
+		left.layout(s, leftWidth, rows)
+		right.layout(s, s.width-gap-leftWidth, rows)
+	} else {
+		left.layout(s, s.width, rows/2)
+		right.layout(s, s.width, rows-rows/2)
+	}
+	r.offset = min(r.offset, max(left.maxOffset(), right.maxOffset()))
+	a, b := left.render(s, r.offset), right.render(s, r.offset)
+	if wide {
+		for i, line := range a {
+			s.line(line + "  " + b[i])
 		}
 		return
 	}
-	a, b := wrap(r.local, s.width), wrap(r.remote.Text, s.width)
-	ar, br := rows/2-1, rows-rows/2-1
-	r.offset = min(r.offset, max(0, len(a)-ar, len(b)-br))
-	s.line(s.bold(left))
-	for i := r.offset; i < r.offset+ar; i++ {
-		s.line(lineAt(a, i, s.width))
+	for _, line := range a {
+		s.line(line)
 	}
-	s.line(s.bold(right))
-	for i := r.offset; i < r.offset+br; i++ {
-		s.line(lineAt(b, i, s.width))
+	for _, line := range b {
+		s.line(line)
 	}
 }
