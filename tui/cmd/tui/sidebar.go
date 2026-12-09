@@ -9,22 +9,23 @@ import (
 )
 
 const (
-	sidebarTopRows     = 6
-	sidebarGitHeight   = 3
-	sidebarButton      = "[*-*]"
-	sidebarButtonInset = (huddleSidebarWidth - len(sidebarButton)) / 2
-	sidebarDialogOK    = "[OK]"
-	sidebarDialogWidth = 12
+	sidebarMinimumWidth = 75
+	sidebarTopRows      = 6
+	sidebarGitHeight    = 3
+	sidebarButton       = "[*-*]"
+	sidebarButtonInset  = (huddleSidebarWidth - len(sidebarButton)) / 2
+	sidebarDialogOK     = "[OK]"
+	sidebarDialogWidth  = 12
 )
 
 type sidebarFooter struct {
-	buttonRow, gitTop int
-	hasGit            bool
-	model             string
+	buttonRow, gitTop, modelRow int
+	hasGit                      bool
+	model                       string
 }
 
 func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
-	f := sidebarFooter{buttonRow: room - 1}
+	f := sidebarFooter{buttonRow: room - 1, modelRow: room - 1}
 	// Reserve the button's row regardless of focus so the stats don't jump.
 	bottom := room
 	if room >= sidebarTopRows+2 {
@@ -45,6 +46,26 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 		f.buttonRow = bottom - 1
 	}
 	return f
+}
+
+func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVisible bool) (sidebarFooter, bool) {
+	perch := m.fantailEnabled && terminalStylesEnabled() && m.fantailFits(composer)
+	if !sidebarVisible {
+		return sidebarFooter{}, perch
+	}
+	footer := m.chat.sidebarFooter(room)
+	if !perch {
+		return footer, false
+	}
+	// Move the footer as a block into the gap below the sidebar header.
+	reserve := max(0, room-(composer.y-fantailRows))
+	if footer.buttonRow-reserve < sidebarTopRows {
+		return footer, false
+	}
+	footer.buttonRow -= reserve
+	footer.gitTop -= reserve
+	footer.modelRow -= reserve
+	return footer, true
 }
 
 func sidebarModelLabel(config *huddleConfig) string {
@@ -75,7 +96,7 @@ func sidebarModelLabel(config *huddleConfig) string {
 
 func (m model) sidebarFits(room int) bool {
 	c := m.chat
-	return m.width >= 75 && room > 0 && !c.showInfo && !c.showHelp && !c.showTools
+	return m.width >= sidebarMinimumWidth && room > 0 && !c.showInfo && !c.showHelp && !c.showTools
 }
 
 func (m model) sidebarVisible(room int) bool {
@@ -152,9 +173,11 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 		}
 		return
 	}
-	room, _ := m.chatLayout()
+	room, composer := m.chatLayout()
+	sidebarVisible := m.sidebarVisible(room)
+	footer, _ := m.chatSidebarFooter(room, composer, sidebarVisible)
 	x := m.width - huddleSidebarWidth + sidebarButtonInset
-	if m.sidebarVisible(room) && msg.Y == c.sidebarFooter(room).buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
+	if sidebarVisible && msg.Y == footer.buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
 		c.sidebarDialog = true
 	}
 }

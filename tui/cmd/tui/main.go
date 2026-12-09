@@ -77,6 +77,8 @@ type model struct {
 	kittyLogo       bool
 	kittyLogoReady  bool
 	kittyLogoTries  uint8
+	fantailEnabled  bool
+	fantail         fantailAnimation
 	drafts          map[string]*chatScreen
 	draftStore      draftStore
 	savedDraftFiles map[string]bool
@@ -139,6 +141,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	c := m.chat
+	wasBusy := c.composerBusy()
 	var before string
 	if c != nil {
 		before = c.draft
@@ -151,6 +154,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.draftSync.pending = true
 			updated.saveDraft(c)
 		}
+		if tick := updated.syncFantail(c, wasBusy); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
 		if seen := updated.markVisibleReplySeen(); seen != nil {
 			return updated, tea.Batch(cmd, seen)
 		}
@@ -161,6 +167,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case fantailTick:
+		m.fantail.advance(msg)
+		return m, nil
 	case tea.KeyboardEnhancementsMsg:
 		// The renderer queries this in its first frame, after entering the
 		// alternate screen. Upload here so the main screen can use the image.
@@ -257,7 +266,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.FocusMsg, tea.BlurMsg:
 		_, m.terminalBlurred = msg.(tea.BlurMsg)
-		if m.terminalBlurred && m.chat != nil {
+		if !m.terminalBlurred {
+			m.fantail.finishedWhileBlurred = false
+		} else if m.chat != nil {
 			m.chat.interruptUntil = time.Time{}
 		}
 		return m, m.syncComposerAnimation()
@@ -535,14 +546,15 @@ func run() error {
 		return err
 	}
 	m := model{
-		config:     config,
-		serverURL:  serverURL,
-		client:     &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
-		draftStore: store,
-		loading:    true,
-		kittyLogo:  kittyLogoSupported(),
-		width:      80,
-		height:     24,
+		config:         config,
+		serverURL:      serverURL,
+		client:         &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
+		draftStore:     store,
+		loading:        true,
+		kittyLogo:      kittyLogoSupported(),
+		fantailEnabled: true, // Temporary animation preview.
+		width:          80,
+		height:         24,
 	}
 	result, err := tea.NewProgram(m).Run()
 	if final, ok := result.(model); ok {

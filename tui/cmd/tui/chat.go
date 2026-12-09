@@ -60,6 +60,8 @@ type command struct {
 	RequestID string `json:"requestId"`
 	Content   string `json:"content,omitempty"`
 	Tool      string `json:"tool,omitempty"`
+
+	startsHuddle bool // Client-only: distinguish /start from a no-op on an active huddle.
 }
 type chatScreen struct {
 	huddle      huddle
@@ -111,6 +113,7 @@ type chatScreen struct {
 	interruptNoticeUntil time.Time
 	interruptRequestID   string
 
+	fantailHatch      fantailHatchState
 	animationFrame    int
 	animationPending  bool
 	composerBusySince time.Time
@@ -378,7 +381,14 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "snapshot", "update":
 			if e.Type == "snapshot" || c.ready && e.Revision > c.revision {
-				turnEnded := c.ready && (c.composerBusy() && e.State.Status != "running" || e.State.FinishedReplyID > c.state.FinishedReplyID)
+				newReply := e.State.FinishedReplyID > c.state.FinishedReplyID
+				turnEnded := c.ready && (c.composerBusy() && e.State.Status != "running" || newReply)
+				if m.fantailEnabled && e.Type == "update" {
+					if newReply && m.terminalBlurred {
+						m.fantail.finishedWhileBlurred = true
+					}
+					m.fantail.bashFailures(c.state, e.State)
+				}
 				c.state, c.revision, c.ready = e.State, e.Revision, true
 				if turnEnded {
 					gitRefresh = m.loadSidebarGit()
@@ -417,6 +427,13 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
 				if c.pending.Type != "toggle_preset" && c.draft == c.pending.Content {
 					c.draft, c.cursor = "", 0
+				}
+				if m.fantailEnabled {
+					if c.pending.startsHuddle {
+						c.fantailHatch = fantailHatchPending
+					} else {
+						m.fantail.acknowledge(c.huddle.UID, e.SubmissionID, *c.pending)
+					}
 				}
 				c.notice = "Accepted"
 				if c.pending.Type == "add_tool" {
@@ -713,7 +730,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.notice = "Type /start first · Ctrl+, then s s to stash this draft"
 			return m, nil
 		}
-		cmd := command{Type: kind, RequestID: newRequestID(), Content: c.draft, Tool: tool}
+		cmd := command{
+			Type: kind, RequestID: newRequestID(), Content: c.draft, Tool: tool,
+			startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
+		}
 		encoded, err := json.Marshal(cmd)
 		if err != nil || len(encoded) > 64<<10 {
 			c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
@@ -859,13 +879,12 @@ func (m model) chatView() tea.View {
 	logoReady := m.kittyLogo && m.kittyLogoReady
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
+	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
 	var sidebar [sidebarTopRows]string
-	var footer sidebarFooter
 	var gitRows [sidebarGitHeight]string
 	if sidebarVisible {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
 		sidebar = c.huddleSidebar(s, logoReady)
-		footer = c.sidebarFooter(room)
 		if footer.hasGit {
 			gitRows = c.git.stats.sidebarRows(s)
 		}
@@ -1013,7 +1032,7 @@ func (m model) chatView() tea.View {
 				sidebarLine = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
 			case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(gitRows):
 				sidebarLine = gitRows[row-footer.gitTop]
-			case footer.model != "" && row == room-1:
+			case footer.model != "" && row == footer.modelRow:
 				padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
 				sidebarLine = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
 			case row < len(sidebar):
@@ -1041,6 +1060,9 @@ func (m model) chatView() tea.View {
 		s.line(c.interruptFeedbackLine(s))
 	}
 	view := s.view()
+	if perch {
+		view.Content = m.perchFantail(view.Content, composer, sidebarVisible)
+	}
 	view.KeyboardEnhancements.ReportEventTypes = true
 	if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)
