@@ -61,12 +61,24 @@ type ContextUsage struct {
 	ContextWindow int64 `json:"contextWindow"`
 }
 
+type RateLimitWindow struct {
+	UsedPercent   float64 `json:"usedPercent"`
+	WindowMinutes int     `json:"windowMinutes"`
+	ResetAtUnix   int64   `json:"resetAtUnix,omitempty"`
+}
+
+type RateLimits struct {
+	Model   string            `json:"model"`
+	Windows []RateLimitWindow `json:"windows"`
+}
+
 type State struct {
 	FinishedReplyID uint64        `json:"finishedReplyId,omitempty"`
 	Messages        []Message     `json:"messages"`
 	Status          string        `json:"status"`
 	Error           string        `json:"error,omitempty"`
 	ContextUsage    *ContextUsage `json:"contextUsage,omitempty"`
+	RateLimits      *RateLimits   `json:"rateLimits,omitempty"`
 }
 
 type Frame struct {

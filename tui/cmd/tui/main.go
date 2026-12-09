@@ -99,6 +99,8 @@ type model struct {
 	git                gitStatsSelection
 	workingHuddles     map[string]bool
 	failedHuddles      map[string]bool
+
+	rateLimitTickPending bool
 }
 
 func (m model) Init() tea.Cmd {
@@ -189,6 +191,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			updated.saveDraft(c)
 		}
 		if tick := updated.syncFantail(c, wasBusy); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
+		if tick := updated.syncRateLimitTick(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
 		if seen := updated.markVisibleReplySeen(); seen != nil {
@@ -306,6 +311,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateToolResult(msg)
 	case dialResult, socketEvent, writeResult:
 		return m.updateSocket(msg)
+	case rateLimitTick:
+		m.rateLimitTickPending = false
+		return m, nil
 	case composerAnimationTick:
 		return m.updateComposerAnimation(msg)
 	case composerWorkingTimeout:

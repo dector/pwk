@@ -9,7 +9,7 @@ import { createReadTool, createBashTool, createEditTool, createWriteTool } from 
 import { openSqliteStorage } from "./sqlite.ts";
 import { createWorkerModels, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
 import { historyPreview } from "./history.ts";
-import { snapshot, type State } from "./state.ts";
+import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
 console.log = console.info = console.debug = (...args: unknown[]) => console.error(...args);
@@ -58,6 +58,7 @@ type Huddle = {
   config: Config;
   catalog: { models: Awaited<ReturnType<typeof createWorkerModels>> };
   contextEstimate?: { tail: EntryId; tokens: Promise<number | undefined> };
+  rateLimits?: RateLimits;
 };
 const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -110,13 +111,21 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const contextWindow = huddle.catalog.models.getModel(provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   huddle.state = snapshot(view, usage);
+  if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
   if (huddle.state.error) huddle.state.error = safeError(new Error(huddle.state.error));
   await emit({ event: "state", huddleId, state: huddle.state });
 }
 
+function observeRateLimits(huddleId: string, huddle: Huddle | undefined, model: string, windows: RateLimitWindow[]): void {
+  if (!huddle || huddles.get(huddleId) !== huddle || huddle.config.model !== model) return;
+  huddle.rateLimits = { model, windows };
+  void publish(huddleId, huddle).catch(() => { void shutdown(1); });
+}
+
 async function activate(command: Command): Promise<Huddle> {
   const config = command.config!;
-  const models = await createWorkerModels(config);
+  let huddle: Huddle | undefined;
+  const models = await createWorkerModels(config, (windows) => observeRateLimits(command.huddleId, huddle, config.model, windows));
   const existing = huddles.get(command.huddleId);
   if (existing) {
     requireSameConfig(existing, config);
@@ -157,24 +166,25 @@ async function activate(command: Command): Promise<Huddle> {
     // Reconcile before scheduling any recovered work, without replacing conversation history.
     await root.configure(agent, context);
     const watch = await root.watch(context, { min: 200, max: 200 });
-    const huddle: Huddle = { harness, storage, root, watch, state: snapshot(watch.value), config, catalog };
-    huddles.set(command.huddleId, huddle);
+    const active: Huddle = { harness, storage, root, watch, state: snapshot(watch.value), config, catalog };
+    huddle = active;
+    huddles.set(command.huddleId, active);
     // Initial state must be delivered before the activate reply and before resuming lost work.
-    await publish(command.huddleId, huddle);
+    await publish(command.huddleId, active);
     watch.start(async (call) => {
-      if (call.kind === "value") await publish(command.huddleId, huddle);
+      if (call.kind === "value") await publish(command.huddleId, active);
     });
     void watch.closed.then(async (end) => {
       if (!closing && (end.kind === "failed" || end.kind === "listener_error")) {
-        huddle.state = { ...huddle.state, status: "failed", error: "Durable huddle watch failed" };
-        await emit({ event: "state", huddleId: command.huddleId, state: huddle.state });
+        active.state = { ...active.state, status: "failed", error: "Durable huddle watch failed" };
+        await emit({ event: "state", huddleId: command.huddleId, state: active.state });
         // Go must invalidate its activation cache too. A clean worker restart
         // lets the next activation rebuild every failed watch from storage.
         void shutdown(1);
       }
     }).catch(() => { void shutdown(1); });
     harness.resume();
-    return huddle;
+    return active;
   } catch (error) {
     huddles.delete(command.huddleId);
     if (harness) await harness.close(context).catch(() => {});
@@ -302,7 +312,7 @@ async function execute(command: Command): Promise<void> {
     if (command.method === "configure") {
       const config = command.config!;
       requireSameConfig(huddle, { ...config, model: huddle.config.model, thinking_level: huddle.config.thinking_level });
-      const models = await createWorkerModels(config);
+      const models = await createWorkerModels(config, (windows) => observeRateLimits(command.huddleId, huddle, config.model, windows));
       await huddle.root.commit(async (tx) => {
         const live = await tx.doc(LiveDoc, huddle.root.id);
         const inbox = await tx.doc(InboxDoc, huddle.root.id);
@@ -313,6 +323,7 @@ async function execute(command: Command): Promise<void> {
         });
       }, context);
       huddle.catalog.models = models;
+      if (config.model !== huddle.config.model) huddle.rateLimits = undefined;
       huddle.config = config;
       await publish(command.huddleId, huddle);
       await emit({ id: command.id, ok: true });

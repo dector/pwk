@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -11,6 +12,8 @@ import (
 const (
 	sidebarMinimumWidth = 75
 	sidebarMetadataRows = 4
+	sidebarSkillsLabel  = "Skills"
+	sidebarValueWidth   = huddleSidebarWidth - 1 - len("Context") // Longest metadata label.
 	sidebarTitleGap     = 1
 	sidebarTitleLeft    = 2
 	sidebarTitleRight   = 1
@@ -134,7 +137,8 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 		}
 	}
 	if footer.hasGit || footer.model != "" {
-		shift += min(2, max(0, available-shift))
+		limitRows := len(m.chat.visibleRateLimits(time.Now()))
+		shift += min(2, max(0, available-shift-limitRows))
 	}
 	footer.buttonRow -= shift
 	footer.gitTop -= shift

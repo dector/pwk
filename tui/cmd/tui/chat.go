@@ -34,6 +34,7 @@ type chatState struct {
 	Status          string        `json:"status"`
 	Error           string        `json:"error"`
 	ContextUsage    *contextUsage `json:"contextUsage"`
+	RateLimits      *rateLimits   `json:"rateLimits"`
 }
 type helpCommand struct {
 	Command     string `json:"command"`
@@ -836,14 +837,13 @@ func sidebarCWD(cwd string) string {
 }
 
 func (c *chatScreen) huddleSidebar(s *screen) [sidebarMetadataRows]string {
-	const valueWidth = huddleSidebarWidth - 1 - len("Context") // Longest label.
 	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
 	field := func(label, value string) string {
 		if value == "" {
 			value = "—"
 		}
-		value = ansi.Truncate(plain(value), valueWidth, "…")
-		padding := strings.Repeat(" ", valueWidth-ansi.StringWidth(value))
+		value = ansi.Truncate(plain(value), sidebarValueWidth, "…")
+		padding := strings.Repeat(" ", sidebarValueWidth-ansi.StringWidth(value))
 		if s.styled {
 			value = valueStyle.Styled(value)
 		}
@@ -864,7 +864,7 @@ func (c *chatScreen) huddleSidebar(s *screen) [sidebarMetadataRows]string {
 		field("ID", c.huddle.UID),
 		field("Cwd", sidebarCWD(c.huddle.CWD)),
 		field("Context", usage),
-		field("Skills", skills),
+		field(sidebarSkillsLabel, skills),
 	}
 }
 
@@ -879,10 +879,12 @@ func (m model) chatView() tea.View {
 	sidebarVisible := m.sidebarVisible(room)
 	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
 	var sidebar [sidebarMetadataRows]string
+	var limitRows []string
 	var gitRows [sidebarGitHeight]string
 	if sidebarVisible {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
 		sidebar = c.huddleSidebar(s)
+		limitRows = c.sidebarRateLimitRows(s, time.Now())
 		if footer.hasGit {
 			gitRows = c.git.stats.sidebarRows(s)
 		}
@@ -1057,6 +1059,8 @@ func (m model) chatView() tea.View {
 				sidebarLine = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
 			case metadataRow < len(sidebar):
 				sidebarLine = sidebar[metadataRow]
+			case row < footer.buttonRow && metadataRow-len(sidebar) < len(limitRows):
+				sidebarLine = limitRows[metadataRow-len(sidebar)]
 			}
 			if sidebarLine != "" {
 				line += strings.Repeat(" ", mainWidth+huddleSidebarGap-ansi.StringWidth(line))

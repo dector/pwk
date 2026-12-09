@@ -2,6 +2,7 @@ import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import type { ProviderStreams, StreamOptions } from "@earendil-works/pi-ai";
+import type { RateLimitWindow } from "./state.ts";
 
 export const providerId = "pwk";
 export class ProviderConfigurationError extends Error {}
@@ -72,12 +73,40 @@ function responsesOptions<T extends StreamOptions>(options?: T) {
   return { ...options, onPayload };
 }
 
-function responsesApi(): ProviderStreams {
-  const api = openAIResponsesApi();
+function readRateLimits(headers: Record<string, string>): RateLimitWindow[] {
+  const values = new Map(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
+  const now = Math.floor(Date.now() / 1000);
+  return ["primary", "secondary"].flatMap((window) => {
+    const number = (name: string) => {
+      const value = values.get(`x-codex-${window}-${name}`)?.trim();
+      return value && /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : NaN;
+    };
+    const usedPercent = number("used-percent");
+    const windowMinutes = number("window-minutes");
+    if (!(usedPercent >= 0 && usedPercent <= 100) || !Number.isSafeInteger(windowMinutes) || windowMinutes <= 0) return [];
+    const resetAt = number("reset-at");
+    const resetAfter = number("reset-after-seconds");
+    const resetAtUnix = Number.isSafeInteger(resetAt) && resetAt > 0 ? resetAt
+      : Number.isSafeInteger(now + resetAfter) && resetAfter >= 0 ? now + resetAfter : undefined;
+    return [{ usedPercent, windowMinutes, resetAtUnix }];
+  });
+}
+
+function observedApi(api: ProviderStreams, observe?: (windows: RateLimitWindow[]) => void, responses = false): ProviderStreams {
+  function withOptions<T extends StreamOptions>(options?: T) {
+    const configured = responses ? responsesOptions(options) : options;
+    if (!observe) return configured;
+    const onResponse: NonNullable<StreamOptions["onResponse"]> = async (response, model) => {
+      const windows = readRateLimits(response.headers);
+      if (windows.length) observe(windows);
+      await options?.onResponse?.(response, model);
+    };
+    return { ...configured, onResponse };
+  }
   return {
     ...api,
-    stream: (model, context, options) => api.stream(model, context, responsesOptions(options)),
-    streamSimple: (model, context, options) => api.streamSimple(model, context, responsesOptions(options)),
+    stream: (model, context, options) => api.stream(model, context, withOptions(options)),
+    streamSimple: (model, context, options) => api.streamSimple(model, context, withOptions(options)),
   };
 }
 
@@ -85,7 +114,7 @@ function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-export async function createWorkerModels(config: { provider: string; model: string; base_url: string }) {
+export async function createWorkerModels(config: { provider: string; model: string; base_url: string }, observe?: (windows: RateLimitWindow[]) => void) {
   const { provider: providerId, model: modelId, base_url: baseUrl } = config;
   const metadata = await discoverModel(baseUrl, modelId);
   const extension = object(metadata["ext-pproxy"]);
@@ -127,8 +156,8 @@ export async function createWorkerModels(config: { provider: string; model: stri
       ...(api === "openai-completions" ? { compat: { supportsStore: false, supportsDeveloperRole: false } } : {}),
     }],
     api: {
-      "openai-completions": openAICompletionsApi(),
-      "openai-responses": responsesApi(),
+      "openai-completions": observedApi(openAICompletionsApi(), observe),
+      "openai-responses": observedApi(openAIResponsesApi(), observe, true),
     },
   }));
   return models;

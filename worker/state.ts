@@ -10,7 +10,9 @@ export type ToolCall = {
 };
 export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
 export type ContextUsage = { tokens: number; contextWindow: number };
-export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; contextUsage?: ContextUsage; finishedReplyId?: number };
+export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
+export type RateLimits = { model: string; windows: RateLimitWindow[] };
+export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; contextUsage?: ContextUsage; rateLimits?: RateLimits; finishedReplyId?: number };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
