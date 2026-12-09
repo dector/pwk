@@ -7,3 +7,7 @@ task ui {
     description "Run the terminal UI"
     cmd "cd tui && go run ./cmd/tui"
 }
+
+task ui:install {
+   cmd "go build -o ~/.local/bin/pwk ./cmd/tui"
+}
