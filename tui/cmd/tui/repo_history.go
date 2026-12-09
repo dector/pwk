@@ -23,7 +23,7 @@ func currentRepoRoot() string {
 }
 
 func (m model) inRepoView() bool {
-	return m.repoRoot != "" && !m.showAllRepos && !m.showArchived && !m.showCompleted
+	return m.repoRoot != "" && !m.showAllRepos && !m.showCompleted
 }
 
 func (m model) includesHuddle(h huddle) bool {
