@@ -799,6 +799,18 @@ func (u *contextUsage) percent() float64 {
 	return 100 * float64(u.Tokens) / float64(u.ContextWindow)
 }
 
+func sidebarCWD(cwd string) string {
+	rest, ok := strings.CutPrefix(cwd, "/home/")
+	if !ok {
+		return cwd
+	}
+	user, path, _ := strings.Cut(rest, "/")
+	if user == "" || user == "." || user == ".." {
+		return cwd
+	}
+	return "~/" + path
+}
+
 func (c *chatScreen) huddleSidebar(s *screen) [sidebarTopRows]string {
 	const valueWidth = huddleSidebarWidth - 1 - len("Context") // Longest label.
 	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
@@ -839,7 +851,7 @@ func (c *chatScreen) huddleSidebar(s *screen) [sidebarTopRows]string {
 	}
 	return [sidebarTopRows]string{
 		field("ID", c.huddle.UID),
-		field("Cwd", c.huddle.CWD),
+		field("Cwd", sidebarCWD(c.huddle.CWD)),
 		field("Context", usage),
 		field("Skills", skills),
 		syncIndicator,
