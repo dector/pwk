@@ -16,6 +16,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Enter", "Send / open selected tool"},
 	{"Shift+Enter", "Insert a newline"},
 	{"↑ / ↓", "Move in draft / select a tool"},
+	{"Ctrl+← / Ctrl+→", "Move by word"},
 	{"Ctrl+C / Ctrl+U", "Clear draft"},
 	{"Ctrl+W", "Delete previous word"},
 	{"Ctrl+K", "Delete to end of line"},

@@ -37,6 +37,12 @@ func (c *chatScreen) editDraftKey(key tea.KeyPressMsg) {
 		c.cursor = max(0, c.cursor-1)
 	case "right":
 		c.cursor = min(len(r), c.cursor+1)
+	case "ctrl+left":
+		c.cursor = draftPreviousWordStart(r, c.cursor)
+		c.composerManualScroll = false
+	case "ctrl+right":
+		c.cursor = draftNextWordStart(r, c.cursor)
+		c.composerManualScroll = false
 	case "up", "down", "home", "end":
 		c.moveDraftCursor(r, key.String())
 	case "shift+enter":
@@ -76,15 +82,28 @@ func draftLineEnd(r []rune, end int) int {
 	return end
 }
 
+func draftPreviousWordStart(r []rune, pos int) int {
+	for pos > 0 && unicode.IsSpace(r[pos-1]) {
+		pos--
+	}
+	for pos > 0 && !unicode.IsSpace(r[pos-1]) {
+		pos--
+	}
+	return pos
+}
+
+func draftNextWordStart(r []rune, pos int) int {
+	for pos < len(r) && !unicode.IsSpace(r[pos]) {
+		pos++
+	}
+	for pos < len(r) && unicode.IsSpace(r[pos]) {
+		pos++
+	}
+	return pos
+}
+
 func (c *chatScreen) deletePreviousWord(r []rune) {
-	start := c.cursor
-	// Skip trailing whitespace, then delete the preceding whitespace-delimited word.
-	for start > 0 && unicode.IsSpace(r[start-1]) {
-		start--
-	}
-	for start > 0 && !unicode.IsSpace(r[start-1]) {
-		start--
-	}
+	start := draftPreviousWordStart(r, c.cursor)
 	c.draft = string(r[:start]) + string(r[c.cursor:])
 	c.cursor = start
 }
