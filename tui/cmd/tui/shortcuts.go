@@ -21,6 +21,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+K", "Delete to end of line"},
 	{"Ctrl+A / Ctrl+E", "Go to start / end of draft"},
 	{"PgUp / PgDn / Wheel", "Scroll"},
+	{"Ctrl+Home / Ctrl+End", "Jump to top / bottom of chat"},
 	{"Alt+O", "Jump to latest chat entry"},
 	{"Esc", "Close panel"},
 	{"Ctrl+X twice", "Interrupt current run"},

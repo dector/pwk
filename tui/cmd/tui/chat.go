@@ -74,6 +74,7 @@ type chatScreen struct {
 	recoveryCopy *string
 	cursor       int
 	scroll       int
+	jumpToTop    bool
 	jumpToLatest bool
 	showInfo     bool
 	showHelp     bool
@@ -321,7 +322,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred ||
-		c.scroll != 0 || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
+		c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -550,6 +551,9 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if key.Keystroke() == "alt+o" {
 		c.jumpToLatest = !c.showInfo && !c.showHelp && !c.showTools
+		if c.jumpToLatest {
+			c.jumpToTop = false
+		}
 		return m, nil
 	}
 	if m.handleSidebarKey(key.String()) {
@@ -643,6 +647,14 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.scrollBy(-max(1, m.height/3))
 	case "pgdown":
 		c.scrollBy(max(1, m.height/3))
+	case "ctrl+home", "ctrl+end":
+		if !c.showInfo && !c.showHelp && !c.showTools {
+			c.jumpToTop = key.String() == "ctrl+home"
+			c.jumpToLatest = false
+			if !c.jumpToTop {
+				c.scroll = 0
+			}
+		}
 	case "enter", "ctrl+t", "ctrl+p":
 		if key.String() == "ctrl+p" && c.huddle.Lifecycle != "created" {
 			c.notice = "Presets can only be switched before /start"
@@ -999,13 +1011,16 @@ func (m model) chatView() tea.View {
 	if fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
 	} else {
-		if c.jumpToLatest && latestEntry >= 0 && transcriptRoom > 0 {
+		maxScroll := max(0, len(lines)-transcriptRoom)
+		if c.jumpToTop {
+			c.scroll = maxScroll
+		} else if c.jumpToLatest && latestEntry >= 0 && transcriptRoom > 0 {
 			// Offsets are measured from the bottom. Put the entry as close
 			// to the top as possible without scrolling past the transcript.
-			c.scroll = max(0, len(lines)-transcriptRoom-latestEntry)
+			c.scroll = max(0, maxScroll-latestEntry)
 		}
-		c.jumpToLatest = false
-		c.scroll = min(c.scroll, max(0, len(lines)-transcriptRoom))
+		c.jumpToTop, c.jumpToLatest = false, false
+		c.scroll = min(c.scroll, maxScroll)
 	}
 	end := max(0, len(lines)-c.scroll)
 	start := max(0, end-transcriptRoom)
