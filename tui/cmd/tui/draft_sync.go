@@ -39,6 +39,9 @@ type draftSyncJob struct {
 	text     string
 	revision int64
 	done     chan draftSyncResult
+
+	review           *draftReview
+	previousRecovery *string
 }
 
 type draftSyncResult struct {
@@ -59,6 +62,10 @@ func (m model) startDraftSync(c *chatScreen, put bool) tea.Cmd {
 	if job == nil {
 		return nil
 	}
+	return m.runDraftSync(job)
+}
+
+func (m model) runDraftSync(job *draftSyncJob) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), draftSyncTimeout)
 		defer cancel()
@@ -70,7 +77,7 @@ func (m model) startDraftSync(c *chatScreen, put bool) tea.Cmd {
 
 func (m model) newDraftSyncJob(c *chatScreen, put bool) *draftSyncJob {
 	s := &c.draftSync
-	if m.draftStore == "" || c.huddle.UID == "" || s.job != nil || c.draftErr != nil && !c.draftDirty {
+	if m.draftStore == "" || c.huddle.UID == "" || s.job != nil || c.draftReview != nil || c.draftErr != nil && !c.draftDirty {
 		return nil
 	}
 	if put && (!s.pending || s.conflict != nil || len(c.draft) > maxDraftText) {
@@ -141,6 +148,10 @@ func (m *model) finishDraftSync(result draftSyncResult) {
 	}
 	s := &c.draftSync
 	s.job = nil
+	if result.job.review != nil {
+		m.finishDraftReview(c, result)
+		return
+	}
 	if result.err != nil {
 		return
 	}
@@ -167,8 +178,7 @@ func (m *model) finishDraftSync(result draftSyncResult) {
 	}
 	changed := c.draft != remote.Text
 	if changed {
-		c.draft, c.cursor = remote.Text, len([]rune(remote.Text))
-		c.composerTop, c.composerManualScroll = 0, false
+		c.replaceDraft(remote.Text)
 	}
 	persist := changed || s.revision != remote.Revision || s.pending || c.draftDirty
 	s.revision, s.pending, s.conflict = remote.Revision, false, nil
@@ -209,7 +219,7 @@ func (m *model) flushDrafts() {
 func (s draftSyncState) warning(text string) string {
 	switch {
 	case s.conflict != nil:
-		return "Draft conflict"
+		return "Draft conflict · Ctrl+, then d to review"
 	case len(text) > maxDraftText && s.pending:
 		return "Draft too large to sync"
 	default:

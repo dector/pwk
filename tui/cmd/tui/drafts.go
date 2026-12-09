@@ -15,12 +15,13 @@ import (
 type draftStore string
 
 type localDraft struct {
-	UID      string `json:"uid"`
-	Title    string `json:"title"`
-	CWD      string `json:"cwd"`
-	Text     string `json:"text"`
-	Revision int64  `json:"revision,omitempty"`
-	Pending  bool   `json:"pending,omitempty"`
+	UID      string  `json:"uid"`
+	Title    string  `json:"title"`
+	CWD      string  `json:"cwd"`
+	Text     string  `json:"text"`
+	Revision int64   `json:"revision,omitempty"`
+	Pending  bool    `json:"pending,omitempty"`
+	Recovery *string `json:"recovery,omitempty"`
 }
 
 func draftKey(value string) string {
@@ -79,6 +80,7 @@ func (d localDraft) needsSync() bool {
 func (d localDraft) restore(c *chatScreen) {
 	c.draft, c.cursor = d.Text, len([]rune(d.Text))
 	c.draftSync.revision, c.draftSync.pending = d.Revision, d.needsSync()
+	c.recoveryCopy = d.Recovery
 }
 
 func readLocalDraft(path string) (localDraft, error) {
@@ -106,7 +108,7 @@ func (s draftStore) load(uid string) (localDraft, error) {
 
 func (s draftStore) save(draft localDraft) error {
 	path := s.filename(draft.UID)
-	if draft.Text == "" && draft.Revision == 0 && !draft.Pending {
+	if draft.Text == "" && draft.Revision == 0 && !draft.Pending && draft.Recovery == nil {
 		err := os.Remove(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -152,7 +154,7 @@ func (s draftStore) recoveryHuddles() ([]huddle, error) {
 			readErr = errors.Join(readErr, err)
 			continue
 		}
-		if draft.Text == "" {
+		if draft.Text == "" && (draft.Recovery == nil || *draft.Recovery == "") {
 			continue
 		}
 		var savedAt time.Time
@@ -199,7 +201,7 @@ func (m *model) saveDraft(c *chatScreen) {
 	}
 	c.draftErr = m.draftStore.save(localDraft{
 		UID: c.huddle.UID, Title: c.huddle.Title, CWD: c.huddle.CWD, Text: c.draft,
-		Revision: c.draftSync.revision, Pending: c.draftSync.pending,
+		Revision: c.draftSync.revision, Pending: c.draftSync.pending, Recovery: c.recoveryCopy,
 	})
 	c.draftDirty = c.draftErr != nil
 	if c.draftErr != nil {

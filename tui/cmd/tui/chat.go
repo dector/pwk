@@ -64,39 +64,41 @@ type command struct {
 	startsHuddle bool // Client-only: distinguish /start from a no-op on an active huddle.
 }
 type chatScreen struct {
-	huddle      huddle
-	motto       string
-	draft       string
-	draftErr    error
-	draftDirty  bool // The most recent edit has not been backed up.
-	draftSync   draftSyncState
-	cursor      int
-	scroll      int
-	showInfo    bool
-	showHelp    bool
-	showTools   bool
-	tools       toolPanel
-	helpState   string
-	help        []helpCommand
-	infoScroll  int
-	state       chatState
-	activity    string
-	startup     *startupPreview
-	revision    uint64
-	ready       bool
-	seenReplyID uint64 // Highest reply acknowledged on this connection.
-	connecting  bool
-	conn        *websocket.Conn
-	ctx         context.Context
-	cancel      context.CancelFunc
-	generation  uint64
-	writing     bool
-	completing  bool
-	pending     *command
-	notice      string
-	ghost       string
-	markdown    markdownCache
-	startHint   markdownCache
+	huddle       huddle
+	motto        string
+	draft        string
+	draftErr     error
+	draftDirty   bool // The most recent edit has not been backed up.
+	draftSync    draftSyncState
+	draftReview  *draftReview
+	recoveryCopy *string
+	cursor       int
+	scroll       int
+	showInfo     bool
+	showHelp     bool
+	showTools    bool
+	tools        toolPanel
+	helpState    string
+	help         []helpCommand
+	infoScroll   int
+	state        chatState
+	activity     string
+	startup      *startupPreview
+	revision     uint64
+	ready        bool
+	seenReplyID  uint64 // Highest reply acknowledged on this connection.
+	connecting   bool
+	conn         *websocket.Conn
+	ctx          context.Context
+	cancel       context.CancelFunc
+	generation   uint64
+	writing      bool
+	completing   bool
+	pending      *command
+	notice       string
+	ghost        string
+	markdown     markdownCache
+	startHint    markdownCache
 
 	composerTop          int
 	composerManualScroll bool
@@ -318,7 +320,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred ||
-		c.scroll != 0 || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil {
+		c.scroll != 0 || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -589,7 +591,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	r := []rune(c.draft)
 	switch key.String() {
 	case "ctrl+d":
 		if c.draftDirty {
@@ -634,35 +635,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.scrollBy(-max(1, m.height/2))
 	case "pgdown":
 		c.scrollBy(max(1, m.height/2))
-	case "left":
-		c.cursor = max(0, c.cursor-1)
-	case "right":
-		c.cursor = min(len(r), c.cursor+1)
-	case "up", "down", "home", "end":
-		c.moveDraftCursor(r, key.String())
-	case "shift+enter":
-		c.insert("\n")
-	case "ctrl+a":
-		c.cursor = 0
-	case "ctrl+e":
-		c.cursor = len(r)
-	case "backspace":
-		if c.cursor > 0 {
-			c.draft = string(r[:c.cursor-1]) + string(r[c.cursor:])
-			c.cursor--
-		}
-	case "delete":
-		if c.cursor < len(r) {
-			c.draft = string(r[:c.cursor]) + string(r[c.cursor+1:])
-		}
-	case "ctrl+k":
-		end := draftLineEnd(r, c.cursor)
-		c.draft = string(r[:c.cursor]) + string(r[end:])
-	case "ctrl+w":
-		c.deletePreviousWord(r)
-	case "ctrl+c", "ctrl+u":
-		c.draft, c.cursor = "", 0
-		c.composerTop, c.composerManualScroll = 0, false
 	case "enter", "ctrl+t", "ctrl+p":
 		if key.String() == "ctrl+p" && c.huddle.Lifecycle != "created" {
 			c.notice = "Presets can only be switched before /start"
@@ -745,9 +717,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.notice, c.scroll = "Sending…", 0
 		return m, writeSocket(c, *c.pending)
 	default:
-		if key.Text != "" {
-			c.insert(key.Text)
-		}
+		c.editDraftKey(key)
 	}
 	return m, nil
 }

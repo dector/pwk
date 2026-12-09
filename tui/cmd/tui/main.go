@@ -143,6 +143,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	c := m.chat
+	if c != nil && c.draftReview != nil {
+		r := c.draftReview
+		switch msg := msg.(type) {
+		case tea.KeyPressMsg:
+			cmd := m.updateDraftReview(msg)
+			return m, cmd
+		case tea.PasteMsg:
+			if r.merging && !r.saving && m.draftReviewFits() {
+				r.editor.insert(msg.Content)
+			}
+			return m, nil
+		case tea.MouseWheelMsg:
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				r.offset = max(0, r.offset-3)
+			case tea.MouseWheelDown:
+				r.offset += 3
+			}
+			return m, nil
+		case tea.MouseClickMsg:
+			return m, nil
+		}
+	}
 	wasBusy := c.composerBusy()
 	var before string
 	if c != nil {
@@ -519,6 +542,9 @@ func (m *model) keepSelectionVisible() {
 
 func (m model) View() tea.View {
 	if m.chat != nil {
+		if m.chat.draftReview != nil {
+			return m.draftReviewView()
+		}
 		view := m.chatView()
 		view.MouseMode = tea.MouseModeCellMotion
 		return view

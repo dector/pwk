@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -27,6 +28,45 @@ func (c *chatScreen) insert(text string) {
 	c.draft = string(r[:c.cursor]) + text + string(r[c.cursor:])
 	c.cursor += len([]rune(text))
 	c.composerManualScroll = false
+}
+
+func (c *chatScreen) editDraftKey(key tea.KeyPressMsg) {
+	r := []rune(c.draft)
+	switch key.String() {
+	case "left":
+		c.cursor = max(0, c.cursor-1)
+	case "right":
+		c.cursor = min(len(r), c.cursor+1)
+	case "up", "down", "home", "end":
+		c.moveDraftCursor(r, key.String())
+	case "shift+enter":
+		c.insert("\n")
+	case "ctrl+a":
+		c.cursor = 0
+	case "ctrl+e":
+		c.cursor = len(r)
+	case "backspace":
+		if c.cursor > 0 {
+			c.draft = string(r[:c.cursor-1]) + string(r[c.cursor:])
+			c.cursor--
+		}
+	case "delete":
+		if c.cursor < len(r) {
+			c.draft = string(r[:c.cursor]) + string(r[c.cursor+1:])
+		}
+	case "ctrl+k":
+		end := draftLineEnd(r, c.cursor)
+		c.draft = string(r[:c.cursor]) + string(r[end:])
+	case "ctrl+w":
+		c.deletePreviousWord(r)
+	case "ctrl+c", "ctrl+u":
+		c.draft, c.cursor = "", 0
+		c.composerTop, c.composerManualScroll = 0, false
+	default:
+		if key.Text != "" {
+			c.insert(key.Text)
+		}
+	}
 }
 
 func draftLineEnd(r []rune, end int) int {
@@ -104,6 +144,19 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		minTranscript = 1
 	}
 	maxRows := min(maxComposerRows, height-footerRows-minTranscript+1)
+	interruptFeedback, boxed := v.interruptFeedback, v.boxed
+	v = c.draftViewport(maxRows)
+	v.interruptFeedback, v.boxed = interruptFeedback, boxed
+	room = height - footerRows - (v.rows - 1)
+	v.height = v.rows
+	if v.boxed {
+		v.height += 2
+	}
+	v.y = room + min(2, height-1) // Status and notice, if visible.
+	return room, v
+}
+
+func (c *chatScreen) draftViewport(maxRows int) (v composerViewport) {
 	v.lines = strings.Split(c.draft, "\n")
 	v.rows = min(maxRows, len(v.lines))
 	before := string([]rune(c.draft)[:c.cursor])
@@ -114,13 +167,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	if !c.composerManualScroll {
 		v.top = clamp(v.top, max(0, v.cursorRow-v.rows+1), v.cursorRow)
 	}
-	room = height - footerRows - (v.rows - 1)
-	v.height = v.rows
-	if v.boxed {
-		v.height += 2
-	}
-	v.y = room + min(2, height-1) // Status and notice, if visible.
-	return room, v
+	return v
 }
 
 func clamp(value, low, high int) int { return min(max(value, low), high) }
