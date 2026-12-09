@@ -640,9 +640,9 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		return m.connectChat()
 	case "pgup":
-		c.scrollBy(-max(1, m.height/2))
+		c.scrollBy(-max(1, m.height/3))
 	case "pgdown":
-		c.scrollBy(max(1, m.height/2))
+		c.scrollBy(max(1, m.height/3))
 	case "enter", "ctrl+t", "ctrl+p":
 		if key.String() == "ctrl+p" && c.huddle.Lifecycle != "created" {
 			c.notice = "Presets can only be switched before /start"
