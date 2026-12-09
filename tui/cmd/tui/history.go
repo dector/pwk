@@ -402,7 +402,7 @@ func (m model) historyView() tea.View {
 			footer = "↑↓ move · Enter open · " + footer
 		}
 	} else if hasSelection {
-		footer = "↑↓ move · Enter open · N new · vc completed · va archived · Ctrl+, menu · " + footer
+		footer = "↑↓ move · Enter open · N new · vc completed · vA archived · Ctrl+, menu · " + footer
 	}
 	s.line(s.muted(footer))
 	view := s.view()
@@ -455,7 +455,7 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 	hint := func(key, label string) string {
 		return s.paint(key, 94) + s.muted(" - "+label)
 	}
-	lines := []string{s.bold("No huddles available"), hint("N", "create"), hint("va", "view archived"), hint("vc", "view completed")}
+	lines := []string{s.bold("No huddles available"), hint("N", "create"), hint("vA", "view archived"), hint("vc", "view completed")}
 	if m.showArchived {
 		lines = []string{s.bold("No archived huddles"), hint("Esc", "back")}
 	} else if m.showCompleted {

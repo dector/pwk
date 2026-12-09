@@ -92,14 +92,14 @@ func TestHistoryEmptyState(t *testing.T) {
 	m := model{width: 80, height: 24}
 	s := &screen{width: m.width, styled: true}
 	lines := m.historyEmptyLines(s, m.historyLayout().bodyRows)
-	for i, want := range []string{"No huddles available", "N - create", "va - view archived"} {
+	for i, want := range []string{"No huddles available", "N - create", "vA - view archived"} {
 		line := lines[8+i]
 		if plain := ansi.Strip(line); plain != strings.Repeat(" ", (m.width-len(want))/2)+want {
 			t.Errorf("empty state row %d not centered: %q", i, plain)
 		}
 	}
 	if !strings.Contains(lines[9], "\x1b[94mN\x1b[m\x1b[2m - create") ||
-		!strings.Contains(lines[10], "\x1b[94mva\x1b[m\x1b[2m - view archived") {
+		!strings.Contains(lines[10], "\x1b[94mvA\x1b[m\x1b[2m - view archived") {
 		t.Fatalf("expected blue keys and muted labels: %q", lines)
 	}
 	t.Setenv("NO_COLOR", "1")
@@ -130,17 +130,17 @@ func TestHistoryViewArchivedShortcut(t *testing.T) {
 		m = next.(model)
 		return cmd
 	}
-	if press('a') != nil || press('v') != nil || m.showArchived {
+	if press('A') != nil || press('v') != nil || m.showArchived {
 		t.Fatal("single keys should not switch to archived huddles")
 	}
 	press(tea.KeyDown)
-	if press('a') != nil || m.showArchived {
+	if press('A') != nil || m.showArchived {
 		t.Fatal("an unrelated key should cancel the shortcut")
 	}
 	press('v')
-	load := press('a')
+	load := press('A')
 	if load == nil || !m.showArchived || !m.loading {
-		t.Fatal("va should load archived huddles")
+		t.Fatal("vA should load archived huddles")
 	}
 	next, _ := m.Update(load())
 	m = next.(model)

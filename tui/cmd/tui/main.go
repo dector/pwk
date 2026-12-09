@@ -480,7 +480,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "v":
 			m.viewPrefix = !m.loading && !m.archiving && !m.showArchived && !m.showCompleted
-		case "a":
+		case "A":
 			if viewPrefix && !m.loading && !m.archiving {
 				return m.switchHistory(true, false)
 			}
