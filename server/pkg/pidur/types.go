@@ -1,7 +1,6 @@
-package engine
+package pidur
 
 import (
-	"context"
 	"encoding/json"
 	"strconv"
 )
@@ -114,21 +113,6 @@ type Config struct {
 type HuddleActivity struct {
 	Working []string `json:"working"`
 	Failed  []string `json:"failed"`
-}
-
-type Engine interface {
-	Preview(context.Context, string) (Config, error)
-	Prepare(context.Context, string, Config) error
-	Release(context.Context, string, Config) error
-	Configure(context.Context, string, Config, Config) error
-	Subscribe(context.Context, string, Config) (*Subscription, error)
-	Submit(context.Context, string, Config, string, string) (string, error)
-	Interrupt(context.Context, string, Config, string) error
-	ToolResult(context.Context, string, Config, string) (ToolResult, error)
-	HistoryPreview(context.Context, string) (HistoryPreview, error)
-	WorkingHuddles() []string
-	HuddleActivity() HuddleActivity
-	Close() error
 }
 
 type Error struct {

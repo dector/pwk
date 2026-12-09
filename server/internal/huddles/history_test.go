@@ -7,17 +7,17 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"pwk/server/internal/engine"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 type historyTestEngine struct {
-	engine.Engine
+	Engine
 	requested string
 }
 
-func (e *historyTestEngine) HistoryPreview(_ context.Context, uid string) (engine.HistoryPreview, error) {
+func (e *historyTestEngine) HistoryPreview(_ context.Context, uid string) (pidur.HistoryPreview, error) {
 	e.requested = uid
-	return engine.HistoryPreview{First: &engine.HistoryExcerpt{Role: "user", Text: "First prompt"}}, nil
+	return pidur.HistoryPreview{First: &pidur.HistoryExcerpt{Role: "user", Text: "First prompt"}}, nil
 }
 
 func TestHistoryPreviewEndpoint(t *testing.T) {
@@ -27,7 +27,7 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	config := engine.Config{}
+	config := pidur.Config{}
 	huddle, err := store.Create(ctx, "test", t.TempDir(), config)
 	if err != nil {
 		t.Fatal(err)
@@ -50,14 +50,14 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := get(huddle.UID)
-	var preview engine.HistoryPreview
+	var preview pidur.HistoryPreview
 	if w.Code != http.StatusOK || e.requested != huddle.UID || w.Header().Get("Cache-Control") != "no-store" ||
 		json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.First == nil || preview.First.Text != "First prompt" {
 		t.Fatalf("started huddle: got %d %q, engine called for %q", w.Code, w.Body, e.requested)
 	}
 }
 
-type workingTestEngine struct{ engine.Engine }
+type workingTestEngine struct{ Engine }
 
 func (workingTestEngine) WorkingHuddles() []string { return []string{"running"} }
 

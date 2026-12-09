@@ -1,4 +1,4 @@
-package engine
+package pidur
 
 import (
 	"encoding/json"

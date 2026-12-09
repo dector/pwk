@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"pwk/server/internal/engine"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 type Chat struct {
 	store          *Store
-	engine         engine.Engine
+	engine         Engine
 	mu             sync.Mutex
 	connections    map[uint64]context.CancelFunc
 	watchers       map[string]map[chan struct{}]bool
@@ -27,7 +27,7 @@ type Chat struct {
 	closed         bool
 }
 
-func RegisterChat(mux *http.ServeMux, store *Store, e engine.Engine) *Chat {
+func RegisterChat(mux *http.ServeMux, store *Store, e Engine) *Chat {
 	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool), viewers: make(map[string]map[uint64]func(any)), preparing: make(map[string]bool)}
 	mux.HandleFunc("GET /huddles/{uid}/connect", h.connect)
 	return h
@@ -278,7 +278,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	send(activityFrame{Type: "activity", Activity: activity})
 	h.mu.Unlock()
 	go h.readCommands(ctx, cancel, conn, uid, peek, send)
-	var sub *engine.Subscription
+	var sub *pidur.Subscription
 	defer func() {
 		if sub != nil {
 			sub.Cancel()
@@ -293,9 +293,9 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		huddle, err := h.configuredHuddle(callCtx, uid)
-		var snapshot *engine.Frame
+		var snapshot *pidur.Frame
 		if err == nil && huddle.Lifecycle == "created" {
-			snapshot = &engine.Frame{Type: "snapshot", State: engine.State{Messages: []engine.Message{}, Status: "created"}}
+			snapshot = &pidur.Frame{Type: "snapshot", State: pidur.State{Messages: []pidur.Message{}, Status: "created"}}
 		} else if err == nil && sub == nil {
 			// Resume may initialize a worker; publish while holding admission.
 			func() {
@@ -305,7 +305,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 				frame := sub.Snapshot
 				snapshot = &frame
-				sub.Snapshot = engine.Frame{}
+				sub.Snapshot = pidur.Frame{}
 			}
 		}
 		unlock()
@@ -354,7 +354,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	for {
-		var frames <-chan engine.Frame
+		var frames <-chan pidur.Frame
 		var done <-chan struct{}
 		if sub != nil {
 			frames, done = sub.Frames, sub.Done
@@ -386,7 +386,7 @@ func writeFrame(ctx context.Context, conn *websocket.Conn, frame any) error {
 }
 func engineError(requestID string, err error) errorFrame {
 	code, message := "engine_error", "engine request failed"
-	var e *engine.Error
+	var e *pidur.Error
 	if errors.As(err, &e) {
 		code, message = e.Code, e.Message
 	}

@@ -13,16 +13,16 @@ import (
 	"strings"
 	"time"
 
-	"pwk/server/internal/engine"
-	"pwk/server/internal/gitstats"
+	"github.com/dector/pwk/server/internal/gitstats"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 type handler struct {
 	store  *Store
-	engine engine.Engine
+	engine Engine
 }
 
-func Register(mux *http.ServeMux, store *Store, e engine.Engine) {
+func Register(mux *http.ServeMux, store *Store, e Engine) {
 	h := &handler{store: store, engine: e}
 	mux.HandleFunc("POST /huddles", h.create)
 	mux.HandleFunc("GET /huddles", h.list)
@@ -146,7 +146,7 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		engine.HuddleActivity
+		pidur.HuddleActivity
 		Attention []string `json:"needs_attention"`
 	}{h.engine.HuddleActivity(), attention})
 }
@@ -285,7 +285,7 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if huddle.Lifecycle == "created" {
-		writeJSON(w, http.StatusOK, engine.HistoryPreview{})
+		writeJSON(w, http.StatusOK, pidur.HistoryPreview{})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -343,7 +343,7 @@ func (h *handler) gitStats(w http.ResponseWriter, r *http.Request) {
 func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	entryID := r.PathValue("entryId")
-	if !engine.ValidEntryID(entryID) {
+	if !pidur.ValidEntryID(entryID) {
 		writeError(w, http.StatusBadRequest, "invalid result entry ID")
 		return
 	}
@@ -367,7 +367,7 @@ func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := h.engine.ToolResult(ctx, uid, *huddle.Config, entryID)
 	if err != nil {
-		var engineErr *engine.Error
+		var engineErr *pidur.Error
 		if errors.As(err, &engineErr) {
 			switch engineErr.Code {
 			case "not_found":

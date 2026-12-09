@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"pwk/server/internal/engine"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 const (
@@ -18,32 +18,32 @@ const (
 	maxInstructions = 64 << 10
 )
 
-func selectMode(content string, old engine.Config) (engine.Config, error) {
+func selectMode(content string, old pidur.Config) (pidur.Config, error) {
 	fields := strings.Fields(content)
 	if len(fields) != 2 || fields[0] != "/mode" || (fields[1] != "mini" && fields[1] != "normal") {
-		return old, &engine.Error{Code: "configuration", Message: "Usage: " + modeCommand}
+		return old, &pidur.Error{Code: "configuration", Message: "Usage: " + modeCommand}
 	}
 	next := old
 	next.Mode = fields[1]
 	return next, nil
 }
 
-func resolveStartConfig(config engine.Config) (engine.Config, error) {
+func resolveStartConfig(config pidur.Config) (pidur.Config, error) {
 	if config.Mode != "normal" {
 		return config, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return config, &engine.Error{Code: "configuration", Message: "Cannot resolve the server account's home directory"}
+		return config, &pidur.Error{Code: "configuration", Message: "Cannot resolve the server account's home directory"}
 	}
 	config.SystemPrompt, err = discoverInstructions(config.CWD, home)
 	if err != nil {
-		return config, &engine.Error{Code: "configuration", Message: err.Error()}
+		return config, &pidur.Error{Code: "configuration", Message: err.Error()}
 	}
 	if slices.Contains(config.Tools, "read") {
 		names, catalog, err := discoverUserSkills(home)
 		if err != nil {
-			return config, &engine.Error{Code: "configuration", Message: fmt.Sprintf("discovering ~/.agents/skills: %v", err)}
+			return config, &pidur.Error{Code: "configuration", Message: fmt.Sprintf("discovering ~/.agents/skills: %v", err)}
 		}
 		if len(names) != 0 {
 			config.Skills = names

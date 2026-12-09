@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"pwk/server/internal/engine"
-	"pwk/server/internal/huddles"
+	"github.com/dector/pwk/server/internal/huddles"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 func main() {
@@ -47,7 +47,7 @@ func run() error {
 	}
 	defer store.Close()
 
-	worker, err := engine.NewWorker(ctx, os.Getenv("WORKER_PATH"), os.Getenv("ENGINE_DATA_DIR"))
+	worker, err := pidur.NewWorker(ctx, os.Getenv("WORKER_PATH"), os.Getenv("ENGINE_DATA_DIR"))
 	if err != nil {
 		return err
 	}

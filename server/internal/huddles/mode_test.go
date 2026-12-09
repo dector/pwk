@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"pwk/server/internal/engine"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 func writeModeTestFile(t *testing.T, path, text string) {
@@ -69,18 +69,18 @@ func TestDiscoverInstructionsOutsideGit(t *testing.T) {
 }
 
 type modeTestEngine struct {
-	engine.Engine
-	prepared, subscribed []engine.Config
+	Engine
+	prepared, subscribed []pidur.Config
 }
 
-func (e *modeTestEngine) Prepare(_ context.Context, _ string, config engine.Config) error {
+func (e *modeTestEngine) Prepare(_ context.Context, _ string, config pidur.Config) error {
 	e.prepared = append(e.prepared, config)
 	return nil
 }
 
-func (e *modeTestEngine) Subscribe(_ context.Context, _ string, config engine.Config) (*engine.Subscription, error) {
+func (e *modeTestEngine) Subscribe(_ context.Context, _ string, config pidur.Config) (*pidur.Subscription, error) {
 	e.subscribed = append(e.subscribed, config)
-	return &engine.Subscription{Cancel: func() {}}, nil
+	return &pidur.Subscription{Cancel: func() {}}, nil
 }
 
 func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
@@ -97,7 +97,7 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	config := engine.Config{CWD: cwd, Mode: "mini", Model: "test-model", Tools: []string{"read"}, ThinkingLevel: "low"}
+	config := pidur.Config{CWD: cwd, Mode: "mini", Model: "test-model", Tools: []string{"read"}, ThinkingLevel: "low"}
 	huddle, err := store.Create(ctx, "test", cwd, config)
 	if err != nil {
 		t.Fatal(err)

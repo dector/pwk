@@ -1,0 +1,23 @@
+package huddles
+
+import (
+	"context"
+
+	"github.com/dector/pwk/server/pkg/pidur"
+)
+
+// Engine is the worker API used by the huddle handlers.
+type Engine interface {
+	Preview(context.Context, string) (pidur.Config, error)
+	Prepare(context.Context, string, pidur.Config) error
+	Release(context.Context, string, pidur.Config) error
+	Configure(context.Context, string, pidur.Config, pidur.Config) error
+	Subscribe(context.Context, string, pidur.Config) (*pidur.Subscription, error)
+	Submit(context.Context, string, pidur.Config, string, string) (string, error)
+	Interrupt(context.Context, string, pidur.Config, string) error
+	ToolResult(context.Context, string, pidur.Config, string) (pidur.ToolResult, error)
+	HistoryPreview(context.Context, string) (pidur.HistoryPreview, error)
+	WorkingHuddles() []string
+	HuddleActivity() pidur.HuddleActivity
+	Close() error
+}

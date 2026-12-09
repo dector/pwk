@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"pwk/server/internal/engine"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 func TestDiscoverUserSkills(t *testing.T) {
@@ -96,7 +96,7 @@ func TestResolveStartConfigSkillDiscoveryRequiresRead(t *testing.T) {
 	t.Setenv("HOME", home)
 	writeModeTestFile(t, filepath.Join(home, ".agents", "skills", "user", "SKILL.md"), "---\nname: user-skill\ndescription: From home\n---\n")
 	writeModeTestFile(t, filepath.Join(cwd, ".agents", "skills", "project", "SKILL.md"), "---\nname: project-skill\ndescription: From project\n---\n")
-	config := engine.Config{CWD: cwd, Mode: "normal", Tools: []string{"bash"}}
+	config := pidur.Config{CWD: cwd, Mode: "normal", Tools: []string{"bash"}}
 	next, err := resolveStartConfig(config)
 	if err != nil || len(next.Skills) != 0 || next.SystemPrompt != "" {
 		t.Fatalf("normal mode without read should not discover skills: %+v, %v", next, err)

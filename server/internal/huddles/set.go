@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode"
 
-	"pwk/server/internal/engine"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 // Notice is a durable system message, independent of engine conversation history.
@@ -30,14 +30,14 @@ type noticeFrame struct {
 
 const setUsage = "Usage: /set model <model>; /set reason <off|minimal|low|medium|high|xhigh|max>; /set mod <model> <reason>"
 
-func settingsSummary(config engine.Config) string {
+func settingsSummary(config pidur.Config) string {
 	return fmt.Sprintf("Model: %s\nReasoning: %s", config.Model, config.ThinkingLevel)
 }
 
-func parseSettings(content string, old engine.Config) (engine.Config, bool, error) {
+func parseSettings(content string, old pidur.Config) (pidur.Config, bool, error) {
 	fields := strings.Fields(content)
-	invalid := func() (engine.Config, bool, error) {
-		return old, false, &engine.Error{Code: "configuration", Message: setUsage}
+	invalid := func() (pidur.Config, bool, error) {
+		return old, false, &pidur.Error{Code: "configuration", Message: setUsage}
 	}
 	if len(fields) == 0 || fields[0] != "/set" {
 		return invalid()
@@ -57,7 +57,7 @@ func parseSettings(content string, old engine.Config) (engine.Config, bool, erro
 		return invalid()
 	}
 	if len(next.Model) == 0 || len(next.Model) > 512 || strings.IndexFunc(next.Model, unicode.IsControl) >= 0 {
-		return old, false, &engine.Error{Code: "configuration", Message: "model must be 1–512 bytes without control characters"}
+		return old, false, &pidur.Error{Code: "configuration", Message: "model must be 1–512 bytes without control characters"}
 	}
 	if fields[1] != "model" {
 		switch next.ThinkingLevel {
@@ -95,7 +95,7 @@ func (s *Store) hasNotice(ctx context.Context, uid, id string) (bool, error) {
 // saveConfigNotice commits the configuration and its idempotency record together.
 // Empty content records a request without adding a visible system notice.
 // The caller holds the huddle lock across engine configuration and this commit.
-func (s *Store) saveConfigNotice(ctx context.Context, uid, requestID string, config engine.Config, notice string) error {
+func (s *Store) saveConfigNotice(ctx context.Context, uid, requestID string, config pidur.Config, notice string) error {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return err
@@ -135,7 +135,7 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		return
 	}
 	old := *huddle.Config
-	var next engine.Config
+	var next pidur.Config
 	var ghost bool
 	var notice string
 	switch cmd.Type {
@@ -147,7 +147,7 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		next, err = h.togglePreset(ctx, old)
 	case "mode":
 		if huddle.Lifecycle != "created" {
-			send(engineError(cmd.RequestID, &engine.Error{Code: "config_frozen", Message: "mode can only be changed before /start"}))
+			send(engineError(cmd.RequestID, &pidur.Error{Code: "config_frozen", Message: "mode can only be changed before /start"}))
 			return
 		}
 		next, err = selectMode(cmd.Content, old)
@@ -184,7 +184,7 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 			cancel()
 			if rollbackErr != nil {
 				slog.Error("huddle configuration rollback failed", "uid", uid, "save_error", err, "rollback_error", rollbackErr)
-				err = &engine.Error{Code: "configuration", Message: "settings could not be saved or restored; restart the server before retrying"}
+				err = &pidur.Error{Code: "configuration", Message: "settings could not be saved or restored; restart the server before retrying"}
 			}
 		}
 		if !errors.Is(err, context.Canceled) {

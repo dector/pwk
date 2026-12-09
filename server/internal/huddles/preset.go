@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"pwk/server/internal/engine"
+	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 const (
@@ -14,7 +14,7 @@ const (
 
 var basicTools = []string{"read", "bash", "edit", "write"}
 
-func isBasic(config engine.Config) bool {
+func isBasic(config pidur.Config) bool {
 	if config.Mode != "normal" || config.Model != basicModel || config.ThinkingLevel != basicReasoning || len(config.Tools) != len(basicTools) {
 		return false
 	}
@@ -40,14 +40,14 @@ func previewPreset(huddle Huddle) string {
 	return "Custom"
 }
 
-func withBasicPreset(config engine.Config) engine.Config {
+func withBasicPreset(config pidur.Config) pidur.Config {
 	config.Mode, config.Model, config.ThinkingLevel = "normal", basicModel, basicReasoning
 	config.Tools = slices.Clone(basicTools)
 	return config
 }
 
 // The caller holds the huddle lock, so the toggle uses the latest saved config.
-func (h *Chat) togglePreset(ctx context.Context, old engine.Config) (engine.Config, error) {
+func (h *Chat) togglePreset(ctx context.Context, old pidur.Config) (pidur.Config, error) {
 	next := old
 	if isBasic(old) {
 		defaults, err := h.engine.Preview(ctx, old.CWD)

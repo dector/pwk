@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/dector/pwk/server/pkg/pidur"
 	"github.com/go-git/go-git/v5"
-	"pwk/server/internal/engine"
 )
 
 func TestGitStatsEndpoint(t *testing.T) {
@@ -17,7 +17,7 @@ func TestGitStatsEndpoint(t *testing.T) {
 	}
 	defer store.Close()
 	cwd := t.TempDir()
-	huddle, err := store.Create(ctx, "test", cwd, engine.Config{})
+	huddle, err := store.Create(ctx, "test", cwd, pidur.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
