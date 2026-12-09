@@ -74,14 +74,17 @@ func (s *screen) line(text string) {
 	s.WriteByte('\n')
 }
 
+var messageNumberStyle = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 112, G: 112, B: 112})
+
 // Use a muted background with a matching foreground for contrast on both terminal themes.
+var userMessageForeground = ansi.RGBColor{R: 184, G: 184, B: 184}
 var userMessageStyle = ansi.NewStyle().
 	BackgroundColor(ansi.RGBColor{R: 28, G: 28, B: 28}).
-	ForegroundColor(ansi.RGBColor{R: 184, G: 184, B: 184})
+	ForegroundColor(userMessageForeground)
 
 // Leave space for at least one wide character after the number.
 func messageNumberPrefix(number, width int) string {
-	prefix := fmt.Sprintf("#%d ", number)
+	prefix := fmt.Sprintf("[%d] ", number)
 	if len(prefix)+2 > width {
 		return ""
 	}
@@ -89,12 +92,15 @@ func messageNumberPrefix(number, width int) string {
 }
 
 func (s *screen) numberReply(lines []string, number, width int) []string {
-	prefix := messageNumberPrefix(number, width-1)
+	prefix := messageNumberPrefix(number, width)
 	if prefix == "" {
 		return lines
 	}
+	if s.styled {
+		prefix = messageNumberStyle.Styled(prefix)
+	}
 	// Glamour pads some lines. Don't wrap that padding onto a new row.
-	first := " " + s.muted(prefix) + lines[0]
+	first := prefix + lines[0]
 	if ansi.StringWidth(strings.TrimRight(ansi.Strip(first), " ")) <= width {
 		first = ansi.Truncate(first, width, "")
 	} else {
@@ -110,7 +116,7 @@ func (s *screen) userMessageLines(text string, number, width int) []string {
 	var lines []string
 	if s.styled {
 		// Shrink the side padding on narrow terminals to leave room for wide characters.
-		padding := min(2, max(0, (width-2)/2))
+		padding := min(1, max(0, (width-2)/2))
 		inner -= 2 * padding
 		prefix = strings.Repeat(" ", padding)
 		blankRow = userMessageStyle.Styled(strings.Repeat(" ", width))
@@ -150,8 +156,9 @@ func (s *screen) userMessageLines(text string, number, width int) []string {
 			}
 			wrapped = ansi.Truncate(wrapped, inner, "…")
 			if i == 0 && j == 0 && s.styled && numberPrefix != "" {
-				// Reset intensity without resetting the block's background.
-				wrapped = ansi.NewStyle(2).String() + numberPrefix + ansi.NewStyle(22).String() + strings.TrimPrefix(wrapped, numberPrefix)
+				// Restore only the foreground so the block keeps its background.
+				wrapped = messageNumberStyle.String() + numberPrefix +
+					ansi.NewStyle().ForegroundColor(userMessageForeground).String() + strings.TrimPrefix(wrapped, numberPrefix)
 			}
 			row := prefix + wrapped
 			if s.styled {
