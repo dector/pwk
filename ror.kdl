@@ -1,3 +1,7 @@
+vars {
+    feature-tags "feat.gitloom"
+}
+
 task server {
     description "Run the server"
     cmd "cd server && go run ./cmd/server"
@@ -8,6 +12,17 @@ task ui {
     cmd "cd tui && go run ./cmd/tui"
 }
 
+task build {
+    description "Build the terminal UI to bin/pwk"
+    cmd "cd tui && mkdir -p ../bin && go build -o ../bin/pwk ./cmd/tui"
+}
+
+task build:ext {
+    description "Build the terminal UI with all features to bin/pwk-ext"
+    cmd "cd tui && mkdir -p ../bin && go build -tags %%feature-tags%% -o ../bin/pwk-ext ./cmd/tui"
+}
+
 task ui:install {
-   cmd "cd tui && go build -o ~/.local/bin/pwk ./cmd/tui"
+    description "Install the terminal UI with all features"
+    cmd "cd tui && mkdir -p ~/.local/bin && go build -tags %%feature-tags%% -o ~/.local/bin/pwk ./cmd/tui"
 }
