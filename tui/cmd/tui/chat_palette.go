@@ -10,7 +10,7 @@ import (
 type chatAction struct {
 	label, hotkey, group string
 	submenu              *chatPaletteLevel
-	run                  func(model) tea.Cmd
+	run                  func(*model) tea.Cmd
 	available            func(*chatScreen) bool
 }
 
@@ -35,6 +35,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Toggle", hotkey: "t", run: toggleChatSidebar},
 	}}},
 	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{items: []chatAction{
+		{label: "Rename", hotkey: "r", run: renameChat},
 		{label: "Archive", hotkey: "a", submenu: &chatPaletteLevel{
 			prompt: "Archive this huddle?",
 			items: []chatAction{
@@ -82,7 +83,7 @@ func (p *chatPalette) resetSelection() {
 	p.searching = false
 }
 
-func (m model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
+func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	c := m.chat
 	pressed := key.String()
 	p := c.palette
@@ -150,7 +151,7 @@ func (m model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m model) selectChatAction(item chatAction) tea.Cmd {
+func (m *model) selectChatAction(item chatAction) tea.Cmd {
 	c := m.chat
 	if item.submenu != nil {
 		c.palette.levels = append(c.palette.levels, item.submenu)
@@ -164,9 +165,18 @@ func (m model) selectChatAction(item chatAction) tea.Cmd {
 	return nil
 }
 
+func renameChat(m *model) tea.Cmd {
+	m.chat.palette = nil
+	m.openRenameDialog(m.chat.huddle)
+	if m.chat.huddle.Lifecycle == "created" {
+		return nil
+	}
+	return m.loadRenamePreview()
+}
+
 type chatArchived struct{ huddleArchived }
 
-func archiveChat(m model) tea.Cmd {
+func archiveChat(m *model) tea.Cmd {
 	m.chat.palette.archiving = true
 	uid := m.chat.huddle.UID
 	return func() tea.Msg { return chatArchived{m.postArchive(uid)} }
@@ -177,7 +187,7 @@ type stashedDraft struct {
 	cursor int
 }
 
-func stashDraft(m model) tea.Cmd {
+func stashDraft(m *model) tea.Cmd {
 	c := m.chat
 	c.palette = nil
 	switch {
@@ -194,7 +204,7 @@ func stashDraft(m model) tea.Cmd {
 	return nil
 }
 
-func restoreDraft(m model) tea.Cmd {
+func restoreDraft(m *model) tea.Cmd {
 	c := m.chat
 	c.palette = nil
 	switch {

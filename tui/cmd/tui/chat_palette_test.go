@@ -111,7 +111,7 @@ func TestChatPaletteArchive(t *testing.T) {
 		t.Fatalf("missing Huddle submenu and hotkey:\n%s", view)
 	}
 	pressChatKeys(t, m, huddleKey)
-	if view := m.View().Content; len(c.palette.items()) != 1 || !strings.Contains(view, "› Archive ›") || !strings.Contains(view, "a ··   ┃") || strings.Contains(view, "Archive this huddle?") {
+	if view := m.View().Content; len(c.palette.items()) != 2 || !strings.Contains(view, "Archive ›") || !strings.Contains(view, "a ··   ┃") || strings.Contains(view, "Archive this huddle?") {
 		t.Fatalf("expected the Archive submenu with lowercase a:\n%s", view)
 	}
 	pressChatKeys(t, m, archiveKey)

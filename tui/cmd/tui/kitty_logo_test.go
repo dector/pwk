@@ -79,8 +79,8 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 	if chatRow(1) != " "+firstLogoRow || !strings.HasSuffix(chatRow(2), " /pwk") {
 		t.Fatalf("expected the chat wordmark beside the middle row of the logo: %q", rows[1:3])
 	}
-	if !strings.HasSuffix(rows[0], "  test-id ID") {
-		t.Fatalf("expected the sidebar to start with the huddle ID: %q", rows[0])
+	if !strings.HasSuffix(strings.TrimRight(rows[0], " "), " Untitled huddle") || !strings.HasSuffix(rows[2], "  test-id ID") {
+		t.Fatalf("expected the sidebar title above the huddle ID with a blank row between: %q", rows[:3])
 	}
 	m.chat.showInfo = true
 	if view := m.chatView().Content; strings.ContainsRune(view, '\U0010EEEE') {

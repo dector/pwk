@@ -10,7 +10,11 @@ import (
 
 const (
 	sidebarMinimumWidth = 75
-	sidebarTopRows      = 5
+	sidebarMetadataRows = 4
+	sidebarTitleGap     = 1
+	sidebarTitleLeft    = 2
+	sidebarTitleRight   = 1
+	sidebarTitleWidth   = huddleSidebarWidth - sidebarTitleLeft - sidebarTitleRight
 	sidebarGitHeight    = 3
 	sidebarButton       = "[*-*]"
 	sidebarButtonInset  = (huddleSidebarWidth - len(sidebarButton)) / 2
@@ -22,13 +26,79 @@ type sidebarFooter struct {
 	buttonRow, gitTop, modelRow int
 	hasGit                      bool
 	model                       string
+	title                       []string
+}
+
+var sidebarTitleStyle = ansi.NewStyle(1).
+	ForegroundColor(ansi.RGBColor{R: 45, G: 33, B: 16}).
+	BackgroundColor(ansi.RGBColor{R: 181, G: 154, B: 98})
+
+func sidebarTitle(title string, room int) []string {
+	title = strings.TrimSpace(plain(title))
+	if title == "" {
+		title = "Untitled huddle"
+	}
+	lines := strings.Split(ansi.Wrap(title, sidebarTitleWidth, ""), "\n")
+	if limit := min(2, room); len(lines) > limit {
+		lines = lines[:limit]
+		lines[limit-1] = strings.TrimSpace(ansi.Truncate(lines[limit-1], sidebarTitleWidth-1, "")) + "…"
+	}
+	return lines
+}
+
+func (c *chatScreen) sidebarDraftIndicator(s *screen) string {
+	switch {
+	case c.draftSync.job != nil && c.draftSync.job.put:
+		return s.muted("Syncing...")
+	case c.draftSync.pending:
+		if s.styled {
+			return ansi.NewStyle(2).ForegroundColor(ansi.BrightBlack).Styled("*")
+		}
+		return "*"
+	default:
+		return ""
+	}
+}
+
+func (c *chatScreen) sidebarTitleLine(s *screen, title string, top bool) string {
+	title = ansi.Truncate(title, sidebarTitleWidth, "…")
+	padding := (sidebarTitleWidth - ansi.StringWidth(title)) / 2
+	band := strings.Repeat(" ", padding) + title
+	var indicator string
+	if top {
+		indicator = c.sidebarDraftIndicator(s)
+	}
+	indicatorWidth := ansi.StringWidth(indicator)
+	// Keep the indicator flush right without breaking the gold band behind it.
+	overlap := max(0, indicatorWidth-sidebarTitleRight)
+	space := sidebarTitleWidth - overlap
+	band = ansi.Truncate(band, space, "")
+	band += strings.Repeat(" ", space-ansi.StringWidth(band))
+	if overlap > 0 {
+		band += ansi.Truncate(ansi.Strip(indicator), overlap, "")
+	}
+	if s.styled {
+		band = sidebarTitleStyle.Styled(band)
+	}
+	right := strings.Repeat(" ", max(0, sidebarTitleRight-indicatorWidth)) + ansi.TruncateLeft(indicator, overlap, "")
+	return strings.Repeat(" ", sidebarTitleLeft) + band + right
 }
 
 func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 	f := sidebarFooter{buttonRow: room - 1, modelRow: room - 1}
+	if room <= 0 {
+		return f
+	}
+	f.title = sidebarTitle(c.huddle.Title, room)
+	headingRows := len(f.title) + sidebarTitleGap
+	if headingRows >= room {
+		f.buttonRow = -1
+		return f
+	}
+	topRows := headingRows + sidebarMetadataRows
 	// Reserve the button's row regardless of focus so the stats don't jump.
 	bottom := room
-	if room >= sidebarTopRows+2 {
+	if room >= topRows+2 {
 		f.model = sidebarModelLabel(c.huddle.Config)
 		if f.model != "" {
 			bottom--
@@ -38,7 +108,7 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 	if f.model != "" {
 		gitBottom--
 	} // Blank line between Git and the model.
-	if c.git.stats.hasSidebarStats() && gitBottom-sidebarGitHeight-1 >= sidebarTopRows {
+	if c.git.stats.hasSidebarStats() && gitBottom-sidebarGitHeight-1 >= topRows {
 		f.hasGit = true
 		f.gitTop = gitBottom - sidebarGitHeight
 		f.buttonRow = f.gitTop - 1
@@ -54,7 +124,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 		return sidebarFooter{}, perch
 	}
 	footer := m.chat.sidebarFooter(room)
-	available := footer.buttonRow - sidebarTopRows
+	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - sidebarMetadataRows
 	shift := 0
 	if perch {
 		// Clear enough room for the fantail below the footer.
@@ -113,7 +183,7 @@ func (c *chatScreen) blurSidebar() {
 	c.sidebarFocused, c.sidebarDialog = false, false
 }
 
-func toggleChatSidebar(m model) tea.Cmd {
+func toggleChatSidebar(m *model) tea.Cmd {
 	c := m.chat
 	c.sidebarHidden = !c.sidebarHidden || c.sidebarFocused
 	c.blurSidebar()
@@ -121,7 +191,7 @@ func toggleChatSidebar(m model) tea.Cmd {
 	return nil
 }
 
-func toggleSidebarFocus(m model) tea.Cmd {
+func toggleSidebarFocus(m *model) tea.Cmd {
 	c := m.chat
 	if c.sidebarFocused {
 		c.blurSidebar()
@@ -140,10 +210,10 @@ func (m model) handleSidebarKey(key string) bool {
 	c := m.chat
 	switch key {
 	case "tab":
-		toggleChatSidebar(m)
+		toggleChatSidebar(&m)
 		return true
 	case "shift+tab":
-		toggleSidebarFocus(m)
+		toggleSidebarFocus(&m)
 		return true
 	}
 	if !c.sidebarFocused {

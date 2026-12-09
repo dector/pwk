@@ -38,7 +38,7 @@ func (c *chatScreen) canReviewRecovery() bool {
 	return c.recoveryCopy != nil && c.draftSync.job == nil && c.pending == nil
 }
 
-func reviewDraftConflict(m model) tea.Cmd {
+func reviewDraftConflict(m *model) tea.Cmd {
 	c := m.chat
 	if c.canReviewDraft() {
 		c.palette = nil
@@ -48,7 +48,7 @@ func reviewDraftConflict(m model) tea.Cmd {
 	return nil
 }
 
-func reviewDraftRecovery(m model) tea.Cmd {
+func reviewDraftRecovery(m *model) tea.Cmd {
 	c := m.chat
 	if c.canReviewRecovery() {
 		c.palette = nil

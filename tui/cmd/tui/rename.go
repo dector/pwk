@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,15 +15,40 @@ import (
 )
 
 type renameDialog struct {
-	uid, title string
-	cursor     int
-	saving     bool
-	err        error
+	uid, title     string
+	cursor         int
+	saving         bool
+	err            error
+	preview        *historyExcerpt
+	previewLoading bool
+	previewErr     error
 }
 
 type huddleRenamed struct {
 	huddle huddle
 	err    error
+}
+
+type renamePreviewLoaded struct {
+	dialog *renameDialog
+	first  *historyExcerpt
+	err    error
+}
+
+func (m model) loadRenamePreview() tea.Cmd {
+	d := m.rename
+	d.previewLoading = true
+	endpoint := m.serverURL + "/huddles/" + url.PathEscape(d.uid) + "/history-preview"
+	return func() tea.Msg {
+		var preview historyPreview
+		err := fetchHistoryPreview(context.Background(), m.client, endpoint, &preview)
+		return renamePreviewLoaded{dialog: d, first: preview.First, err: err}
+	}
+}
+
+func (m *model) openRenameDialog(h huddle) {
+	title := plain(h.Title)
+	m.rename = &renameDialog{uid: h.UID, title: title, cursor: len([]rune(title))}
 }
 
 func (d *renameDialog) insertText(text string) {
@@ -36,6 +62,13 @@ func (m model) updateRenameDialog(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	d := m.rename
 	pressed := key.String()
 	if pressed == "ctrl+c" || pressed == "ctrl+q" {
+		if m.chat != nil {
+			// In chat, dismiss the modal without quitting the app.
+			if !d.saving {
+				m.rename = nil
+			}
+			return m, nil
+		}
 		m.git.stop()
 		return m, tea.Quit
 	}
@@ -167,15 +200,19 @@ func (m model) renderRenameDialog(s *screen, view tea.View) tea.View {
 		}
 	}
 	var preview []string
-	hasPrompt := m.preview.First != nil && m.preview.First.Role == "user"
+	first, loading, err := m.preview.First, m.preview.cancel != nil, m.preview.err
+	if m.chat != nil {
+		first, loading, err = d.preview, d.previewLoading, d.previewErr
+	}
+	hasPrompt := first != nil && first.Role == "user"
 	previewRoom := space - len(fieldRows) - statusRows
 	if previewRoom > 0 {
 		switch {
 		case hasPrompt:
-			preview = s.renamePromptRows(m.preview.First.Text, inner, previewRoom)
-		case m.preview.cancel != nil:
+			preview = s.renamePromptRows(first.Text, inner, previewRoom)
+		case loading:
 			preview = []string{s.muted("Loading first message…")}
-		case m.preview.err != nil:
+		case err != nil:
 			preview = []string{s.muted("First message unavailable")}
 		default:
 			preview = []string{s.muted("No messages yet")}

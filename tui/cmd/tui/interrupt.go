@@ -62,7 +62,7 @@ func (c *chatScreen) interrupt() tea.Cmd {
 	return writeSocket(c, command{Type: "interrupt", RequestID: c.interruptRequestID})
 }
 
-func interruptFromPalette(m model) tea.Cmd {
+func interruptFromPalette(m *model) tea.Cmd {
 	m.chat.palette = nil
 	return m.chat.interrupt()
 }

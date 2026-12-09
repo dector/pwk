@@ -331,7 +331,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.openHuddle(msg.huddle)
 		}
 	case tea.PasteMsg:
-		if m.chat != nil {
+		if m.rename != nil {
+			if !m.rename.saving {
+				m.rename.insertText(msg.Content)
+			}
+		} else if m.chat != nil {
 			if p := m.chat.palette; p != nil {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
@@ -341,8 +345,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)
-		} else if m.rename != nil && !m.rename.saving {
-			m.rename.insertText(msg.Content)
+		}
+	case renamePreviewLoaded:
+		if d := m.rename; d != nil && d == msg.dialog {
+			d.previewLoading, d.preview, d.previewErr = false, msg.first, msg.err
 		}
 	case huddleRenamed:
 		if m.rename == nil || !m.rename.saving {
@@ -353,6 +359,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.rename = nil
+		if c := m.chat; c != nil && c.huddle.UID == msg.huddle.UID {
+			c.huddle.Title, c.huddle.UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
+		}
 		for i := range m.huddles {
 			if m.huddles[i].UID == msg.huddle.UID {
 				m.huddles[i].Title, m.huddles[i].UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
@@ -428,11 +437,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.MouseClickMsg:
-		if m.chat != nil {
+		if m.chat != nil && m.rename == nil {
 			m.clickSidebar(msg)
 		}
 	case tea.MouseWheelMsg:
-		if m.chat != nil && m.chat.palette == nil && !m.chat.sidebarDialog {
+		if m.chat != nil && m.rename == nil && m.chat.palette == nil && !m.chat.sidebarDialog {
 			delta := 0
 			switch msg.Button {
 			case tea.MouseWheelUp:
@@ -447,14 +456,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.KeyPressMsg:
+		if m.rename != nil {
+			return m.updateRenameDialog(msg)
+		}
 		if m.chat != nil {
 			return m.updateChatKey(msg)
 		}
 		if m.form != nil {
 			return m.updateCreateForm(msg)
-		}
-		if m.rename != nil {
-			return m.updateRenameDialog(msg)
 		}
 		if m.menuUID != "" {
 			return m.updateHuddleMenu(msg)

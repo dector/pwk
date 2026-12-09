@@ -322,7 +322,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred ||
-		c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
+		m.rename != nil || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -538,7 +538,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if c.palette != nil || key.String() == menuKey {
-		return m, m.updateChatPalette(key)
+		cmd := m.updateChatPalette(key)
+		return m, cmd
 	}
 	if key.String() == "ctrl+x" && !c.showShortcuts {
 		if key.IsRepeat {
@@ -823,7 +824,7 @@ func sidebarCWD(cwd string) string {
 	return "~/" + path
 }
 
-func (c *chatScreen) huddleSidebar(s *screen) [sidebarTopRows]string {
+func (c *chatScreen) huddleSidebar(s *screen) [sidebarMetadataRows]string {
 	const valueWidth = huddleSidebarWidth - 1 - len("Context") // Longest label.
 	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
 	field := func(label, value string) string {
@@ -848,25 +849,11 @@ func (c *chatScreen) huddleSidebar(s *screen) [sidebarTopRows]string {
 	if u := c.visibleContextUsage(); u != nil {
 		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), u.percent())
 	}
-	var syncIndicator string
-	switch {
-	case c.draftSync.job != nil && c.draftSync.job.put:
-		syncIndicator = s.muted("Syncing...")
-	case c.draftSync.pending:
-		syncIndicator = "*"
-		if s.styled {
-			syncIndicator = ansi.NewStyle(2).ForegroundColor(ansi.BrightBlack).Styled(syncIndicator)
-		}
-	}
-	if syncIndicator != "" {
-		syncIndicator = strings.Repeat(" ", huddleSidebarWidth-ansi.StringWidth(syncIndicator)) + syncIndicator
-	}
-	return [sidebarTopRows]string{
+	return [sidebarMetadataRows]string{
 		field("ID", c.huddle.UID),
 		field("Cwd", sidebarCWD(c.huddle.CWD)),
 		field("Context", usage),
 		field("Skills", skills),
-		syncIndicator,
 	}
 }
 
@@ -879,7 +866,7 @@ func (m model) chatView() tea.View {
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
 	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
-	var sidebar [sidebarTopRows]string
+	var sidebar [sidebarMetadataRows]string
 	var gitRows [sidebarGitHeight]string
 	if sidebarVisible {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
@@ -1039,7 +1026,12 @@ func (m model) chatView() tea.View {
 		if sidebarVisible {
 			line = ansi.Truncate(line, mainWidth, "…")
 			var sidebarLine string
+			metadataRow := row - len(footer.title) - sidebarTitleGap
 			switch {
+			case row < len(footer.title):
+				sidebarLine = c.sidebarTitleLine(s, footer.title[row], row == 0)
+			case metadataRow < 0:
+				// Blank line after the title.
 			case c.sidebarFocused && row == footer.buttonRow:
 				sidebarLine = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
 			case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(gitRows):
@@ -1047,8 +1039,8 @@ func (m model) chatView() tea.View {
 			case footer.model != "" && row == footer.modelRow:
 				padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
 				sidebarLine = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
-			case row < len(sidebar):
-				sidebarLine = sidebar[row]
+			case metadataRow < len(sidebar):
+				sidebarLine = sidebar[metadataRow]
 			}
 			if sidebarLine != "" {
 				line += strings.Repeat(" ", mainWidth+huddleSidebarGap-ansi.StringWidth(line))
@@ -1076,6 +1068,9 @@ func (m model) chatView() tea.View {
 		view.Content = m.perchFantail(view.Content, composer, sidebarVisible)
 	}
 	view.KeyboardEnhancements.ReportEventTypes = true
+	if m.rename != nil {
+		return m.renderRenameDialog(s, view)
+	}
 	if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)
 	} else if c.showShortcuts {

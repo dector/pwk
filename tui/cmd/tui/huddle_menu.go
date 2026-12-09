@@ -98,8 +98,7 @@ func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd
 	case renameAction:
 		for _, h := range m.huddles {
 			if h.UID == m.menuUID {
-				title := plain(h.Title)
-				m.rename = &renameDialog{uid: h.UID, title: title, cursor: len([]rune(title))}
+				m.openRenameDialog(h)
 				break
 			}
 		}
