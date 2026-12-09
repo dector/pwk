@@ -61,6 +61,9 @@ type model struct {
 	huddles            []huddle
 	showArchived       bool
 	showCompleted      bool
+	repoRoot           string
+	showAllRepos       bool
+	noRepoNotice       bool
 	viewPrefix         bool
 	historyDirty       bool
 	historyMotto       string
@@ -325,9 +328,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.err = msg.err
 		if msg.err == nil {
 			m.form, m.err = nil, nil
-			m.huddles = slices.Insert(m.huddles, 0, msg.huddle)
-			m.selected = 0
-			m.keepSelectionVisible()
+			if m.includesHuddle(msg.huddle) {
+				m.huddles = slices.Insert(m.huddles, 0, msg.huddle)
+				m.selected = 0
+				m.keepSelectionVisible()
+			}
 			return m.openHuddle(msg.huddle)
 		}
 	case tea.PasteMsg:
@@ -425,6 +430,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				uid = m.huddles[m.selected].UID
 			}
 			m.huddles = msg.huddles
+			if m.inRepoView() && !m.draftRecovery {
+				m.huddles = slices.DeleteFunc(m.huddles, func(h huddle) bool { return !m.includesHuddle(h) })
+			}
 			for i, huddle := range m.huddles {
 				if huddle.UID == uid {
 					m.selected = i
@@ -470,7 +478,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		key := msg.String()
 		viewPrefix := m.viewPrefix
-		m.viewPrefix = false
+		m.viewPrefix, m.noRepoNotice = false, false
 		if m.draftRecovery {
 			switch key {
 			case "v", "N", menuKey:
@@ -487,6 +495,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "c":
 			if viewPrefix && !m.loading && !m.archiving {
 				return m.switchHistory(false, true)
+			}
+		case "r":
+			if viewPrefix && !m.loading && !m.archiving {
+				if m.repoRoot == "" {
+					m.noRepoNotice = true
+					return m, nil
+				}
+				m.showAllRepos = !m.showAllRepos
+				return m.switchHistory(false, false)
 			}
 		case "esc":
 			if (m.showArchived || m.showCompleted) && !m.loading {
@@ -597,6 +614,7 @@ func run() error {
 		config:         config,
 		serverURL:      serverURL,
 		historyMotto:   pickStartupMotto(),
+		repoRoot:       currentRepoRoot(),
 		client:         &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
 		draftStore:     store,
 		loading:        true,

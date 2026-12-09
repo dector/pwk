@@ -271,6 +271,10 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 		detail = "Archived huddles"
 	case m.showCompleted:
 		detail = "Completed huddles"
+	case m.inRepoView():
+		detail = "Repository huddles"
+	case m.showAllRepos:
+		detail = "All active huddles"
 	}
 	center := func(line string) string {
 		if line == "" {
@@ -378,7 +382,9 @@ func (m model) historyView() tea.View {
 		}
 		s.line(line + previewLine)
 	}
-	if hasSelection && m.draftRecovery {
+	if m.noRepoNotice {
+		s.line(s.muted("Not in a Git repository"))
+	} else if hasSelection && m.draftRecovery {
 		s.line(s.muted(fmt.Sprintf("Server unavailable · %d of %d local drafts", m.selected+1, len(m.huddles))))
 	} else if hasSelection {
 		position := fmt.Sprintf("%d of %d huddles", m.selected+1, len(m.huddles))
@@ -401,8 +407,20 @@ func (m model) historyView() tea.View {
 		if hasSelection {
 			footer = "↑↓ move · Enter open · " + footer
 		}
-	} else if hasSelection {
-		footer = "↑↓ move · Enter open · N new · vc completed · vA archived · Ctrl+, menu · " + footer
+	} else {
+		if hasSelection {
+			footer = "N new · vc completed · vA archived · Ctrl+, menu · " + footer
+		}
+		if m.repoRoot != "" && !m.draftRecovery {
+			if m.inRepoView() {
+				footer = "vr view all · " + footer
+			} else {
+				footer = "vr view in repository · " + footer
+			}
+		}
+		if hasSelection {
+			footer = "↑↓ move · Enter open · " + footer
+		}
 	}
 	s.line(s.muted(footer))
 	view := s.view()
@@ -460,6 +478,8 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 		lines = []string{s.bold("No archived huddles"), hint("Esc", "back")}
 	} else if m.showCompleted {
 		lines = []string{s.bold("No completed huddles"), hint("Esc", "back")}
+	} else if m.inRepoView() {
+		lines[0] = s.bold("No huddles in this repository")
 	}
 	lines = lines[:min(rows, len(lines))]
 	centered := make([]string, (rows-len(lines))/2)
