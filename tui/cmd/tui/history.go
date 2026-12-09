@@ -246,6 +246,48 @@ func (m *model) loadHistorySelection() tea.Cmd {
 	return tea.Batch(m.loadHistoryPreview(), m.loadGitStats())
 }
 
+func (m model) selectedHuddleUID() string {
+	if m.selected < len(m.huddles) {
+		return m.huddles[m.selected].UID
+	}
+	return ""
+}
+
+func (m *model) setHistoryList(huddles []huddle, selectedUID string) {
+	m.huddles = huddles
+	for i, h := range huddles {
+		if h.UID == selectedUID {
+			m.selected = i
+			break
+		}
+	}
+	m.keepSelectionVisible()
+}
+
+func (m model) inActiveView() bool {
+	return m.showActiveOnly && !m.showArchived && !m.showCompleted && !m.draftRecovery
+}
+
+func (m model) activeHuddles() []huddle {
+	var visible []huddle
+	for _, h := range m.activeCandidates {
+		if h.NeedsAttention || len(m.savedDraftFiles) > 0 && m.savedDraftFiles[draftFilename(h.UID)] {
+			visible = append(visible, h)
+		}
+	}
+	return visible
+}
+
+// Keep the same huddle selected when a poll adds or removes other rows.
+func (m *model) applyActiveFilter() bool {
+	uid := m.selectedHuddleUID()
+	m.setHistoryList(m.activeHuddles(), uid)
+	if m.menuUID != "" && !m.archiving && m.selectedHuddleUID() != m.menuUID {
+		m.closeHuddleMenu()
+	}
+	return m.selectedHuddleUID() != uid
+}
+
 func (m model) refreshHistory() (tea.Model, tea.Cmd) {
 	m.loading, m.err, m.historyDirty = true, nil, false
 	m.preview.stop()
@@ -255,7 +297,7 @@ func (m model) refreshHistory() (tea.Model, tea.Cmd) {
 
 func (m model) switchHistory(archived, completed bool) (tea.Model, tea.Cmd) {
 	m.showArchived, m.showCompleted = archived, completed
-	m.huddles, m.selected, m.offset = nil, 0, 0
+	m.huddles, m.activeCandidates, m.selected, m.offset = nil, nil, 0, 0
 	return m.refreshHistory()
 }
 
@@ -271,6 +313,10 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 		detail = "Archived huddles"
 	case m.showCompleted:
 		detail = "Completed huddles"
+	case m.inActiveView() && m.inRepoView():
+		detail = "Attention or drafts · This repo"
+	case m.inActiveView():
+		detail = "Attention or drafts · All repos"
 	case m.inRepoView():
 		detail = "Repository huddles"
 	case m.showAllRepos:
@@ -382,6 +428,18 @@ func (m model) historyView() tea.View {
 		}
 		s.line(line + previewLine)
 	}
+	views := ""
+	if !m.loading && !m.draftRecovery && !m.showArchived && !m.showCompleted {
+		views = "va view active"
+		if m.inActiveView() {
+			views = "va full list"
+		}
+		if m.inRepoView() {
+			views += " · vr view all"
+		} else if m.repoRoot != "" {
+			views += " · vr view in repository"
+		}
+	}
 	if m.noRepoNotice {
 		s.line(s.muted("Not in a Git repository"))
 	} else if hasSelection && m.draftRecovery {
@@ -395,6 +453,9 @@ func (m model) historyView() tea.View {
 		if item.NeedsAttention {
 			position += " · " + historyAttentionIcon + " Reply ready"
 		}
+		if views != "" {
+			position += " · " + views
+		}
 		s.line(s.muted(position))
 	} else {
 		s.line("")
@@ -407,20 +468,10 @@ func (m model) historyView() tea.View {
 		if hasSelection {
 			footer = "↑↓ move · Enter open · " + footer
 		}
-	} else {
-		if hasSelection {
-			footer = "N new · vc completed · vA archived · Ctrl+, menu · " + footer
-		}
-		if m.repoRoot != "" && !m.draftRecovery {
-			if m.inRepoView() {
-				footer = "vr view all · " + footer
-			} else {
-				footer = "vr view in repository · " + footer
-			}
-		}
-		if hasSelection {
-			footer = "↑↓ move · Enter open · " + footer
-		}
+	} else if hasSelection {
+		footer = "↑↓ move · Enter open · N new · vc completed · vA archived · Ctrl+, menu · " + footer
+	} else if views != "" {
+		footer = views + " · " + footer
 	}
 	s.line(s.muted(footer))
 	view := s.view()
@@ -478,6 +529,8 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 		lines = []string{s.bold("No archived huddles"), hint("Esc", "back")}
 	} else if m.showCompleted {
 		lines = []string{s.bold("No completed huddles"), hint("Esc", "back")}
+	} else if m.inActiveView() {
+		lines[0] = s.bold("No huddles with replies ready or drafts")
 	} else if m.inRepoView() {
 		lines[0] = s.bold("No huddles in this repository")
 	}

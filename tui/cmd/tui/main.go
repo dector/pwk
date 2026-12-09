@@ -59,8 +59,10 @@ type model struct {
 	serverURL          string
 	client             *http.Client
 	huddles            []huddle
+	activeCandidates   []huddle // Before the attention/draft filter.
 	showArchived       bool
 	showCompleted      bool
+	showActiveOnly     bool
 	repoRoot           string
 	showAllRepos       bool
 	noRepoNotice       bool
@@ -143,6 +145,10 @@ func (m model) fetchHuddles() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if result, ok := msg.(draftSyncResult); ok {
 		m.finishDraftSync(result)
+		if m.chat == nil && m.err == nil && !m.loading && m.inActiveView() && m.applyActiveFilter() {
+			cmd := m.loadHistorySelection()
+			return m, cmd
+		}
 		return m, nil
 	}
 	c := m.chat
@@ -252,18 +258,30 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nextHistoryWorkingTick()
 		}
 		m.workingHuddles, m.failedHuddles = msg.huddles, msg.failures
-		var newReply bool
+		var newReply, selectionChanged bool
 		if msg.attention != nil {
-			for i := range m.huddles {
-				h := &m.huddles[i]
-				needsAttention := msg.attention[h.UID]
-				newReply = newReply || i == m.selected && needsAttention && !h.NeedsAttention
-				h.NeedsAttention = needsAttention
+			if m.selected < len(m.huddles) {
+				h := m.huddles[m.selected]
+				newReply = msg.attention[h.UID] && !h.NeedsAttention
+			}
+			huddles := m.huddles
+			if m.inActiveView() {
+				huddles = m.activeCandidates
+			}
+			for i := range huddles {
+				huddles[i].NeedsAttention = msg.attention[huddles[i].UID]
+			}
+			if m.err == nil && !m.loading && m.inActiveView() {
+				selectionChanged = m.applyActiveFilter()
 			}
 		}
 		var refresh tea.Cmd
-		if m.chat == nil && m.form == nil && !m.loading && !m.draftRecovery && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil || newReply) {
-			refresh = m.requestHistoryPreview(true)
+		if m.chat == nil && !m.loading && !m.draftRecovery {
+			if selectionChanged {
+				refresh = m.loadHistorySelection()
+			} else if m.form == nil && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil || newReply) {
+				refresh = m.requestHistoryPreview(true)
+			}
 		}
 		return m, tea.Batch(nextHistoryWorkingTick(), refresh)
 	case historyPreviewLoaded:
@@ -328,7 +346,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.err = msg.err
 		if msg.err == nil {
 			m.form, m.err = nil, nil
-			if m.includesHuddle(msg.huddle) {
+			if !m.inActiveView() && m.includesHuddle(msg.huddle) {
 				m.huddles = slices.Insert(m.huddles, 0, msg.huddle)
 				m.selected = 0
 				m.keepSelectionVisible()
@@ -367,10 +385,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c := m.chat; c != nil && c.huddle.UID == msg.huddle.UID {
 			c.huddle.Title, c.huddle.UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
 		}
-		for i := range m.huddles {
-			if m.huddles[i].UID == msg.huddle.UID {
-				m.huddles[i].Title, m.huddles[i].UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
-				break
+		for _, huddles := range [][]huddle{m.huddles, m.activeCandidates} {
+			for i := range huddles {
+				if huddles[i].UID == msg.huddle.UID {
+					huddles[i].Title, huddles[i].UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
+					break
+				}
 			}
 		}
 	case huddleCompleted:
@@ -424,23 +444,22 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.draftRecovery = len(msg.huddles) > 0
 		}
+		m.activeCandidates = nil
 		if msg.err == nil || m.draftRecovery {
 			uid := m.selectUID
-			if uid == "" && m.selected < len(m.huddles) {
-				uid = m.huddles[m.selected].UID
+			if uid == "" {
+				uid = m.selectedHuddleUID()
 			}
-			m.huddles = msg.huddles
+			huddles := msg.huddles
 			if m.inRepoView() && !m.draftRecovery {
-				m.huddles = slices.DeleteFunc(m.huddles, func(h huddle) bool { return !m.includesHuddle(h) })
+				huddles = slices.DeleteFunc(huddles, func(h huddle) bool { return !m.includesHuddle(h) })
 			}
-			for i, huddle := range m.huddles {
-				if huddle.UID == uid {
-					m.selected = i
-					break
-				}
+			if m.inActiveView() {
+				m.activeCandidates = huddles
+				huddles = m.activeHuddles()
 			}
+			m.setHistoryList(huddles, uid)
 			m.selectUID = ""
-			m.keepSelectionVisible()
 			cmd := m.loadHistorySelection()
 			return m, cmd
 		}
@@ -488,6 +507,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "v":
 			m.viewPrefix = !m.loading && !m.archiving && !m.showArchived && !m.showCompleted
+		case "a":
+			if viewPrefix && !m.loading && !m.archiving {
+				m.showActiveOnly = !m.showActiveOnly
+				return m.refreshHistory()
+			}
 		case "A":
 			if viewPrefix && !m.loading && !m.archiving {
 				return m.switchHistory(true, false)

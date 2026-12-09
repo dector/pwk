@@ -636,8 +636,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		c.disconnect()
 		m.chat = nil
-		if m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty {
-			// An accepted message can move this huddle back to the active group.
+		if m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty || m.inActiveView() {
+			// Chat can change the huddle's lifecycle, attention, or draft status.
 			return m.refreshHistory()
 		}
 		cmd := m.loadHistorySelection()
