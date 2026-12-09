@@ -9,5 +9,5 @@ task ui {
 }
 
 task ui:install {
-   cmd "go build -o ~/.local/bin/pwk ./cmd/tui"
+   cmd "cd tui && go build -o ~/.local/bin/pwk ./cmd/tui"
 }
