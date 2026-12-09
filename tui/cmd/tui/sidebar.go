@@ -154,6 +154,68 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 	return footer, perch
 }
 
+func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
+	c := m.chat
+	metadata := c.huddleSidebar(s)
+	limits := c.sidebarRateLimitRows(s, time.Now())
+	var git [sidebarGitHeight]string
+	if footer.hasGit {
+		git = c.git.stats.sidebarRows(s)
+	}
+	rows := make([]string, room)
+	for row := range rows {
+		metadataRow := row - len(footer.title) - sidebarTitleGap
+		switch {
+		case row < len(footer.title):
+			rows[row] = c.sidebarTitleLine(s, footer.title[row], row == 0, m.terminalBlurred)
+		case metadataRow < 0:
+			// Blank line after the title.
+		case c.sidebarFocused && row == footer.buttonRow:
+			rows[row] = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
+		case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(git):
+			rows[row] = git[row-footer.gitTop]
+		case footer.model != "" && row == footer.modelRow:
+			padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
+			rows[row] = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
+		case metadataRow < len(metadata):
+			rows[row] = metadata[metadataRow]
+		case row < footer.buttonRow && metadataRow-len(metadata) < len(limits):
+			rows[row] = limits[metadataRow-len(metadata)]
+		}
+	}
+	return rows
+}
+
+func (m model) sidebarExclusive() bool {
+	return m.width < sidebarMinimumWidth && m.chat.sidebarFocused
+}
+
+func (m model) exclusiveSidebarLayout() (room, left, clip int) {
+	// Leave the last row for the shortcut back to chat.
+	room = max(0, m.height-1)
+	left = max(0, (m.width-huddleSidebarWidth)/2)
+	clip = max(0, (huddleSidebarWidth-m.width)/2)
+	return
+}
+
+func (m model) renderExclusiveSidebar(s *screen) tea.View {
+	room, left, clip := m.exclusiveSidebarLayout()
+	footer := m.chat.sidebarFooter(room)
+	for row, line := range m.sidebarRows(s, footer, room) {
+		if s.width < huddleSidebarWidth {
+			if row < len(footer.title) || row == footer.buttonRow {
+				line = ansi.TruncateLeft(line, clip, "")
+			} else {
+				// Keep the labels of right-aligned rows on very narrow screens.
+				line = ansi.TruncateLeft(line, max(0, ansi.StringWidth(line)-s.width), "")
+			}
+		}
+		s.line(strings.Repeat(" ", left) + line)
+	}
+	s.line(s.muted("Tab: Back to chat"))
+	return m.finishChatView(s, s.view(), nil)
+}
+
 func sidebarModelLabel(config *huddleConfig) string {
 	if config == nil {
 		return ""
@@ -197,7 +259,13 @@ func (c *chatScreen) blurSidebar() {
 
 func toggleChatSidebar(m *model) tea.Cmd {
 	c := m.chat
-	if c.composerSize == composerNormal {
+	if m.width < sidebarMinimumWidth {
+		if c.sidebarFocused {
+			c.blurSidebar()
+		} else {
+			c.sidebarFocused = true
+		}
+	} else if c.composerSize == composerNormal {
 		c.sidebarHidden = !c.sidebarHidden || c.sidebarFocused
 		c.blurSidebar()
 	}
@@ -237,11 +305,17 @@ func (m model) handleSidebarKey(key string) bool {
 	case "esc":
 		c.blurSidebar()
 	case "enter":
-		c.sidebarDialog = true
+		if !m.sidebarExclusive() || m.sidebarDialogFits() {
+			c.sidebarDialog = true
+		}
 	case "ctrl+q":
 		return false
 	}
 	return true
+}
+
+func (m model) sidebarDialogFits() bool {
+	return m.width >= sidebarDialogWidth && m.height >= 4
 }
 
 func (m model) sidebarDialogPosition() (x, y int) {
@@ -258,6 +332,14 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 		x += (sidebarDialogWidth - len(sidebarDialogOK)) / 2
 		if msg.Y == y+2 && msg.X >= x && msg.X < x+len(sidebarDialogOK) {
 			c.sidebarDialog = false
+		}
+		return
+	}
+	if m.sidebarExclusive() {
+		room, left, clip := m.exclusiveSidebarLayout()
+		x := left + sidebarButtonInset - clip
+		if m.sidebarDialogFits() && msg.Y == c.sidebarFooter(room).buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
+			c.sidebarDialog = true
 		}
 		return
 	}

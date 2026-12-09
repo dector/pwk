@@ -118,7 +118,11 @@ func (m model) renderShortcutDialog(s *screen, chat string) string {
 		if inner >= 44 {
 			gap = 21 - ansi.StringWidth(shortcut.key)
 		}
-		row(s.accent(shortcut.key) + strings.Repeat(" ", gap) + shortcut.action)
+		action := shortcut.action
+		if shortcut.key == "Tab" && m.width < sidebarMinimumWidth {
+			action = "Switch Chat / Panel"
+		}
+		row(s.accent(shortcut.key) + strings.Repeat(" ", gap) + action)
 	}
 	if l.footer {
 		text := "Esc Close"

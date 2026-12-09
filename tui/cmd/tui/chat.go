@@ -329,7 +329,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax ||
-		m.rename != nil || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
+		m.rename != nil || m.sidebarExclusive() || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -568,9 +568,12 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "alt+o":
-		if c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
+		if !m.sidebarExclusive() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
 			c.jumpToTop, c.jumpToLatest = false, true
 		}
+		return m, nil
+	}
+	if key.String() == "tab" && key.IsRepeat && m.width < sidebarMinimumWidth {
 		return m, nil
 	}
 	if m.handleSidebarKey(key.String()) {
@@ -875,6 +878,9 @@ func (c *chatScreen) huddleSidebar(s *screen) [sidebarMetadataRows]string {
 func (m model) chatView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
+	if m.sidebarExclusive() {
+		return m.renderExclusiveSidebar(s)
+	}
 	room, composer := m.chatLayout()
 	c.composerTop = composer.top
 	showTranscript := c.composerSize != composerMax
@@ -882,16 +888,10 @@ func (m model) chatView() tea.View {
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
 	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
-	var sidebar [sidebarMetadataRows]string
-	var limitRows []string
-	var gitRows [sidebarGitHeight]string
+	var sidebar []string
 	if sidebarVisible {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
-		sidebar = c.huddleSidebar(s)
-		limitRows = c.sidebarRateLimitRows(s, time.Now())
-		if footer.hasGit {
-			gitRows = c.git.stats.sidebarRows(s)
-		}
+		sidebar = m.sidebarRows(s, footer, room)
 	}
 
 	var lines []string
@@ -1047,26 +1047,7 @@ func (m model) chatView() tea.View {
 		}
 		if sidebarVisible {
 			line = ansi.Truncate(line, mainWidth, "…")
-			var sidebarLine string
-			metadataRow := row - len(footer.title) - sidebarTitleGap
-			switch {
-			case row < len(footer.title):
-				sidebarLine = c.sidebarTitleLine(s, footer.title[row], row == 0, m.terminalBlurred)
-			case metadataRow < 0:
-				// Blank line after the title.
-			case c.sidebarFocused && row == footer.buttonRow:
-				sidebarLine = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
-			case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(gitRows):
-				sidebarLine = gitRows[row-footer.gitTop]
-			case footer.model != "" && row == footer.modelRow:
-				padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
-				sidebarLine = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
-			case metadataRow < len(sidebar):
-				sidebarLine = sidebar[metadataRow]
-			case row < footer.buttonRow && metadataRow-len(sidebar) < len(limitRows):
-				sidebarLine = limitRows[metadataRow-len(sidebar)]
-			}
-			if sidebarLine != "" {
+			if sidebarLine := sidebar[row]; sidebarLine != "" {
 				padding := mainWidth + huddleSidebarGap - ansi.StringWidth(line)
 				// The gap and sidebar must not inherit the transcript's style.
 				if s.styled && strings.IndexByte(line, ansi.ESC) >= 0 && !strings.HasSuffix(line, ansi.ResetStyle) {
@@ -1105,6 +1086,11 @@ func (m model) chatView() tea.View {
 	if perch {
 		view.Content = m.perchFantail(view.Content, composer, sidebarVisible)
 	}
+	return m.finishChatView(s, view, cursor)
+}
+
+func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.View {
+	c := m.chat
 	view.KeyboardEnhancements.ReportEventTypes = true
 	if m.rename != nil {
 		return m.renderRenameDialog(s, view)

@@ -366,12 +366,24 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.syncComposerAnimation()
 	case tea.WindowSizeMsg:
+		wasNarrow := m.width < sidebarMinimumWidth
 		m.width, m.height = msg.Width, msg.Height
 		m.keepSelectionVisible()
 		if m.chat != nil && m.chat.sidebarFocused {
-			room, _ := m.chatLayout()
-			if !m.sidebarVisible(room) {
+			narrow := m.width < sidebarMinimumWidth
+			switch {
+			case wasNarrow != narrow:
+				// Focus belongs to the old layout; keep the wide visibility preference.
 				m.chat.blurSidebar()
+			case narrow:
+				if !m.sidebarDialogFits() {
+					m.chat.sidebarDialog = false
+				}
+			default:
+				room, _ := m.chatLayout()
+				if !m.sidebarVisible(room) {
+					m.chat.blurSidebar()
+				}
 			}
 		}
 		cmd := m.scheduleKittyLogoRefresh()
@@ -516,7 +528,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.chat.showShortcuts {
 				m.scrollShortcuts(delta)
-			} else if delta != 0 {
+			} else if delta != 0 && !m.sidebarExclusive() {
 				m.scrollChatAt(msg.Y, delta)
 			}
 		}
