@@ -149,14 +149,18 @@ func (s *screen) pwkWordmark() string {
 	return s.brandColor("p", 0xff, 0x5c, 0x5c) + s.brandColor("w", 0x6b, 0x98, 0xff) + s.brandPurple("k")
 }
 
-func (s *screen) pwkLogo(logoReady bool) string {
-	return s.galaxyLogo(logoReady) + " " + s.brandColor("/", 0xb8, 0xf3, 0x4a) + s.pwkWordmark()
+func (s *screen) slashedWordmark() string {
+	return s.brandColor("/", 0xb8, 0xf3, 0x4a) + s.pwkWordmark()
 }
 
-func (s *screen) startupBanner(motto string, logoReady bool) string {
-	mark := " " + s.pwkLogo(logoReady)
+func (s *screen) mottoColor(text string) string {
+	return s.brandColor(text, 0xa9, 0x9a, 0xc2)
+}
+
+func (s *screen) startupBanner(motto string, largeLogo bool) []string {
+	title := s.slashedWordmark()
 	if motto != "" {
-		return mark + s.brandColor(" · "+motto, 0xa9, 0x9a, 0xc2)
+		title += s.mottoColor(" · " + motto)
 	}
-	return mark
+	return mascotGraphic.header(s, largeLogo, " ", title)
 }

@@ -41,12 +41,12 @@ func TestGitStatsFollowUnstartedSelection(t *testing.T) {
 	next, _ = m.Update(fetch())
 	m = next.(model)
 	lines := strings.Split(m.View().Content, "\n")
-	preview := lines[2:6]
+	preview := lines[:3]
 	for i := range preview {
 		preview[i] = ansi.TruncateLeft(preview[i], m.historyLayout().listWidth+historyColumnGap, "")
 	}
-	if got := strings.Join(preview, "\n"); got != "\n+7 -3 ↑2\n\nNo messages yet" {
-		t.Fatalf("expected the badge at the top of the preview, got %q", got)
+	if !strings.HasSuffix(preview[0], historyServerLabel(server.URL)) || strings.Join(preview[1:], "\n") != "+7 -3 ↑2\nNo messages yet" {
+		t.Fatalf("expected the badge on the second row of the preview, got %q", preview)
 	}
 	next, fetch = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	m = next.(model)

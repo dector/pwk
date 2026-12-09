@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -166,20 +167,40 @@ const (
 
 type historyLayout struct {
 	listWidth   int
+	headerRows  int
 	bodyRows    int
 	previewRows int
 	entryRows   int
+	largeLogo   bool
+	showMotto   bool
 }
 
 func (m model) historyLayout() historyLayout {
-	l := historyLayout{listWidth: m.width, bodyRows: max(1, m.height-4), entryRows: 2}
-	switch {
-	case m.width >= 76 && m.height >= 8:
+	l := historyLayout{listWidth: m.width, entryRows: 2}
+	wide := m.width >= 76 && m.height >= 8
+	if wide {
 		l.listWidth = min(50, m.width*2/5)
-		l.previewRows = l.bodyRows
+	}
+	if m.height != 1 {
+		l.headerRows = 1
+		if m.height >= 7 {
+			l.headerRows++ // Space below the branding, or the current history mode.
+			l.showMotto = m.historyMotto != ""
+			if l.showMotto {
+				l.headerRows++
+			}
+		}
+		l.largeLogo = m.kittyLogo && m.kittyMainLogoReady && mainPageGraphic.fits(l.listWidth, m.height-l.headerRows-2)
+		if l.largeLogo {
+			l.headerRows += mainPageGraphic.rows - 1
+		}
+	}
+	l.bodyRows = max(1, m.height-l.headerRows-2)
+	switch {
+	case wide:
+		l.previewRows = l.headerRows + l.bodyRows
 	case m.height >= 12:
-		// Reserve two rows for the selected huddle. The preview uses up to
-		// seven rows, including the leading blank and excerpt spacing.
+		// Reserve two rows for the selected huddle in stacked mode.
 		l.previewRows = min(7, l.bodyRows-2)
 	}
 	if m.height < 10 {
@@ -205,9 +226,6 @@ func historyServerLabel(serverURL string) string {
 	if err != nil || u.Host == "" {
 		return ""
 	}
-	if !strings.EqualFold(u.Hostname(), "localhost") {
-		return u.Host + u.EscapedPath()
-	}
 	port := u.Port()
 	if port == "" {
 		port = "80"
@@ -215,7 +233,10 @@ func historyServerLabel(serverURL string) string {
 			port = "443"
 		}
 	}
-	return ":" + port
+	if strings.EqualFold(u.Hostname(), "localhost") {
+		return ":" + port
+	}
+	return net.JoinHostPort(u.Hostname(), port)
 }
 
 func (m *model) loadHistorySelection() tea.Cmd {
@@ -238,28 +259,54 @@ func (m model) switchHistory(archived, completed bool) (tea.Model, tea.Cmd) {
 	return m.refreshHistory()
 }
 
+func (m model) historyHeader(s *screen, l historyLayout) []string {
+	if l.headerRows == 0 {
+		return nil
+	}
+	var detail string
+	switch {
+	case m.draftRecovery:
+		detail = "Local draft recovery"
+	case m.showArchived:
+		detail = "Archived huddles"
+	case m.showCompleted:
+		detail = "Completed huddles"
+	}
+	center := func(line string) string {
+		if line == "" {
+			return ""
+		}
+		line = ansi.Truncate(line, l.listWidth, "…")
+		return strings.Repeat(" ", max(0, l.listWidth-ansi.StringWidth(line))/2) + line
+	}
+	var header []string
+	title := s.slashedWordmark()
+	if l.largeLogo {
+		const gap = "  "
+		groupWidth := mainPageGraphic.cols + len(gap) + ansi.StringWidth(title)
+		indent := strings.Repeat(" ", (l.listWidth-groupWidth)/2)
+		header = mainPageGraphic.placeholderRows(indent)
+		header[len(header)/2] += gap + title
+	} else {
+		title = s.brandPurple("✧") + " " + title
+		if l.headerRows == 1 && detail != "" {
+			title += s.muted(" · " + detail)
+		}
+		header = append(header, center(title))
+	}
+	if l.showMotto {
+		header = append(header, center(s.mottoColor(m.historyMotto)))
+	}
+	if len(header) < l.headerRows {
+		header = append(header, center(s.muted(detail)))
+	}
+	return header
+}
+
 func (m model) historyView() tea.View {
 	s := newScreen(m.width)
-	if m.height != 1 {
-		heading := s.pwkLogo(m.kittyLogo && m.kittyLogoReady)
-		if m.draftRecovery {
-			heading += s.muted(" · Local draft recovery")
-		} else if m.showArchived {
-			heading += s.muted(" · Archived huddles")
-		} else if m.showCompleted {
-			heading += s.muted(" · Completed huddles")
-		}
-		if label := plain(historyServerLabel(m.serverURL)); label != "" {
-			if gap := s.width - ansi.StringWidth(heading) - ansi.StringWidth(label); gap >= 2 {
-				heading += strings.Repeat(" ", gap) + s.muted(label)
-			}
-		}
-		s.line(heading)
-	}
-	if m.height >= 7 {
-		s.line("")
-	}
 	l := m.historyLayout()
+	header := m.historyHeader(s, l)
 	var list []string
 	switch {
 	case m.loading:
@@ -281,19 +328,33 @@ func (m model) historyView() tea.View {
 		}
 		rows := l.previewRows
 		// Leave at least three rows for the conversation and its spacing.
-		if badge := m.git.stats.badge(s); rows >= 5 && badge != "" && ansi.StringWidth(badge) <= width {
-			preview = []string{"", badge}
-			rows -= len(preview)
+		badge := m.git.stats.badge(s)
+		if rows < 5 || ansi.StringWidth(badge) > width {
+			badge = ""
 		}
-		preview = append(preview, m.historyPreviewLines(s, width, rows, wide)...)
+		if badge != "" {
+			rows -= 2
+		}
+		preview = m.historyPreviewLines(s, width, rows, wide)
+		if wide && len(preview) > 0 && preview[0] == "" {
+			preview = preview[1:]
+		}
+		if badge != "" {
+			preview = append([]string{"", badge}, preview...)
+		}
 	}
-	selectedRow := (m.selected-m.offset)*(l.entryRows+historyEntryGap) + l.entryRows - 1
+	selectedRow := l.headerRows + (m.selected-m.offset)*(l.entryRows+historyEntryGap) + l.entryRows - 1
 	railEnd := min(l.previewRows, max(10, selectedRow+1, len(preview))) - 1
-	for row := 0; row < l.bodyRows; row++ {
+	address := plain(historyServerLabel(m.serverURL))
+	for row := 0; row < l.headerRows+l.bodyRows; row++ {
 		line := ""
-		if row < len(list) {
-			line = list[row]
+		bodyRow := row - l.headerRows
+		if bodyRow < 0 {
+			line = header[row]
+		} else if bodyRow < len(list) {
+			line = list[bodyRow]
 		}
+		var previewLine string
 		if wide && hasSelection && row <= railEnd {
 			line = ansi.Truncate(line, l.listWidth, "…")
 			padding := " "
@@ -302,12 +363,20 @@ func (m model) historyView() tea.View {
 			}
 			line += strings.Repeat(" ", l.listWidth-ansi.StringWidth(line)) + padding + historyConnector(s, row, selectedRow, railEnd)
 			if row < len(preview) && preview[row] != "" {
-				line += " " + preview[row]
+				previewLine = " " + preview[row]
 			}
-		} else if i := row - l.listRows(m.width); hasSelection && i >= 0 && i < len(preview) {
+		} else if i := bodyRow - l.listRows(m.width); !wide && hasSelection && i >= 0 && i < len(preview) {
 			line = preview[i]
 		}
-		s.line(line)
+		if row == 0 && len(header) > 0 && address != "" {
+			// Keep the left header and connector intact; only shorten preview text.
+			width := s.width - ansi.StringWidth(address) - ansi.StringWidth(line)
+			if width >= 2 {
+				previewLine = ansi.Truncate(previewLine, width-2, "…")
+				previewLine += strings.Repeat(" ", width-ansi.StringWidth(previewLine)) + s.muted(address)
+			}
+		}
+		s.line(line + previewLine)
 	}
 	if hasSelection && m.draftRecovery {
 		s.line(s.muted(fmt.Sprintf("Server unavailable · %d of %d local drafts", m.selected+1, len(m.huddles))))

@@ -14,24 +14,41 @@ import (
 	"github.com/charmbracelet/x/ansi/kitty"
 )
 
+const firstLogoRow = "\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030d\U0010EEEE\u0305\u030e\U0010EEEE\u0305\u0310\U0010EEEE\u0305\u0312\U0010EEEE\u0305\u033d"
+
 func TestKittyLogoUpload(t *testing.T) {
-	msg := uploadKittyLogo()().(tea.RawMsg)
-	seq := string(msg.Msg.(kittyLogoUpload))
-	header, payload, ok := strings.Cut(seq, ";")
-	if !ok || header != "\x1b_Ga=T,f=100,q=0,U=1,i=236,c=2,r=1" || !strings.HasSuffix(payload, "\x1b\\") {
-		t.Fatalf("unexpected Kitty graphics sequence header %q", header)
+	var upload strings.Builder
+	mascotGraphic.appendUpload(&upload)
+	seq := upload.String()
+	seq, ok := strings.CutSuffix(seq, "\x1b\\")
+	if !ok {
+		t.Fatal("unterminated Kitty graphics sequence")
 	}
-	payload = strings.TrimSuffix(payload, "\x1b\\")
-	if len(payload) > 4096 {
-		t.Fatal("logo must fit in one Kitty graphics chunk")
+	chunks := strings.Split(seq, "\x1b\\")
+	var payload strings.Builder
+	for i, chunk := range chunks {
+		wantHeader := "\x1b_G"
+		if i == 0 {
+			wantHeader += "a=T,f=100,q=0,U=1,i=236,c=6,r=3,"
+		}
+		if i == len(chunks)-1 {
+			wantHeader += "m=0"
+		} else {
+			wantHeader += "m=1"
+		}
+		header, part, ok := strings.Cut(chunk, ";")
+		if !ok || header != wantHeader || len(part) == 0 || len(part) > kitty.MaxChunkSize {
+			t.Fatalf("unexpected Kitty graphics chunk %d: header %q, payload length %d", i, header, len(part))
+		}
+		payload.WriteString(part)
 	}
-	data, err := base64.StdEncoding.DecodeString(payload)
+	data, err := base64.StdEncoding.DecodeString(payload.String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	icon, err := png.Decode(bytes.NewReader(data))
-	if err != nil || icon.Bounds().Dx() != 48 || icon.Bounds().Dy() != 48 {
-		t.Fatalf("expected a 48×48 PNG, decode error: %v", err)
+	if err != nil || icon.Bounds().Dx() != 188 || icon.Bounds().Dy() != 188 {
+		t.Fatalf("expected a 188×188 PNG, decode error: %v", err)
 	}
 }
 
@@ -42,27 +59,26 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 	}
 	t.Setenv("TERM", "xterm-kitty")
 	m := model{kittyLogo: true, width: 90, height: 24, chat: &chatScreen{huddle: huddle{UID: "test-id"}}}
-	if view := ansi.Strip(m.chatView().Content); !strings.Contains(view, "  ✧ pwk") || strings.ContainsRune(view, '\U0010EEEE') {
+	if view := ansi.Strip(m.chatView().Content); !strings.Contains(view, " ✧ /pwk") || strings.ContainsRune(view, '\U0010EEEE') {
 		t.Fatalf("expected text fallback before the upload:\n%s", view)
 	}
 	m.kittyLogoReady = true
 	view := m.chatView().Content
-	const cells = "\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030d"
-	const logo = "\x1b[38;5;236m" + cells + "\x1b[39m"
-	if strings.Count(view, logo) != 2 || strings.Contains(view, "\x1b_G") {
-		t.Fatalf("view should render both logos as styled placeholder cells, not resend the upload: %q", view)
+	const logo = "\x1b[38;5;236m" + firstLogoRow + "\x1b[39m"
+	if strings.Count(view, logo) != 1 || strings.Contains(view, "\x1b_G") {
+		t.Fatalf("view should render only the chat logo as styled placeholder cells, not resend the upload: %q", view)
 	}
 	const limeSlash = "\x1b[38;2;184;243;74m/\x1b[m"
 	const wordmark = "\x1b[38;2;255;92;92mp\x1b[m\x1b[38;2;107;152;255mw\x1b[m\x1b[38;2;185;103;255mk\x1b[m"
-	if strings.Count(view, wordmark) != 2 || !strings.Contains(view, limeSlash+wordmark) {
-		t.Fatalf("chat and sidebar should use the same wordmark colors, with a lime slash in chat: %q", view)
+	if strings.Count(view, wordmark) != 1 || !strings.Contains(view, limeSlash+wordmark) {
+		t.Fatalf("only the chat should show the wordmark with a lime slash: %q", view)
 	}
 	rows := strings.Split(ansi.Strip(view), "\n")
-	if !strings.HasPrefix(rows[1], " "+cells+" /pwk") {
-		t.Fatalf("expected the galaxy logo before the chat wordmark: %q", rows[1])
+	if !strings.HasPrefix(rows[1], " "+firstLogoRow+" /pwk") {
+		t.Fatalf("expected the logo before the chat wordmark: %q", rows[1])
 	}
-	if !strings.HasSuffix(rows[0], " pwk") || !strings.HasSuffix(rows[1], " /pwk") || !strings.HasSuffix(rows[2], "  test-id ID") {
-		t.Fatalf("expected logo and title above the ID, separated by a blank row: %q", rows[:3])
+	if !strings.HasSuffix(rows[0], "  test-id ID") {
+		t.Fatalf("expected the sidebar to start with the huddle ID: %q", rows[0])
 	}
 	m.chat.showInfo = true
 	if view := m.chatView().Content; strings.ContainsRune(view, '\U0010EEEE') {
@@ -76,9 +92,9 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TERM", "xterm-kitty")
-	m := model{kittyLogo: true, width: 90, height: 24, loading: true, serverURL: "http://localhost:10789"}
+	m := model{kittyLogo: true, width: 90, height: 24, loading: true, serverURL: "http://localhost:10789", historyMotto: "stay in flow"}
 	header, _, _ := strings.Cut(ansi.Strip(m.View().Content), "\n")
-	if !strings.HasPrefix(header, "✧ /pwk ") || !strings.HasSuffix(header, " :10789") {
+	if !strings.HasPrefix(header, strings.Repeat(" ", 15)+"✧ /pwk") || !strings.HasSuffix(header, " :10789") {
 		t.Fatalf("expected the branded header before the upload: %q", header)
 	}
 	updated, upload := m.Update(tea.KeyboardEnhancementsMsg{Flags: 1})
@@ -90,16 +106,18 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 		t.Fatal("should not queue another upload")
 	}
 	updated, _ = m.Update(upload())
-	updated, _ = updated.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: kittyLogoID}, Payload: []byte("OK")})
+	updated, _ = updated.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: kittyMainLogoID}, Payload: []byte("OK")})
 	m = updated.(model)
-	const cells = "\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030d"
 	view := m.View().Content
-	header, _, _ = strings.Cut(ansi.Strip(view), "\n")
-	if !strings.HasPrefix(header, cells+" /pwk ") || !strings.HasSuffix(header, " :10789") {
-		t.Fatalf("expected the galaxy logo on the main screen: %q", header)
+	rows := strings.SplitN(view, "\n", 5)
+	indent := strings.Repeat(" ", 12)
+	if !strings.HasPrefix(rows[0], indent+"\x1b[38;5;237m"+firstLogoRow) || !strings.HasSuffix(ansi.Strip(rows[0]), " :10789") ||
+		!strings.HasPrefix(rows[1], indent+"\x1b[38;5;237m") || !strings.HasSuffix(ansi.Strip(rows[1]), "  /pwk") ||
+		ansi.Strip(rows[3]) != indent+"stay in flow" {
+		t.Fatalf("expected a centered logo and /pwk group with a centered motto underneath: %q", rows[:4])
 	}
-	const hints = "Ctrl+R refresh · Ctrl+Q quit"
-	if !strings.HasSuffix(view, "\x1b[2m"+hints+"\x1b[m") {
+	footer := view[strings.LastIndexByte(view, '\n')+1:]
+	if footer != "\x1b[2mCtrl+R refresh · Ctrl+Q quit\x1b[m" {
 		t.Fatalf("expected a muted footer while loading: %q", view)
 	}
 }

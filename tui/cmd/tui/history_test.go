@@ -167,15 +167,15 @@ func TestHistoryServerLabel(t *testing.T) {
 	for _, tc := range []struct{ url, want string }{
 		{"http://localhost:10789", ":10789"},
 		{"https://localhost", ":443"},
-		{"https://example.com:8443/pwk", "example.com:8443/pwk"},
+		{"https://example.com:8443/pwk", "example.com:8443"},
 		{"http://[2001:db8::1]:10789", "[2001:db8::1]:10789"},
 	} {
 		m := model{serverURL: tc.url, width: 90, height: 24}
 		view := m.View().Content
 		header, _, _ := strings.Cut(view, "\n")
-		if !strings.HasPrefix(header, "✧ /pwk ") || !strings.HasSuffix(header, " "+tc.want) ||
+		if !strings.HasSuffix(header, " "+tc.want) ||
 			ansi.StringWidth(header) != m.width || strings.Count(view, tc.want) != 1 || strings.Contains(view, tc.url) {
-			t.Errorf("expected %q at the right edge of the header, got:\n%s", tc.want, view)
+			t.Errorf("expected %q at the right edge of the first line, got:\n%s", tc.want, view)
 		}
 	}
 }

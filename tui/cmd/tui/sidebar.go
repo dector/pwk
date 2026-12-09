@@ -10,7 +10,7 @@ import (
 
 const (
 	sidebarMinimumWidth = 75
-	sidebarTopRows      = 6
+	sidebarTopRows      = 5
 	sidebarGitHeight    = 3
 	sidebarButton       = "[*-*]"
 	sidebarButtonInset  = (huddleSidebarWidth - len(sidebarButton)) / 2
@@ -54,18 +54,22 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 		return sidebarFooter{}, perch
 	}
 	footer := m.chat.sidebarFooter(room)
-	if !perch {
-		return footer, false
+	available := footer.buttonRow - sidebarTopRows
+	shift := 0
+	if perch {
+		// Clear enough room for the fantail below the footer.
+		shift = max(0, room-(composer.y-fantailRows))
+		if shift > available {
+			perch, shift = false, 0
+		}
 	}
-	// Move the footer as a block into the gap below the sidebar header.
-	reserve := max(0, room-(composer.y-fantailRows))
-	if footer.buttonRow-reserve < sidebarTopRows {
-		return footer, false
+	if footer.hasGit || footer.model != "" {
+		shift += min(2, max(0, available-shift))
 	}
-	footer.buttonRow -= reserve
-	footer.gitTop -= reserve
-	footer.modelRow -= reserve
-	return footer, true
+	footer.buttonRow -= shift
+	footer.gitTop -= shift
+	footer.modelRow -= shift
+	return footer, perch
 }
 
 func sidebarModelLabel(config *huddleConfig) string {

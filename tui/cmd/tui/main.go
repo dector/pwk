@@ -55,43 +55,45 @@ type huddlesLoaded struct {
 }
 
 type model struct {
-	config          userConfig
-	serverURL       string
-	client          *http.Client
-	huddles         []huddle
-	showArchived    bool
-	showCompleted   bool
-	viewPrefix      bool
-	historyDirty    bool
-	loading         bool
-	err             error
-	width           int
-	height          int
-	offset          int
-	form            *createForm
-	rename          *renameDialog
-	selected        int
-	selectUID       string
-	chat            *chatScreen
-	terminalBlurred bool
-	kittyLogo       bool
-	kittyLogoReady  bool
-	kittyLogoTries  uint8
-	fantailEnabled  bool
-	fantail         fantailAnimation
-	drafts          map[string]*chatScreen
-	draftStore      draftStore
-	savedDraftFiles map[string]bool
-	draftRecovery   bool
-	generation      uint64
-	menuUID         string
-	menuIndex       int
-	confirmArchive  bool
-	archiving       bool
-	preview         historySelection
-	git             gitStatsSelection
-	workingHuddles  map[string]bool
-	failedHuddles   map[string]bool
+	config             userConfig
+	serverURL          string
+	client             *http.Client
+	huddles            []huddle
+	showArchived       bool
+	showCompleted      bool
+	viewPrefix         bool
+	historyDirty       bool
+	historyMotto       string
+	loading            bool
+	err                error
+	width              int
+	height             int
+	offset             int
+	form               *createForm
+	rename             *renameDialog
+	selected           int
+	selectUID          string
+	chat               *chatScreen
+	terminalBlurred    bool
+	kittyLogo          bool
+	kittyLogoReady     bool
+	kittyMainLogoReady bool
+	kittyLogoTries     uint8
+	fantailEnabled     bool
+	fantail            fantailAnimation
+	drafts             map[string]*chatScreen
+	draftStore         draftStore
+	savedDraftFiles    map[string]bool
+	draftRecovery      bool
+	generation         uint64
+	menuUID            string
+	menuIndex          int
+	confirmArchive     bool
+	archiving          bool
+	preview            historySelection
+	git                gitStatsSelection
+	workingHuddles     map[string]bool
+	failedHuddles      map[string]bool
 }
 
 func (m model) Init() tea.Cmd {
@@ -183,8 +185,16 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Tick(kittyLogoReplyTimeout, func(time.Time) tea.Msg { return kittyLogoTimeout{} })
 		}
 	case uv.KittyGraphicsEvent:
-		if m.kittyLogoTries > 0 && msg.Options.ID == kittyLogoID && string(msg.Payload) == "OK" {
-			m.kittyLogoReady = true
+		if m.kittyLogoTries > 0 && string(msg.Payload) == "OK" {
+			switch msg.Options.ID {
+			case kittyLogoID:
+				m.kittyLogoReady = true
+			case kittyMainLogoID:
+				if !m.kittyMainLogoReady {
+					m.kittyMainLogoReady = true
+					m.keepSelectionVisible()
+				}
+			}
 		}
 	case kittyLogoTimeout:
 		if m.kittyLogoTries == 1 {
@@ -193,7 +203,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.ColorProfileMsg:
 		// The placeholders need their indexed foreground color intact.
-		m.kittyLogo = m.kittyLogo && msg.Profile.Convert(ansi.IndexedColor(kittyLogoID)) == ansi.IndexedColor(kittyLogoID)
+		for _, id := range []int{kittyLogoID, kittyMainLogoID} {
+			color := ansi.IndexedColor(id)
+			m.kittyLogo = m.kittyLogo && msg.Profile.Convert(color) == color
+		}
 	case draftSyncTick:
 		cmds := []tea.Cmd{nextDraftSyncTick()}
 		for _, c := range m.drafts {
@@ -548,6 +561,7 @@ func run() error {
 	m := model{
 		config:         config,
 		serverURL:      serverURL,
+		historyMotto:   pickStartupMotto(),
 		client:         &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
 		draftStore:     store,
 		loading:        true,

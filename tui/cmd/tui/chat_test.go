@@ -343,7 +343,7 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 		m.width = width
 		view := m.chatView().Content
 		if width < 75 {
-			if strings.Contains(view, "✧ pwk") || !strings.Contains(view, message) {
+			if strings.Contains(view, "huddle-id ID") || !strings.Contains(view, message) {
 				t.Errorf("at %d columns: expected full-width chat without the sidebar\n%s", width, view)
 			}
 			continue
@@ -364,7 +364,7 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
 			}
 		}
-		for _, want := range []string{"✧ pwk", "  example/test-model · medium", "     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
+		for _, want := range []string{"  example/test-model · medium", "     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
 			if !slices.Contains(sidebar, want) {
 				t.Errorf("at %d columns: missing or misaligned sidebar field %q", width, want)
 			}
@@ -441,12 +441,12 @@ func TestHuddleInfoRemainsFullWidth(t *testing.T) {
 	for _, width := range []int{74, 75} {
 		m.width = width
 		view := m.chatView().Content
-		if strings.Contains(view, "✧ pwk") || strings.Contains(view, "/pwk") || !strings.Contains(view, "ID: huddle-id") || !strings.Contains(view, "System prompt: "+prompt) {
+		if strings.Contains(view, "huddle-id ID") || strings.Contains(view, "/pwk") || !strings.Contains(view, "ID: huddle-id") || !strings.Contains(view, "System prompt: "+prompt) {
 			t.Errorf("at %d columns: /info should show full-width details without the sidebar\n%s", width, view)
 		}
 	}
 	m.updateChatKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if !strings.Contains(m.chatView().Content, "  ✧ pwk") {
+	if !strings.Contains(m.chatView().Content, "huddle-id ID") {
 		t.Error("closing /info should restore the sidebar on a wide terminal")
 	}
 }

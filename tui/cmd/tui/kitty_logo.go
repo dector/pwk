@@ -5,17 +5,30 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi/kitty"
 )
 
-// Rasterized from assets/galaxy.svg: rsvg-convert -w 48 -h 48 galaxy.svg > galaxy.png.
-//
-//go:embed assets/galaxy.png
-var galaxyPNG []byte
+//go:embed assets/logo.png
+var logoPNG []byte
 
-const kittyLogoID = 236 // An indexed color encodes the image ID in each placeholder.
+//go:embed assets/main-page-logo.png
+var mainPageLogoPNG []byte
+
+// An indexed color encodes the image ID in each placeholder.
+const kittyLogoID, kittyMainLogoID = 236, 237
+
+type kittyHeaderGraphic struct {
+	id, cols, rows int
+	png            []byte
+}
+
+var mascotGraphic = kittyHeaderGraphic{kittyLogoID, 6, 3, logoPNG}
+var mainPageGraphic = kittyHeaderGraphic{kittyMainLogoID, 6, 3, mainPageLogoPNG}
+
 const kittyLogoReplyTimeout = 500 * time.Millisecond
 
 type kittyLogoUpload string
@@ -32,27 +45,64 @@ func kittyLogoSupported() bool {
 }
 
 func (m *model) queueKittyLogo() tea.Cmd {
-	if !m.kittyLogo || m.kittyLogoReady {
+	if !m.kittyLogo || (m.kittyLogoReady && m.kittyMainLogoReady) {
 		return nil
 	}
 	m.kittyLogoTries++
-	return uploadKittyLogo()
-}
-
-func uploadKittyLogo() tea.Cmd {
-	// The embedded PNG fits in a single 4096-byte Base64 chunk. Transmit it
-	// and create a virtual placement two columns wide and one row high.
-	payload := base64.StdEncoding.EncodeToString(galaxyPNG)
-	seq := fmt.Sprintf("\x1b_Ga=T,f=100,q=0,U=1,i=%d,c=2,r=1;%s\x1b\\", kittyLogoID, payload)
-	return tea.Raw(kittyLogoUpload(seq))
-}
-
-func (s *screen) galaxyLogo(logoReady bool) string {
-	if !logoReady || !s.styled {
-		return s.brandPurple("✧")
+	var seq strings.Builder
+	if !m.kittyLogoReady {
+		mascotGraphic.appendUpload(&seq)
 	}
-	// Virtual placements follow text cells, so the logo clears naturally
-	// when the sidebar is hidden. The marks select row 0, columns 0 and 1.
-	const cells = "\U0010EEEE\u0305\u0305\U0010EEEE\u0305\u030d"
-	return fmt.Sprintf("\x1b[38;5;%dm%s\x1b[39m", kittyLogoID, cells)
+	if !m.kittyMainLogoReady {
+		mainPageGraphic.appendUpload(&seq)
+	}
+	return tea.Raw(kittyLogoUpload(seq.String()))
+}
+
+func (g kittyHeaderGraphic) appendUpload(seq *strings.Builder) {
+	// Send the placement options on the first chunk only, and keep the
+	// chunks together so no other terminal output can interrupt the upload.
+	payload := base64.StdEncoding.EncodeToString(g.png)
+	fmt.Fprintf(seq, "\x1b_Ga=T,f=100,q=0,U=1,i=%d,c=%d,r=%d,", g.id, g.cols, g.rows)
+	for len(payload) > kitty.MaxChunkSize {
+		seq.WriteString("m=1;")
+		seq.WriteString(payload[:kitty.MaxChunkSize])
+		seq.WriteString("\x1b\\\x1b_G")
+		payload = payload[kitty.MaxChunkSize:]
+	}
+	seq.WriteString("m=0;")
+	seq.WriteString(payload)
+	seq.WriteString("\x1b\\")
+}
+
+func (m model) largeLogoFits(width, rows int) bool {
+	return m.kittyLogo && m.kittyLogoReady && mascotGraphic.fits(width, rows)
+}
+
+func (g kittyHeaderGraphic) fits(width, rows int) bool {
+	return terminalStylesEnabled() && width >= g.cols+6 && rows >= g.rows
+}
+
+func (g kittyHeaderGraphic) header(s *screen, visible bool, indent, title string) []string {
+	if !visible {
+		return []string{indent + s.brandPurple("✧") + " " + title}
+	}
+	rows := g.placeholderRows(indent)
+	rows[0] += " " + title
+	return rows
+}
+
+func (g kittyHeaderGraphic) placeholderRows(indent string) []string {
+	// Each placeholder encodes its row and column within the virtual placement.
+	rows := make([]string, g.rows)
+	for row := range rows {
+		var cells strings.Builder
+		for col := range g.cols {
+			cells.WriteRune('\U0010EEEE')
+			cells.WriteRune(kitty.Diacritic(row))
+			cells.WriteRune(kitty.Diacritic(col))
+		}
+		rows[row] = fmt.Sprintf("%s\x1b[38;5;%dm%s\x1b[39m", indent, g.id, cells.String())
+	}
+	return rows
 }

@@ -821,7 +821,7 @@ func (u *contextUsage) percent() float64 {
 	return 100 * float64(u.Tokens) / float64(u.ContextWindow)
 }
 
-func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) [sidebarTopRows]string {
+func (c *chatScreen) huddleSidebar(s *screen) [sidebarTopRows]string {
 	const valueWidth = huddleSidebarWidth - 1 - len("Context") // Longest label.
 	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
 	field := func(label, value string) string {
@@ -846,7 +846,6 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) [sidebarTopRows]st
 	if u := c.visibleContextUsage(); u != nil {
 		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), u.percent())
 	}
-	heading := s.galaxyLogo(logoReady) + " " + s.pwkWordmark()
 	var syncIndicator string
 	switch {
 	case c.draftSync.job != nil && c.draftSync.job.put:
@@ -857,16 +856,15 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) [sidebarTopRows]st
 			syncIndicator = ansi.NewStyle(2).ForegroundColor(ansi.BrightBlack).Styled(syncIndicator)
 		}
 	}
-	if gap := huddleSidebarWidth - ansi.StringWidth(heading) - ansi.StringWidth(syncIndicator); syncIndicator != "" && gap > 0 {
-		heading += strings.Repeat(" ", gap) + syncIndicator
+	if syncIndicator != "" {
+		syncIndicator = strings.Repeat(" ", huddleSidebarWidth-ansi.StringWidth(syncIndicator)) + syncIndicator
 	}
 	return [sidebarTopRows]string{
-		heading,
-		"",
 		field("ID", c.huddle.UID),
 		field("Cwd", c.huddle.CWD),
 		field("Context", usage),
 		field("Skills", skills),
+		syncIndicator,
 	}
 }
 
@@ -876,7 +874,6 @@ func (m model) chatView() tea.View {
 	room, composer := m.chatLayout()
 	c.composerTop = composer.top
 	fullPanel := c.showInfo || c.showHelp || c.showTools
-	logoReady := m.kittyLogo && m.kittyLogoReady
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
 	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
@@ -884,7 +881,7 @@ func (m model) chatView() tea.View {
 	var gitRows [sidebarGitHeight]string
 	if sidebarVisible {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
-		sidebar = c.huddleSidebar(s, logoReady)
+		sidebar = c.huddleSidebar(s)
 		if footer.hasGit {
 			gitRows = c.git.stats.sidebarRows(s)
 		}
@@ -892,7 +889,10 @@ func (m model) chatView() tea.View {
 
 	var lines []string
 	if !fullPanel {
-		lines = append(lines, "", ansi.Truncate(s.startupBanner(c.motto, logoReady), mainWidth, "…"))
+		lines = append(lines, "")
+		for _, line := range s.startupBanner(c.motto, m.largeLogoFits(mainWidth, room-1)) {
+			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
+		}
 		if c.huddle.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.huddle.Notices) > 0 || c.ghost != "" {
 			lines = append(lines, "")
 		}
