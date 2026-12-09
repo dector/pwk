@@ -1,6 +1,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
+import { OutputBuffer } from "@earendil-works/chord/output";
 import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch, type EntryId } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -14,6 +15,7 @@ import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./s
 // stdout belongs exclusively to the private protocol, including dependency console calls.
 console.log = console.info = console.debug = (...args: unknown[]) => console.error(...args);
 const context = BACKGROUND_CONTEXT;
+const shellShutdown = new AbortController();
 const MAX_FRAME = 8 * 1024 * 1024;
 const dataDir = process.env.ENGINE_DATA_DIR ? resolve(process.env.ENGINE_DATA_DIR) : undefined;
 const huddles = new Map<string, Huddle>();
@@ -41,7 +43,8 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt" | "tool_result" | "history_preview";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt" | "tool_result" | "history_preview" | "shell";
+  private?: boolean;
   huddleId: string;
   cwd?: string;
   config?: Config;
@@ -234,7 +237,7 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.huddleId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.huddleId))) {
     throw new CommandError("invalid_request", "Invalid huddleId");
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
@@ -245,9 +248,44 @@ function parse(input: unknown): Command {
     value.config = parseConfig(value.config);
   }
   if (value.method === "tool_result" && typeof value.entryId !== "string") throw new CommandError("invalid_request", "entryId is required");
-  if (value.method === "submit" && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
+  if ((value.method === "submit" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
+  if (value.method === "shell" && value.private !== undefined && typeof value.private !== "boolean") throw new CommandError("invalid_request", "private must be a boolean");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
   return value as Command;
+}
+
+async function runShell(huddle: Huddle, script: string, isPrivate: boolean): Promise<string> {
+  if (!huddle.config.tools.includes("bash")) throw new CommandError("bash_disabled", "Enable the Bash tool to run shell commands");
+  await huddle.root.commit(async (tx) => {
+    const live = await tx.doc(LiveDoc, huddle.root.id);
+    const inbox = await tx.doc(InboxDoc, huddle.root.id);
+    if (live.run || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
+  }, context);
+
+  const env = new NodeExecutionEnv({ cwd: huddle.config.cwd });
+  const output = new OutputBuffer({ maxBytes: 32 * 1024, maxLines: 500, retain: "tail" });
+  const result = await env.exec(script, {
+    inheritEnv: true, timeout: 45,
+    onOutput: (text) => { output.push(text); },
+  }, withAbortSignal(shellShutdown.signal, context));
+  output.end();
+  const retained = output.snapshot();
+  const status = result.ok ? `Exit code: ${result.value.exitCode}`
+    : result.error.code === "timeout" ? "Timed out after 45 seconds" : `Bash failed: ${safeError(result.error)}`;
+  const content = [
+    `$ ${script}`, status,
+    ...(retained.droppedBytes || retained.droppedLines ? ["[earlier output truncated]"] : []),
+    retained.text || "(no output)",
+  ].join("\n");
+  // Only public results enter the durable conversation. A write adds context
+  // without starting a turn; the next user prompt runs against that context.
+  if (isPrivate) return content;
+  await huddle.root.submit({ type: "write", entry: {
+    kind: "pwk.shell",
+    model: [{ role: "user", content: `User ran this shell command:\n${content}`, timestamp: Date.now() }],
+    data: { content },
+  } }, context);
+  return "";
 }
 
 async function execute(command: Command): Promise<void> {
@@ -330,6 +368,11 @@ async function execute(command: Command): Promise<void> {
       return;
     }
     requireSameConfig(huddle, command.config!);
+    if (command.method === "shell") {
+      const shellResult = await runShell(huddle, command.content!, command.private === true);
+      await emit({ id: command.id, ok: true, shellResult });
+      return;
+    }
     if (command.method === "tool_result") {
       const entryId = command.entryId!;
       const numericId = Number(entryId);
@@ -408,6 +451,7 @@ function shutdown(exitCode = 0): Promise<void> {
   if (exitCode) process.exitCode = exitCode;
   if (shutdownPromise) return shutdownPromise;
   closing = true;
+  shellShutdown.abort();
   process.stdin.pause();
   shutdownPromise = (async () => {
     const deadline = setTimeout(() => { console.error("Worker shutdown timed out"); process.exit(1); }, 15000);

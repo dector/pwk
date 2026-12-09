@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -53,6 +54,7 @@ type serverEvent struct {
 	Code         string          `json:"code"`
 	Message      string          `json:"message"`
 	Content      string          `json:"content"`
+	Timestamp    int64           `json:"timestamp"`
 	Activity     string          `json:"activity"`
 	Startup      *startupPreview `json:"startup"`
 }
@@ -62,12 +64,17 @@ type command struct {
 	RequestID string `json:"requestId"`
 	Content   string `json:"content,omitempty"`
 	Tool      string `json:"tool,omitempty"`
+	Private   bool   `json:"private,omitempty"`
 
-	startsHuddle bool // Client-only: distinguish /start from a no-op on an active huddle.
-	keepDraft    bool // Client-only: the command did not come from the composer.
+	shellDraft   string // Original composer text, including the prefix.
+	startsHuddle bool   // Client-only: distinguish /start from a no-op on an active huddle.
+	keepDraft    bool   // Client-only: the command did not come from the composer.
 }
 
 func (cmd command) matchesDraft(draft string) bool {
+	if cmd.Type == "shell" {
+		return !cmd.keepDraft && cmd.shellDraft == draft
+	}
 	return !cmd.keepDraft && cmd.Type != "toggle_preset" && cmd.Content == draft
 }
 
@@ -92,6 +99,7 @@ type chatScreen struct {
 	help         []helpCommand
 	infoScroll   int
 	state        chatState
+	privateShell []chatMessage // Never part of the server transcript or persisted by the TUI.
 	activity     string
 	startup      *startupPreview
 	revision     uint64
@@ -244,6 +252,9 @@ func (c *chatScreen) disconnect() {
 		c.conn = nil
 	}
 	c.tools.loading = nil
+	if c.shellRunning() {
+		c.pending = nil // Never replay a command that might already have run.
+	}
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
 	c.startup = nil
@@ -371,10 +382,12 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			priorNotice := c.notice
-			wasReady := c.ready
+			wasReady, shellRunning := c.ready, c.shellRunning()
 			c.disconnect()
 			c.notice = "Disconnected: " + msg.err.Error() + " · Ctrl+R reconnect"
-			if !wasReady && priorNotice != "" && priorNotice != "Waiting for snapshot…" {
+			if shellRunning {
+				c.notice = "Shell result unknown; check before running again · Ctrl+R reconnect"
+			} else if !wasReady && priorNotice != "" && priorNotice != "Waiting for snapshot…" {
 				c.notice = priorNotice + " · Ctrl+R reconnect"
 			}
 			return m, nil
@@ -417,6 +430,22 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				busyTimer = c.syncComposerBusyTimer()
 				c.notice = ""
+			}
+		case "shell_result":
+			if c.shellRunning() && e.RequestID == c.pending.RequestID {
+				if c.pending.Private {
+					const limit = 20
+					if len(c.privateShell) >= limit {
+						c.privateShell = slices.Delete(c.privateShell, 0, 1)
+					}
+					c.privateShell = append(c.privateShell, chatMessage{Timestamp: e.Timestamp, Content: e.Content})
+				}
+				if c.pending.matchesDraft(c.draft) {
+					c.draft, c.cursor = "", 0
+				}
+				c.pending = nil
+				c.notice = ""
+				gitRefresh = m.loadSidebarGit()
 			}
 		case "help":
 			if c.pending != nil && c.pending.Type == "help" && e.RequestID == c.pending.RequestID {
@@ -469,6 +498,10 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			c.notice = e.Code + ": " + e.Message
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
+				if c.shellRunning() {
+					c.pending = nil
+					break
+				}
 				switch e.Code {
 				case "busy", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration":
 					c.pending = nil
@@ -492,6 +525,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.disconnect()
 			if msg.command.Type == "interrupt" {
 				c.notice = "Interrupt uncertain: " + msg.err.Error() + " · Ctrl+R reconnect"
+			} else if msg.command.Type == "shell" {
+				c.notice = "Shell result unknown; check before running again · Ctrl+R reconnect"
 			} else {
 				c.notice = "Send uncertain: " + msg.err.Error() + " · reconnect then Ctrl+T to retry same request"
 			}
@@ -690,6 +725,20 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (c *chatScreen) shellRunning() bool {
+	return c.pending != nil && c.pending.Type == "shell"
+}
+
+func parseShellInput(input string) (script string, shell, private bool) {
+	input = strings.TrimLeftFunc(input, unicode.IsSpace)
+	input, shell = strings.CutPrefix(input, "!")
+	if !shell {
+		return "", false, false
+	}
+	input, private = strings.CutPrefix(input, "!")
+	return strings.TrimLeftFunc(input, unicode.IsSpace), true, private
+}
+
 func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	if key == "ctrl+p" && c.huddle.Lifecycle != "created" {
 		c.notice = "Presets can only be switched before /start"
@@ -705,6 +754,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	}
 	if c.writing {
 		c.notice = "Write in progress; wait before sending"
+		return nil
+	}
+	if c.shellRunning() {
+		c.notice = "Waiting for Bash to finish"
 		return nil
 	}
 	if key == "ctrl+t" {
@@ -734,8 +787,19 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		return nil
 	}
 	kind, tool := "submit", ""
+	script, shell, private := parseShellInput(input)
 	parts := strings.Fields(text)
-	if parts[0] == "/set" {
+	if shell {
+		if script == "" {
+			c.notice = "Usage: ! <command> or !! <command>"
+			return nil
+		}
+		if c.huddle.Lifecycle == "created" {
+			c.notice = "Use /start before running Bash. Input kept."
+			return nil
+		}
+		kind = "shell"
+	} else if parts[0] == "/set" {
 		kind = "set"
 	} else if text == "/help" {
 		kind = "help"
@@ -761,6 +825,9 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		Type: kind, RequestID: newRequestID(), Content: input, Tool: tool,
 		keepDraft:    keepDraft,
 		startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
+	}
+	if shell {
+		cmd.Content, cmd.Private, cmd.shellDraft = script, private, input
 	}
 	encoded, err := json.Marshal(cmd)
 	if err != nil || len(encoded) > 64<<10 {
@@ -919,7 +986,7 @@ func (m model) chatView() tea.View {
 		for _, line := range m.startupBanner(s, mainWidth, room-1) {
 			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
 		}
-		if c.huddle.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.huddle.Notices) > 0 || c.ghost != "" {
+		if c.huddle.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "" {
 			lines = append(lines, "")
 		}
 		if c.huddle.Lifecycle == "created" {
@@ -945,12 +1012,31 @@ func (m model) chatView() tea.View {
 			appendEntry([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))})
 			lines = append(lines, toolTextLines(content, mainWidth)...)
 		}
+		privateIndex := 0
+		appendLocalEntries := func(until int64) {
+			for noticeIndex < len(c.huddle.Notices) || privateIndex < len(c.privateShell) {
+				if noticeIndex < len(c.huddle.Notices) && (privateIndex == len(c.privateShell) ||
+					c.huddle.Notices[noticeIndex].CreatedAt.UnixMilli() <= c.privateShell[privateIndex].Timestamp) {
+					notice := c.huddle.Notices[noticeIndex]
+					if notice.CreatedAt.UnixMilli() > until {
+						return
+					}
+					appendLabeledEntry("[system notice]", notice.Content)
+					noticeIndex++
+				} else {
+					result := c.privateShell[privateIndex]
+					if result.Timestamp > until {
+						return
+					}
+					appendLabeledEntry("[shell · private]", result.Content)
+					privateIndex++
+				}
+			}
+		}
 		for index, message := range c.state.Messages {
-			// Notices arrive in creation order. Merge them without reordering the
-			// durable transcript or changing markdown cache indexes.
-			for noticeIndex < len(c.huddle.Notices) && message.Timestamp > 0 && !c.huddle.Notices[noticeIndex].CreatedAt.After(time.UnixMilli(message.Timestamp)) {
-				appendLabeledEntry("[system notice]", c.huddle.Notices[noticeIndex].Content)
-				noticeIndex++
+			// Merge by time without changing durable message order or cache indexes.
+			if message.Timestamp > 0 {
+				appendLocalEntries(message.Timestamp)
 			}
 			if message.Role == "assistant" {
 				appendEntry(s.thinkingLines(message.Thinking, mainWidth, false))
@@ -976,9 +1062,7 @@ func (m model) chatView() tea.View {
 				appendEntry(s.toolSummaryLines(call, mainWidth))
 			}
 		}
-		for ; noticeIndex < len(c.huddle.Notices); noticeIndex++ {
-			appendLabeledEntry("[system notice]", c.huddle.Notices[noticeIndex].Content)
-		}
+		appendLocalEntries(1<<63 - 1)
 		if c.ghost != "" {
 			appendLabeledEntry("[system notice · ghost]", c.ghost)
 		}
@@ -1141,7 +1225,9 @@ func (m model) footerLines() (string, string) {
 		statusParts = append(statusParts, status)
 	}
 	if c.pending != nil {
-		if c.activity == "preparing" {
+		if c.shellRunning() {
+			statusParts = append(statusParts, "running Bash…")
+		} else if c.activity == "preparing" {
 			statusParts = append(statusParts, "validating settings and initializing")
 		} else {
 			statusParts = append(statusParts, "unacknowledged request (Ctrl+T retry)")

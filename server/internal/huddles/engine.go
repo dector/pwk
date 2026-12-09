@@ -14,6 +14,7 @@ type Engine interface {
 	Configure(context.Context, string, pidur.Config, pidur.Config) error
 	Subscribe(context.Context, string, pidur.Config) (*pidur.Subscription, error)
 	Submit(context.Context, string, pidur.Config, string, string) (string, error)
+	RunShell(context.Context, string, pidur.Config, string, bool) (string, error)
 	Interrupt(context.Context, string, pidur.Config, string) error
 	ToolResult(context.Context, string, pidur.Config, string) (pidur.ToolResult, error)
 	HistoryPreview(context.Context, string) (pidur.HistoryPreview, error)

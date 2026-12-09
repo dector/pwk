@@ -26,6 +26,7 @@ type command struct {
 	Content   string  `json:"content,omitempty"`
 	RequestID string  `json:"requestId,omitempty"`
 	EntryID   string  `json:"entryId,omitempty"`
+	Private   bool    `json:"private,omitempty"`
 }
 type reply struct {
 	ID             string          `json:"id"`
@@ -39,6 +40,7 @@ type reply struct {
 	Config         *Config         `json:"config"`
 	ToolResult     *ToolResult     `json:"toolResult"`
 	HistoryPreview *HistoryPreview `json:"historyPreview"`
+	ShellResult    *string         `json:"shellResult"`
 }
 type process struct {
 	cmd     *exec.Cmd
@@ -520,6 +522,21 @@ func (w *Worker) Submit(ctx context.Context, id string, config Config, requestID
 	r, err := w.call(ctx, p, command{Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content})
 	return r.SubmissionID, err
 }
+func (w *Worker) RunShell(ctx context.Context, id string, config Config, script string, private bool) (string, error) {
+	p, err := w.activate(ctx, id, config)
+	if err != nil {
+		return "", err
+	}
+	r, err := w.call(ctx, p, command{Method: "shell", HuddleID: id, Config: &config, Content: script, Private: private})
+	if err != nil {
+		return "", err
+	}
+	if r.ShellResult == nil {
+		return "", &Error{Code: "engine_error", Message: "worker did not return a shell result"}
+	}
+	return *r.ShellResult, nil
+}
+
 func (w *Worker) Interrupt(ctx context.Context, id string, config Config, requestID string) error {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {

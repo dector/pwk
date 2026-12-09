@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -102,6 +103,13 @@ type chatCommand struct {
 	RequestID string `json:"requestId"`
 	Content   string `json:"content"`
 	Tool      string `json:"tool,omitempty"`
+	Private   bool   `json:"private,omitempty"`
+}
+type shellResultFrame struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId"`
+	Content   string `json:"content,omitempty"`
+	Timestamp int64  `json:"timestamp,omitempty"`
 }
 type ackFrame struct {
 	Type         string `json:"type"`
@@ -142,6 +150,11 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 			helpCommand{Command: modeCommand, Description: "Choose whether to load AGENTS.md at startup"},
 			helpCommand{Command: "/+tool <read|bash|edit|write>", Description: "Enable one basic tool"},
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
+	}
+	if huddle.Lifecycle == "started" && huddle.Config != nil && slices.Contains(huddle.Config.Tools, "bash") {
+		commands = append(commands,
+			helpCommand{Command: "! <command>", Description: "Run Bash in the huddle; include the result in agent context"},
+			helpCommand{Command: "!! <command>", Description: "Run Bash in the huddle; show the result only here"})
 	}
 	return helpFrame{Type: "help", RequestID: requestID, Lifecycle: huddle.Lifecycle, Commands: commands}
 }
@@ -425,8 +438,12 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			}
 			continue
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || (cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set") || ((cmd.Type == "submit" || cmd.Type == "set") && strings.TrimSpace(cmd.Content) == "") || (cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit and set require content; add_tool requires tool"})
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 ||
+			(cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell") ||
+			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && strings.TrimSpace(cmd.Content) == "") ||
+			(cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") ||
+			(cmd.Type == "shell" && (peek || strings.ContainsRune(cmd.Content, 0))) {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit, set and shell require content; add_tool requires tool; shell requires a non-peek connection and no NUL bytes"})
 			continue
 		}
 		unlock, err := h.store.tryLockHuddle(uid)
@@ -446,6 +463,11 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, send func(any)) {
 	if ctx.Err() != nil {
 		return
+	}
+	if cmd.Type == "shell" {
+		// The worker may finish after a disconnect. Keep admission reserved
+		// until it replies or the bounded operation times out.
+		ctx = context.WithoutCancel(ctx)
 	}
 	callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 	defer stop()
@@ -533,6 +555,23 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	}
 	if huddle.Lifecycle != "started" {
 		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "huddle is in preview; use /start first"})
+		return
+	}
+	if cmd.Type == "shell" {
+		if !slices.Contains(huddle.Config.Tools, "bash") {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "bash_disabled", Message: "Enable the Bash tool to run shell commands"})
+			return
+		}
+		result, err := h.engine.RunShell(callCtx, uid, *huddle.Config, cmd.Content, cmd.Private)
+		if err != nil {
+			send(engineError(cmd.RequestID, err))
+			return
+		}
+		frame := shellResultFrame{Type: "shell_result", RequestID: cmd.RequestID}
+		if cmd.Private {
+			frame.Content, frame.Timestamp = result, time.Now().UnixMilli()
+		}
+		send(frame)
 		return
 	}
 	var submissionID string

@@ -8,7 +8,7 @@ export type ToolCall = {
   status: "pending" | "running" | "sleeping" | "waiting" | "succeeded" | "failed" | "interrupted" | "unknown";
   resultEntryId?: string;
 };
-export type Message = { id: string; role: "user" | "assistant" | "tool"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
+export type Message = { id: string; role: "user" | "assistant" | "tool" | "shell"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
 export type ContextUsage = { tokens: number; contextWindow: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
 export type RateLimits = { model: string; windows: RateLimitWindow[] };
@@ -100,8 +100,10 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
            (model.stopReason === "toolUse" && !model.content.some((part) => part.type === "toolCall")))) {
         finishedReplyId = entry.id;
       }
+      const data = entry.kind === "pwk.shell" ? entry.data : undefined;
+      const shellContent = data && typeof data === "object" && !Array.isArray(data) && typeof data.content === "string" ? data.content : undefined;
       messages.push({
-        id: `${entry.id}:${index}`, role, content: messageText(model.content),
+        id: `${entry.id}:${index}`, role: shellContent === undefined ? role : "shell", content: shellContent ?? messageText(model.content),
         thinking: role === "assistant" ? thinking(model.content) : undefined,
         latestActivity: role === "assistant" ? latestActivity(model.content) : undefined,
         toolCalls: role === "assistant" ? toolCalls(model.content) : undefined,
