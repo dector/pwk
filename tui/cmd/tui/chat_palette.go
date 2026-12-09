@@ -19,6 +19,9 @@ type chatPaletteLevel struct {
 	items           []chatAction
 }
 
+var blackoutAction = chatAction{label: "Blackout", hotkey: "b", run: toggleBlackout}
+var chatGoActions = chatPaletteLevel{section: "Go", items: []chatAction{blackoutAction}}
+
 var chatActions = chatPaletteLevel{items: []chatAction{
 	{label: "Start", hotkey: "s", group: "CHAT", run: startChatFromMenu, available: func(c *chatScreen) bool {
 		return c.huddle.Lifecycle == "created"
@@ -33,6 +36,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Resolve conflict", hotkey: "r", run: reviewDraftConflict, available: (*chatScreen).canReviewDraft},
 		{label: "Restore recovery copy", hotkey: "u", run: reviewDraftRecovery, available: (*chatScreen).canReviewRecovery},
 	}}},
+	{label: "Go", hotkey: "g", group: "TOOLS", submenu: &chatGoActions},
 	{label: "Bar", hotkey: "b", group: "TOOLS", submenu: &chatPaletteLevel{section: "Bar", items: []chatAction{
 		{label: "Focus", hotkey: "f", run: toggleSidebarFocus},
 		{label: "Toggle", hotkey: "t", run: toggleChatSidebar},

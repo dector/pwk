@@ -80,6 +80,7 @@ type model struct {
 	selectUID          string
 	chat               *chatScreen
 	gitloom            *gitloomView
+	blackout           blackoutState
 	terminalBlurred    bool
 	kittyLogo          bool
 	kittyLogoReady     bool
@@ -208,6 +209,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	next, cmd := m.update(msg)
 	if updated, ok := next.(model); ok {
+		if updated.blackout.active && updated.chat != c {
+			updated.blackout.active = false
+			updated.blackout.epoch++
+		}
 		if updated.gitloom != nil && !updated.gitloom.matches(updated.chat) {
 			updated.closeGitloom()
 		}
@@ -235,7 +240,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.blackout.active {
+		switch msg := msg.(type) {
+		case tea.KeyPressMsg:
+			cmd := m.updateBlackoutKey(msg)
+			return m, cmd
+		case tea.MouseMsg, tea.PasteMsg:
+			return m, nil
+		}
+	}
 	switch msg := msg.(type) {
+	case blackoutTick:
+		if m.blackout.active && !m.terminalBlurred && msg == blackoutTick(m.blackout.epoch) {
+			m.blackout.frame = (m.blackout.frame + 1) % len(fantailSleepingSteps)
+			return m, m.nextBlackoutFrame()
+		}
+		return m, nil
 	case fantailTick:
 		m.fantail.advance(msg)
 		return m, nil
@@ -383,7 +403,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.chat != nil {
 			m.chat.interruptUntil = time.Time{}
 		}
-		return m, m.syncComposerAnimation()
+		var blackout tea.Cmd
+		if m.blackout.active {
+			blackout = m.resetBlackoutAnimation()
+		}
+		return m, tea.Batch(m.syncComposerAnimation(), blackout)
 	case tea.WindowSizeMsg:
 		wasNarrow := m.width < sidebarMinimumWidth
 		m.width, m.height = msg.Width, msg.Height
@@ -659,6 +683,9 @@ func (m *model) keepSelectionVisible() {
 }
 
 func (m model) View() tea.View {
+	if m.blackout.active {
+		return m.blackoutView()
+	}
 	if m.gitloom != nil {
 		view := m.gitloom.child.View()
 		view.AltScreen, view.ReportFocus = true, true

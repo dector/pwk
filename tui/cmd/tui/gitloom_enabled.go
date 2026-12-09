@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dector/git-loom/pkg/gitloom"
@@ -15,19 +14,9 @@ import (
 )
 
 func init() {
-	const group = "TOOLS"
-	firstTool := slices.IndexFunc(chatActions.items, func(action chatAction) bool {
-		return action.group == group
-	})
-	if firstTool < 0 {
-		firstTool = len(chatActions.items)
-	}
-	chatActions.items = slices.Insert(chatActions.items, firstTool, chatAction{
-		label: "Go", hotkey: "g", group: group,
+	chatGoActions.items = append(chatGoActions.items, chatAction{
+		label: "Git Loom", hotkey: "g", run: openGitloom,
 		available: func(c *chatScreen) bool { return c.huddle.CWD != "" },
-		submenu: &chatPaletteLevel{section: "Go", items: []chatAction{
-			{label: "Git Loom", hotkey: "g", run: openGitloom},
-		}},
 	})
 }
 

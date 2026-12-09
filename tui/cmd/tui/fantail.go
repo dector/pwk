@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"math/rand/v2"
 	"strings"
 	"time"
@@ -135,24 +136,30 @@ func (m model) perchFantail(content string, composer composerViewport, sidebarVi
 				continue
 			}
 			col := left + x
-			cell := uv.Cell{Width: 1}
-			cell.Style.Bg = buffer.CellAt(col, y).Style.Bg
-			switch {
-			case upper == '.':
-				cell.Content, cell.Style.Fg = "▄", fantailPalette[lower]
-			case lower == '.':
-				cell.Content, cell.Style.Fg = "▀", fantailPalette[upper]
-			case upper == lower:
-				cell.Content, cell.Style.Fg = "█", fantailPalette[upper]
-			default:
-				cell.Content = "▀"
-				cell.Style.Fg, cell.Style.Bg = fantailPalette[upper], fantailPalette[lower]
-			}
+			cell := fantailPixelCell(upper, lower, buffer.CellAt(col, y).Style.Bg, fantailPalette)
 			buffer.SetCell(col, y, &cell)
 		}
 		lines[top+y] = buffer.Line(y).Render()
 	}
 	return strings.Join(lines, "\n")
+}
+
+// fantailPixelCell draws two vertical pixels into one terminal cell.
+func fantailPixelCell(upper, lower byte, background color.Color, palette map[byte]ansi.RGBColor) uv.Cell {
+	cell := uv.Cell{Width: 1}
+	cell.Style.Bg = background
+	switch {
+	case upper == '.':
+		cell.Content, cell.Style.Fg = "▄", palette[lower]
+	case lower == '.':
+		cell.Content, cell.Style.Fg = "▀", palette[upper]
+	case upper == lower:
+		cell.Content, cell.Style.Fg = "█", palette[upper]
+	default:
+		cell.Content = "▀"
+		cell.Style.Fg, cell.Style.Bg = palette[upper], palette[lower]
+	}
+	return cell
 }
 
 func (a *fantailAnimation) stop() {
