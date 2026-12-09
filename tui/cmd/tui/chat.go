@@ -265,7 +265,10 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	m.chat = c
 	// Fall back to uploading here if the terminal didn't answer the
 	// startup keyboard query.
-	logo := m.queueKittyLogo()
+	var logo tea.Cmd
+	if m.kittyLogoTries == 0 {
+		logo = m.queueKittyLogo()
+	}
 	next, connect := m.connectChat()
 	return next, tea.Batch(logo, connect)
 }
@@ -900,7 +903,7 @@ func (m model) chatView() tea.View {
 	}
 	if showTranscript && !fullPanel {
 		lines = append(lines, "")
-		for _, line := range s.startupBanner(c.motto, m.largeLogoFits(mainWidth, room-1)) {
+		for _, line := range m.startupBanner(s, mainWidth, room-1) {
 			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
 		}
 		if c.huddle.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.huddle.Notices) > 0 || c.ghost != "" {

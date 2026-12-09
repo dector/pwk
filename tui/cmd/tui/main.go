@@ -85,6 +85,7 @@ type model struct {
 	kittyMainLogoReady bool
 	kittyLogoTries     uint8
 	kittyLogoEpoch     uint64
+	kittyLogoFailed    bool
 	fantailEnabled     bool
 	fantail            fantailAnimation
 	drafts             map[string]*chatScreen
@@ -109,7 +110,12 @@ func (m model) Init() tea.Cmd {
 	if m.draftStore != "" {
 		sync = nextDraftSyncTick()
 	}
-	return tea.Batch(m.fetchHuddles(), m.fetchWorkingHuddles(), sync)
+	var logo tea.Cmd
+	if m.kittyLogo {
+		// If the terminal never answers the initial keyboard query, try the upload anyway.
+		logo = (kittyLogoTimeout{}).wait()
+	}
+	return tea.Batch(m.fetchHuddles(), m.fetchWorkingHuddles(), sync, logo)
 }
 
 func (m model) fetchHuddles() tea.Cmd {
@@ -218,9 +224,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.RawMsg:
-		if upload, ok := msg.Msg.(kittyLogoUpload); ok && upload.generation == m.kittyLogoEpoch && m.kittyLogoTries == 1 {
+		if upload, ok := msg.Msg.(kittyLogoUpload); ok && upload.reply.epoch == m.kittyLogoEpoch {
 			// Start waiting once Bubble Tea has queued the bytes for output.
-			return m, tea.Tick(kittyLogoReplyTimeout, func(time.Time) tea.Msg { return kittyLogoTimeout(upload.generation) })
+			return m, upload.reply.wait()
 		}
 	case uv.KittyGraphicsEvent:
 		if m.kittyLogoTries > 0 && string(msg.Payload) == "OK" {
@@ -228,14 +234,15 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case kittyLogoID:
 				m.kittyLogoReady = true
 			case kittyMainLogoID:
-				if !m.kittyMainLogoReady {
-					m.kittyMainLogoReady = true
-					m.keepSelectionVisible()
-				}
+				m.kittyMainLogoReady = true
 			}
 		}
 	case kittyLogoTimeout:
-		if uint64(msg) == m.kittyLogoEpoch && m.kittyLogoTries == 1 {
+		if m.kittyLogo && msg.epoch == m.kittyLogoEpoch && msg.attempt == m.kittyLogoTries {
+			if msg.attempt == kittyLogoMaxTries {
+				m.kittyLogoFailed = !m.kittyLogoReady || !m.kittyMainLogoReady
+				return m, nil
+			}
 			cmd := m.queueKittyLogo()
 			return m, cmd
 		}
@@ -243,15 +250,20 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.kittyLogo && uint64(msg) == m.kittyLogoEpoch {
 			m.kittyLogoReady, m.kittyMainLogoReady = false, false
 			m.kittyLogoTries = 0
-			m.keepSelectionVisible()
+			m.kittyLogoFailed = false
 			cmd := m.queueKittyLogo()
 			return m, cmd
 		}
 	case tea.ColorProfileMsg:
 		// The placeholders need their indexed foreground color intact.
-		for _, id := range []int{kittyLogoID, kittyMainLogoID} {
-			color := ansi.IndexedColor(id)
-			m.kittyLogo = m.kittyLogo && msg.Profile.Convert(color) == color
+		if m.kittyLogo {
+			for _, id := range []int{kittyLogoID, kittyMainLogoID} {
+				color := ansi.IndexedColor(id)
+				m.kittyLogo = m.kittyLogo && msg.Profile.Convert(color) == color
+			}
+			if !m.kittyLogo {
+				m.keepSelectionVisible()
+			}
 		}
 	case draftSyncTick:
 		cmds := []tea.Cmd{nextDraftSyncTick()}

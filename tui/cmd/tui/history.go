@@ -190,7 +190,7 @@ func (m model) historyLayout() historyLayout {
 				l.headerRows++
 			}
 		}
-		l.largeLogo = m.kittyLogo && m.kittyMainLogoReady && mainPageGraphic.fits(l.listWidth, m.height-l.headerRows-2)
+		l.largeLogo = m.kittyLogo && mainPageGraphic.fits(l.listWidth, m.height-l.headerRows-2)
 		if l.largeLogo {
 			l.headerRows += mainPageGraphic.rows - 1
 		}
@@ -335,7 +335,7 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 		const gap = "  "
 		groupWidth := mainPageGraphic.cols + len(gap) + ansi.StringWidth(title)
 		indent := strings.Repeat(" ", (l.listWidth-groupWidth)/2)
-		header = mainPageGraphic.placeholderRows(indent)
+		header = mainPageGraphic.slotRows(s, indent, m.kittyMainLogoReady, m.kittyLogoFailed)
 		header[len(header)/2] += gap + title
 	} else {
 		title = s.brandPurple("✧") + " " + title

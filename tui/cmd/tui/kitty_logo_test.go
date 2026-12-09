@@ -59,8 +59,10 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 	}
 	t.Setenv("TERM", "xterm-kitty")
 	m := model{kittyLogo: true, width: 90, height: 24, chat: &chatScreen{huddle: huddle{UID: "test-id"}}}
-	if view := ansi.Strip(m.chatView().Content); !strings.Contains(view, " ✧ /pwk") || strings.ContainsRune(view, '\U0010EEEE') {
-		t.Fatalf("expected text fallback before the upload:\n%s", view)
+	pending := ansi.Strip(m.chatView().Content)
+	pendingRows := strings.SplitN(pending, "\n", 4)
+	if !strings.HasPrefix(pendingRows[2], strings.Repeat(" ", 8)+"/pwk") || strings.ContainsAny(pending, "✧\U0010EEEE") {
+		t.Fatalf("expected a blank logo slot beside the chat title before upload:\n%s", pending)
 	}
 	m.kittyLogoReady = true
 	view := m.chatView().Content
@@ -95,9 +97,11 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 	}
 	t.Setenv("TERM", "xterm-kitty")
 	m := model{kittyLogo: true, width: 90, height: 24, loading: true, serverURL: "http://localhost:10789", historyMotto: "stay in flow"}
-	header, _, _ := strings.Cut(ansi.Strip(m.View().Content), "\n")
-	if !strings.HasPrefix(header, strings.Repeat(" ", 15)+"✧ /pwk") || !strings.HasSuffix(header, " :10789") {
-		t.Fatalf("expected the branded header before the upload: %q", header)
+	pending := strings.SplitN(ansi.Strip(m.View().Content), "\n", 5)
+	indent := strings.Repeat(" ", 12)
+	if !strings.HasPrefix(pending[1], indent+strings.Repeat(" ", 8)+"/pwk") || !strings.HasSuffix(pending[0], " :10789") ||
+		pending[3] != indent+"stay in flow" {
+		t.Fatalf("expected the history header to reserve the logo slot before upload: %q", pending[:4])
 	}
 	updated, upload := m.Update(tea.KeyboardEnhancementsMsg{Flags: 1})
 	m = updated.(model)
@@ -108,11 +112,19 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 		t.Fatal("should not queue another upload")
 	}
 	updated, _ = m.Update(upload())
+	retrying, retry := updated.Update(kittyLogoTimeout{attempt: 1})
+	if retry == nil {
+		t.Fatal("expected a retry after the first upload timed out")
+	}
+	failed, _ := retrying.Update(kittyLogoTimeout{attempt: 2})
+	fallback := strings.SplitN(ansi.Strip(failed.View().Content), "\n", 5)
+	if fallback[1] != indent+"  ✧     /pwk" || fallback[3] != pending[3] || fallback[4] != pending[4] {
+		t.Fatalf("expected the fallback to use the same slot without moving the content below: %q", fallback[:4])
+	}
 	updated, _ = updated.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: kittyMainLogoID}, Payload: []byte("OK")})
 	m = updated.(model)
 	view := m.View().Content
 	rows := strings.SplitN(view, "\n", 5)
-	indent := strings.Repeat(" ", 12)
 	if !strings.HasPrefix(rows[0], indent+"\x1b[38;5;237m"+firstLogoRow) || !strings.HasSuffix(ansi.Strip(rows[0]), " :10789") ||
 		!strings.HasPrefix(rows[1], indent+"\x1b[38;5;237m") || !strings.HasSuffix(ansi.Strip(rows[1]), "  /pwk") ||
 		ansi.Strip(rows[3]) != indent+"stay in flow" {

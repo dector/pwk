@@ -157,10 +157,15 @@ func (s *screen) mottoColor(text string) string {
 	return s.brandColor(text, 0xa9, 0x9a, 0xc2)
 }
 
-func (s *screen) startupBanner(motto string, largeLogo bool) []string {
+func (m model) startupBanner(s *screen, width, room int) []string {
 	title := s.slashedWordmark()
-	if motto != "" {
+	if motto := m.chat.motto; motto != "" {
 		title += s.mottoColor(" · " + motto)
 	}
-	return mascotGraphic.header(s, largeLogo, " ", title)
+	if !m.kittyLogo || !mascotGraphic.fits(width, room) {
+		return []string{" " + s.brandPurple("✧") + " " + title}
+	}
+	rows := mascotGraphic.slotRows(s, " ", m.kittyLogoReady, m.kittyLogoFailed)
+	rows[len(rows)/2] += " " + title
+	return rows
 }

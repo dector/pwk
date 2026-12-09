@@ -32,16 +32,25 @@ var mainPageGraphic = kittyHeaderGraphic{kittyMainLogoID, 6, 3, mainPageLogoPNG}
 const (
 	kittyLogoReplyTimeout = 500 * time.Millisecond
 	kittyLogoResizeDelay  = 200 * time.Millisecond
+	kittyLogoMaxTries     = 2
 )
 
+type kittyLogoTimeout struct {
+	epoch   uint64
+	attempt uint8
+}
+
+func (t kittyLogoTimeout) wait() tea.Cmd {
+	return tea.Tick(kittyLogoReplyTimeout, func(time.Time) tea.Msg { return t })
+}
+
 type kittyLogoUpload struct {
-	generation uint64
-	sequence   string
+	reply    kittyLogoTimeout
+	sequence string
 }
 
 func (u kittyLogoUpload) String() string { return u.sequence }
 
-type kittyLogoTimeout uint64
 type kittyLogoRefresh uint64
 
 func (m *model) scheduleKittyLogoRefresh() tea.Cmd {
@@ -77,7 +86,10 @@ func (m *model) queueKittyLogo() tea.Cmd {
 	if !m.kittyMainLogoReady {
 		mainPageGraphic.appendUpload(&seq)
 	}
-	return tea.Raw(kittyLogoUpload{generation: m.kittyLogoEpoch, sequence: seq.String()})
+	return tea.Raw(kittyLogoUpload{
+		reply:    kittyLogoTimeout{epoch: m.kittyLogoEpoch, attempt: m.kittyLogoTries},
+		sequence: seq.String(),
+	})
 }
 
 func (g kittyHeaderGraphic) appendUpload(seq *strings.Builder) {
@@ -96,20 +108,22 @@ func (g kittyHeaderGraphic) appendUpload(seq *strings.Builder) {
 	seq.WriteString("\x1b\\")
 }
 
-func (m model) largeLogoFits(width, rows int) bool {
-	return m.kittyLogo && m.kittyLogoReady && mascotGraphic.fits(width, rows)
-}
-
 func (g kittyHeaderGraphic) fits(width, rows int) bool {
 	return terminalStylesEnabled() && width >= g.cols+6 && rows >= g.rows
 }
 
-func (g kittyHeaderGraphic) header(s *screen, visible bool, indent, title string) []string {
-	if !visible {
-		return []string{indent + s.brandPurple("✧") + " " + title}
+func (g kittyHeaderGraphic) slotRows(s *screen, indent string, ready, failed bool) []string {
+	if ready {
+		return g.placeholderRows(indent)
 	}
-	rows := g.placeholderRows(indent)
-	rows[len(rows)/2] += " " + title
+	rows := make([]string, g.rows)
+	for i := range rows {
+		rows[i] = indent + strings.Repeat(" ", g.cols)
+	}
+	if failed {
+		left := (g.cols - 1) / 2
+		rows[g.rows/2] = indent + strings.Repeat(" ", left) + s.brandPurple("✧") + strings.Repeat(" ", g.cols-left-1)
+	}
 	return rows
 }
 
