@@ -151,7 +151,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if _, cmd := m.Update(tick); cmd != nil || c.animationFrame != 0 || c.animationPending || m.View().Content != idle {
 		t.Fatal("idle should restore the steady sparkle and stop ticking")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); blurred.View().Content != idle {
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, steadyGlyph) {
 		t.Fatal("blur while idle should keep the steady sparkle")
 	}
 	t.Setenv("NO_COLOR", "1")

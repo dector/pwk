@@ -1050,7 +1050,7 @@ func (m model) chatView() tea.View {
 			metadataRow := row - len(footer.title) - sidebarTitleGap
 			switch {
 			case row < len(footer.title):
-				sidebarLine = c.sidebarTitleLine(s, footer.title[row], row == 0)
+				sidebarLine = c.sidebarTitleLine(s, footer.title[row], row == 0, m.terminalBlurred)
 			case metadataRow < 0:
 				// Blank line after the title.
 			case c.sidebarFocused && row == footer.buttonRow:
@@ -1096,7 +1096,7 @@ func (m model) chatView() tea.View {
 	if m.composerAnimating() {
 		glyphColor = composerRainbow[c.animationFrame]
 	}
-	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), footer.model != "")
+	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), footer.model != "", m.terminalBlurred)
 	if composer.interruptFeedback {
 		s.line(c.interruptFeedbackLine(s))
 	}

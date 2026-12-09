@@ -282,7 +282,7 @@ func (m model) draftReviewView() tea.View {
 	if r.merging {
 		s.line(reviewGold(s, "Merged result"))
 		editor.y = headerRows + compareRows + 1
-		cursor = s.composer(editor, nil, composerLabelColor, false, nil, false)
+		cursor = s.composer(editor, nil, composerLabelColor, false, nil, false, false)
 	}
 	if r.saving {
 		s.line(s.muted("Applying…"))

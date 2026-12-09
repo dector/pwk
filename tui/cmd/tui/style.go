@@ -188,6 +188,7 @@ func (s *screen) userMessageLines(text string, number, width int) []string {
 }
 
 var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}        // #D9A441
+var composerMutedGold = ansi.RGBColor{R: 138, G: 108, B: 57}   // #8A6C39
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
 
@@ -213,13 +214,17 @@ func composerCursorLine(before, after string, width int) (content string, column
 	return before + ansi.Truncate(after, width-column, ""), column
 }
 
-func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, working bool, usage *contextUsage, modelInSidebar bool) *tea.Cursor {
-	gold := ansi.NewStyle().ForegroundColor(composerGold)
+func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, working bool, usage *contextUsage, modelInSidebar, dimBorder bool) *tea.Cursor {
+	borderColor := composerGold
+	if v.boxed && dimBorder {
+		borderColor = composerMutedGold
+	}
+	borderStyle := ansi.NewStyle().ForegroundColor(borderColor)
 	paint := func(text string) string {
 		if !s.styled {
 			return text
 		}
-		return gold.Styled(text)
+		return borderStyle.Styled(text)
 	}
 	prefix, suffix := "> ", ""
 	available := s.width

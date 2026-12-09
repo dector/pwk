@@ -36,6 +36,10 @@ var sidebarTitleStyle = ansi.NewStyle(1).
 	ForegroundColor(ansi.RGBColor{R: 45, G: 33, B: 16}).
 	BackgroundColor(ansi.RGBColor{R: 181, G: 154, B: 98})
 
+var sidebarTitleDimStyle = ansi.NewStyle(1).
+	ForegroundColor(ansi.RGBColor{R: 16, G: 11, B: 5}).
+	BackgroundColor(ansi.RGBColor{R: 145, G: 121, B: 79})
+
 func sidebarTitle(title string, room int) []string {
 	title = strings.TrimSpace(plain(title))
 	if title == "" {
@@ -63,7 +67,7 @@ func (c *chatScreen) sidebarDraftIndicator(s *screen) string {
 	}
 }
 
-func (c *chatScreen) sidebarTitleLine(s *screen, title string, top bool) string {
+func (c *chatScreen) sidebarTitleLine(s *screen, title string, top, dim bool) string {
 	title = ansi.Truncate(title, sidebarTitleWidth, "…")
 	padding := (sidebarTitleWidth - ansi.StringWidth(title)) / 2
 	band := strings.Repeat(" ", padding) + title
@@ -81,7 +85,11 @@ func (c *chatScreen) sidebarTitleLine(s *screen, title string, top bool) string 
 		band += ansi.Truncate(ansi.Strip(indicator), overlap, "")
 	}
 	if s.styled {
-		band = sidebarTitleStyle.Styled(band)
+		style := sidebarTitleStyle
+		if dim {
+			style = sidebarTitleDimStyle
+		}
+		band = style.Styled(band)
 	}
 	right := strings.Repeat(" ", max(0, sidebarTitleRight-indicatorWidth)) + ansi.TruncateLeft(indicator, overlap, "")
 	return strings.Repeat(" ", sidebarTitleLeft) + band + right
