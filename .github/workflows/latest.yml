@@ -1,0 +1,70 @@
+name: Rolling snapshot
+
+on:
+  push:
+    branches: [trunk]
+
+# Don't interrupt a run while it's replacing release assets.
+concurrency:
+  group: rolling-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: tui
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tui/go.mod
+          cache-dependency-path: tui/go.sum
+
+      - name: Build Linux x86-64 binary
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -trimpath -tags feat.gitloom -o dist/pwk-linux-amd64 ./cmd/tui
+
+      - name: Publish latest prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          asset=pwk-linux-amd64
+
+          # A queued or rerun workflow may no longer be building the tip.
+          trunk_tip=$(gh api "$repo/git/ref/heads/trunk" --jq .object.sha)
+          if [[ "$trunk_tip" != "$GITHUB_SHA" ]]; then
+            echo 'Skipping snapshot: this commit is no longer the tip of trunk.'
+            exit 0
+          fi
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "dist/$asset" --clobber
+            gh release edit latest --title latest --prerelease --latest=false
+          else
+            gh release create latest "dist/$asset" --target "$GITHUB_SHA" \
+              --title latest --prerelease --latest=false
+          fi
+
+          # Remove assets left behind by earlier builds with different names.
+          release_id=$(gh api "$repo/releases/tags/latest" --jq .id)
+          obsolete_assets=$(gh api --paginate "$repo/releases/$release_id/assets" \
+            | jq -r --arg name "$asset" '.[] | select(.name != $name) | .id')
+          while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            gh api --method DELETE "$repo/releases/assets/$id"
+          done <<< "$obsolete_assets"
+
+          gh api --method PATCH "$repo/git/refs/tags/latest" \
+            -f sha="$GITHUB_SHA" -F force=true >/dev/null
