@@ -74,8 +74,10 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 		t.Fatalf("only the chat should show the wordmark with a lime slash: %q", view)
 	}
 	rows := strings.Split(ansi.Strip(view), "\n")
-	if !strings.HasPrefix(rows[1], " "+firstLogoRow+" /pwk") {
-		t.Fatalf("expected the logo before the chat wordmark: %q", rows[1])
+	chatWidth := m.width - huddleSidebarWidth - huddleSidebarGap
+	chatRow := func(row int) string { return strings.TrimRight(ansi.Truncate(rows[row], chatWidth, ""), " ") }
+	if chatRow(1) != " "+firstLogoRow || !strings.HasSuffix(chatRow(2), " /pwk") {
+		t.Fatalf("expected the chat wordmark beside the middle row of the logo: %q", rows[1:3])
 	}
 	if !strings.HasSuffix(rows[0], "  test-id ID") {
 		t.Fatalf("expected the sidebar to start with the huddle ID: %q", rows[0])

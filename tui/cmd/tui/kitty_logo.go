@@ -88,7 +88,7 @@ func (g kittyHeaderGraphic) header(s *screen, visible bool, indent, title string
 		return []string{indent + s.brandPurple("✧") + " " + title}
 	}
 	rows := g.placeholderRows(indent)
-	rows[0] += " " + title
+	rows[len(rows)/2] += " " + title
 	return rows
 }
 
