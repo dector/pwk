@@ -259,7 +259,11 @@ func (m *model) syncFantail(previousChat *chatScreen, wasBusy bool) tea.Cmd {
 
 	// Keep the inactivity clock, but run no timers while unfocused or hidden.
 	if m.terminalBlurred {
+		keepSleeping := a.sleeping && !busy
 		a.stop()
+		if keepSleeping {
+			a.current, a.sleeping = fantailSleepingHold, true
+		}
 		return nil
 	}
 	room, composer := m.chatLayout()
