@@ -119,13 +119,35 @@ func (s *screen) userMessageLines(text string, number, width int) []string {
 		prefix = "> "
 		inner -= len(prefix)
 	}
+	const wrapMarker = "↪ "
+	markerWidth := ansi.StringWidth(wrapMarker)
+	showMarker := inner-markerWidth >= 2
+	marker := wrapMarker
+	if s.styled {
+		// Reset intensity without resetting the block's background.
+		marker = ansi.NewStyle(2).String() + marker + ansi.NewStyle(22).String()
+	}
 	numberPrefix := messageNumberPrefix(number, inner)
 	for i, line := range strings.Split(text, "\n") {
 		line = plain(line)
 		if i == 0 {
 			line = numberPrefix + line
 		}
-		for j, wrapped := range strings.Split(ansi.Hardwrap(line, inner, true), "\n") {
+		var rows []string
+		if showMarker {
+			// The first row uses the full width; only continuations need room for the marker.
+			first := ansi.Truncate(line, inner, "")
+			rows = append(rows, first)
+			if rest := line[len(first):]; rest != "" {
+				rows = append(rows, strings.Split(ansi.Hardwrap(rest, inner-markerWidth, true), "\n")...)
+			}
+		} else {
+			rows = strings.Split(ansi.Hardwrap(line, inner, true), "\n")
+		}
+		for j, wrapped := range rows {
+			if j > 0 && showMarker {
+				wrapped = marker + wrapped
+			}
 			wrapped = ansi.Truncate(wrapped, inner, "…")
 			if i == 0 && j == 0 && s.styled && numberPrefix != "" {
 				// Reset intensity without resetting the block's background.

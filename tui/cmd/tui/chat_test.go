@@ -220,7 +220,7 @@ func TestUserMessageTranscriptBackground(t *testing.T) {
 		}
 		rows = append(rows, strings.TrimSpace(text))
 	}
-	want := "\n#1 " + strings.Repeat("界", 18) + "\n界界界\n\nhello\n"
+	want := "\n#1 " + strings.Repeat("界", 18) + "\n↪ 界界界\n\nhello\n"
 	if strings.Join(rows, "\n") != want || strings.Contains(view, "\x1b[31mhello") {
 		t.Fatalf("unexpected highlighted rows: %q", rows)
 	}
