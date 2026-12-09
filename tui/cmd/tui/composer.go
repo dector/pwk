@@ -118,6 +118,14 @@ func (c *chatScreen) moveDraftCursor(r []rune, key string) {
 	c.composerManualScroll = false
 }
 
+type composerSize uint8
+
+const (
+	composerNormal composerSize = iota
+	composerIncreased
+	composerMax
+)
+
 type composerViewport struct {
 	lines                    []string
 	cursorRow, cursorColumn  int // Column is a byte offset within the cursor row.
@@ -133,36 +141,50 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	if v.interruptFeedback {
 		height--
 	}
-	footerRows := min(height, 3) // Status, notice, and one composer row.
-	v.boxed = m.width >= 5 && height >= 7
-	if v.boxed {
-		footerRows += 2
+	feedbackRows := min(2, height-1) // Status and notice, if visible.
+	if c.composerSize == composerMax {
+		status, notice := c.footerLines()
+		used := 0
+		for _, line := range []string{status, notice} {
+			if line != "" {
+				used++
+			}
+		}
+		feedbackRows = min(feedbackRows, used)
 	}
-	// Reserve a transcript row whenever the footer leaves room.
-	minTranscript := 0
-	if height > footerRows {
-		minTranscript = 1
+	boxed := m.width >= 5 && height >= 7
+	borderRows := 0
+	if boxed {
+		borderRows = 2
 	}
-	maxRows := min(maxComposerRows, height-footerRows-minTranscript+1)
-	interruptFeedback, boxed := v.interruptFeedback, v.boxed
-	v = c.draftViewport(maxRows)
+	available := height - feedbackRows - borderRows
+	minRows, maxRows := 1, available
+	switch c.composerSize {
+	case composerIncreased:
+		minRows = clamp(m.height/2-borderRows, 1, available)
+		maxRows = minRows
+	case composerMax:
+		minRows = available
+	default:
+		// Reserve a transcript row whenever the footer leaves room.
+		maxRows = min(maxComposerRows, max(1, available-1))
+	}
+	interruptFeedback := v.interruptFeedback
+	v = c.draftViewport(minRows, maxRows)
 	v.interruptFeedback, v.boxed = interruptFeedback, boxed
-	room = height - footerRows - (v.rows - 1)
-	v.height = v.rows
-	if v.boxed {
-		v.height += 2
-	}
-	v.y = room + min(2, height-1) // Status and notice, if visible.
+	v.height = v.rows + borderRows
+	room = height - feedbackRows - v.height
+	v.y = room + feedbackRows
 	return room, v
 }
 
-func (c *chatScreen) draftViewport(maxRows int) (v composerViewport) {
+func (c *chatScreen) draftViewport(minRows, maxRows int) (v composerViewport) {
 	v.lines = strings.Split(c.draft, "\n")
-	v.rows = min(maxRows, len(v.lines))
+	v.rows = clamp(len(v.lines), minRows, maxRows)
 	before := string([]rune(c.draft)[:c.cursor])
 	v.cursorRow = strings.Count(before, "\n")
 	v.cursorColumn = len(before) - strings.LastIndexByte(before, '\n') - 1
-	v.top = min(c.composerTop, len(v.lines)-v.rows)
+	v.top = min(c.composerTop, max(0, len(v.lines)-v.rows))
 	// Wheel scrolling can look past the cursor until the next draft edit or move.
 	if !c.composerManualScroll {
 		v.top = clamp(v.top, max(0, v.cursorRow-v.rows+1), v.cursorRow)

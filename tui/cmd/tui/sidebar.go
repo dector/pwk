@@ -170,7 +170,7 @@ func sidebarModelLabel(config *huddleConfig) string {
 
 func (m model) sidebarFits(room int) bool {
 	c := m.chat
-	return m.width >= sidebarMinimumWidth && room > 0 && !c.showInfo && !c.showHelp && !c.showTools
+	return c.composerSize == composerNormal && m.width >= sidebarMinimumWidth && room > 0 && !c.showInfo && !c.showHelp && !c.showTools
 }
 
 func (m model) sidebarVisible(room int) bool {
@@ -185,8 +185,10 @@ func (c *chatScreen) blurSidebar() {
 
 func toggleChatSidebar(m *model) tea.Cmd {
 	c := m.chat
-	c.sidebarHidden = !c.sidebarHidden || c.sidebarFocused
-	c.blurSidebar()
+	if c.composerSize == composerNormal {
+		c.sidebarHidden = !c.sidebarHidden || c.sidebarFocused
+		c.blurSidebar()
+	}
 	c.palette = nil
 	return nil
 }

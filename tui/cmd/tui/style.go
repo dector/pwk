@@ -237,7 +237,10 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 	var cursor *tea.Cursor
 	for row := 0; row < v.rows; row++ {
 		index := v.top + row
-		line := v.lines[index]
+		var line string
+		if index < len(v.lines) {
+			line = v.lines[index]
+		}
 		var content string
 		if index == v.cursorRow {
 			var column int

@@ -102,6 +102,7 @@ type chatScreen struct {
 	markdown     markdownCache
 	startHint    markdownCache
 
+	composerSize         composerSize
 	composerTop          int
 	composerManualScroll bool
 	sidebarHidden        bool
@@ -259,6 +260,7 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 		m.drafts[s.UID] = c
 	}
 	c.huddle = s
+	c.composerSize = composerNormal
 	m.chat = c
 	// Fall back to uploading here if the terminal didn't answer the
 	// startup keyboard query.
@@ -321,7 +323,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 }
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
-	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred ||
+	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax ||
 		m.rename != nil || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
@@ -496,6 +498,9 @@ func newRequestID() string {
 
 // Positive lines scroll down; chat offsets are measured from the bottom.
 func (c *chatScreen) scrollBy(lines int) {
+	if c.composerSize == composerMax {
+		return
+	}
 	if c.showInfo || c.showHelp || c.showTools {
 		c.infoScroll = max(0, c.infoScroll+lines)
 	} else {
@@ -550,10 +555,16 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.handleShortcutKey(key) {
 		return m, nil
 	}
-	if key.Keystroke() == "alt+o" {
-		c.jumpToLatest = !c.showInfo && !c.showHelp && !c.showTools
-		if c.jumpToLatest {
-			c.jumpToTop = false
+	switch key.Keystroke() {
+	case "alt+e":
+		if !key.IsRepeat {
+			c.composerSize = (c.composerSize + 1) % (composerMax + 1)
+			c.blurSidebar()
+		}
+		return m, nil
+	case "alt+o":
+		if c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
+			c.jumpToTop, c.jumpToLatest = false, true
 		}
 		return m, nil
 	}
@@ -593,7 +604,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.draft, c.cursor = "", 0
 		return m, nil
 	}
-	if c.showTools {
+	if c.showTools && c.composerSize != composerMax {
 		switch key.String() {
 		case "up", "down":
 			c.moveToolSelection(key.String() == "down")
@@ -649,7 +660,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "pgdown":
 		c.scrollBy(max(1, m.height/3))
 	case "ctrl+home", "ctrl+end":
-		if !c.showInfo && !c.showHelp && !c.showTools {
+		if c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
 			c.jumpToTop = key.String() == "ctrl+home"
 			c.jumpToLatest = false
 			if !c.jumpToTop {
@@ -862,6 +873,7 @@ func (m model) chatView() tea.View {
 	s := newScreen(m.width)
 	room, composer := m.chatLayout()
 	c.composerTop = composer.top
+	showTranscript := c.composerSize != composerMax
 	fullPanel := c.showInfo || c.showHelp || c.showTools
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
@@ -884,7 +896,7 @@ func (m model) chatView() tea.View {
 			lines = append(lines, entry...)
 		}
 	}
-	if !fullPanel {
+	if showTranscript && !fullPanel {
 		lines = append(lines, "")
 		for _, line := range s.startupBanner(c.motto, m.largeLogoFits(mainWidth, room-1)) {
 			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
@@ -892,11 +904,9 @@ func (m model) chatView() tea.View {
 		if c.huddle.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.huddle.Notices) > 0 || c.ghost != "" {
 			lines = append(lines, "")
 		}
-	}
-	if c.huddle.Lifecycle == "created" && !fullPanel {
-		lines = append(lines, m.startupLines(s, mainWidth)...)
-	}
-	if !fullPanel {
+		if c.huddle.Lifecycle == "created" {
+			lines = append(lines, m.startupLines(s, mainWidth)...)
+		}
 		c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
 		// User blocks and assistant replies share a separator when adjacent.
 		appendGap := func() {
@@ -955,7 +965,7 @@ func (m model) chatView() tea.View {
 			appendLabeledEntry("[system notice · ghost]", c.ghost)
 		}
 	}
-	if c.showInfo || c.showHelp {
+	if showTranscript && (c.showInfo || c.showHelp) {
 		lines = nil
 		info := append([]string{"Huddle info — Esc closes", "", "ID: " + c.huddle.UID}, c.configLines()...)
 		if c.showHelp {
@@ -970,17 +980,23 @@ func (m model) chatView() tea.View {
 			}
 		}
 	}
-	if c.showTools {
+	if showTranscript && c.showTools {
 		lines = c.toolPanelLines(m.width)
+		if c.tools.follow {
+			c.infoScroll = max(0, c.tools.selectedLine-min(2, max(0, room-1)))
+			c.tools.follow = false
+		}
 	}
-	if c.showTools && c.tools.follow {
-		c.infoScroll = max(0, c.tools.selectedLine-min(2, max(0, room-1)))
-		c.tools.follow = false
+	status, notice := c.footerLines()
+	if status != "" {
+		status = s.accent(status)
 	}
-	status, notice := c.footerLines(s)
+	if notice != "" {
+		notice = s.muted(notice)
+	}
 	transcriptRoom := room
 	var feedback []string
-	if c.huddle.Lifecycle == "created" && !fullPanel && m.height >= 3 {
+	if showTranscript && c.huddle.Lifecycle == "created" && !fullPanel && m.height >= 3 {
 		for _, line := range []string{status, notice} {
 			if line != "" {
 				feedback = append(feedback, line)
@@ -995,9 +1011,9 @@ func (m model) chatView() tea.View {
 			feedback = nil
 		}
 	}
-	if fullPanel {
+	if showTranscript && fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
-	} else {
+	} else if showTranscript {
 		maxScroll := max(0, len(lines)-transcriptRoom)
 		if c.jumpToTop {
 			c.scroll = maxScroll
@@ -1049,11 +1065,21 @@ func (m model) chatView() tea.View {
 		}
 		s.line(line)
 	}
-	if composer.y-room == 2 {
-		s.line(status)
-	}
-	if composer.y > room {
-		s.line(notice)
+	feedbackRows := composer.y - room
+	if c.composerSize == composerMax {
+		for _, line := range []string{status, notice} {
+			if line != "" && feedbackRows > 0 {
+				s.line(line)
+				feedbackRows--
+			}
+		}
+	} else {
+		if feedbackRows == 2 {
+			s.line(status)
+		}
+		if feedbackRows > 0 {
+			s.line(notice)
+		}
 	}
 	glyphColor := composerLabelColor
 	if m.composerAnimating() {
@@ -1083,7 +1109,7 @@ func (m model) chatView() tea.View {
 	return view
 }
 
-func (c *chatScreen) footerLines(s *screen) (string, string) {
+func (c *chatScreen) footerLines() (string, string) {
 	status := c.state.Status
 	// The composer already signals whether the assistant is working.
 	if status == "idle" || status == "running" || status == "created" {
@@ -1122,13 +1148,7 @@ func (c *chatScreen) footerLines(s *screen) (string, string) {
 		}
 	}
 	if c.draftErr != nil {
-		return s.accent(plain(c.draftErr.Error())), ""
-	}
-	if status != "" {
-		status = s.accent(status)
-	}
-	if notice != "" {
-		notice = s.muted(notice)
+		return plain(c.draftErr.Error()), ""
 	}
 	return status, notice
 }

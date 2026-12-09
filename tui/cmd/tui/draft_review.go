@@ -272,7 +272,7 @@ func (m model) draftReviewView() tea.View {
 		if compareRows-minCompare >= 4 {
 			borderRows = 2
 		}
-		editor = r.editor.draftViewport(min(5, m.height/3, compareRows-minCompare-1-borderRows))
+		editor = r.editor.draftViewport(1, min(5, m.height/3, compareRows-minCompare-1-borderRows))
 		editor.boxed = borderRows != 0
 		r.editor.composerTop = editor.top
 		compareRows -= editor.rows + 1 + borderRows

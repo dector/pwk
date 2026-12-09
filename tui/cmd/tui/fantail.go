@@ -86,7 +86,7 @@ func (a fantailAnimation) behavior() fantailBehavior {
 
 func (m model) fantailFits(composer composerViewport) bool {
 	c := m.chat
-	return composer.boxed && composer.y >= fantailRows && m.width >= sidebarMinimumWidth &&
+	return c.composerSize != composerMax && composer.boxed && composer.y >= fantailRows && m.width >= sidebarMinimumWidth &&
 		!c.showInfo && !c.showHelp && !c.showTools
 }
 

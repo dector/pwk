@@ -23,6 +23,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"PgUp / PgDn / Wheel", "Scroll"},
 	{"Ctrl+Home / Ctrl+End", "Jump to top / bottom of chat"},
 	{"Alt+O", "Jump to latest chat entry"},
+	{"Alt+E", "Cycle input size"},
 	{"Esc", "Close panel"},
 	{"Ctrl+X twice", "Interrupt current run"},
 	{"Ctrl+R", "Reconnect"},
