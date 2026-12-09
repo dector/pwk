@@ -79,6 +79,7 @@ type model struct {
 	selected           int
 	selectUID          string
 	chat               *chatScreen
+	gitloom            *gitloomView
 	terminalBlurred    bool
 	kittyLogo          bool
 	kittyLogoReady     bool
@@ -153,6 +154,21 @@ func (m model) fetchHuddles() tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case gitloomResult:
+		if m.gitloom == nil || msg.view != m.gitloom {
+			return m, nil
+		}
+		if !msg.view.closeRequested(msg.msg) {
+			return m, msg.view.update(msg.msg)
+		}
+		m.closeGitloom()
+		return m, m.markVisibleReplySeen()
+	case tea.KeyMsg, tea.MouseMsg, tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg:
+		if m.gitloom != nil {
+			return m, m.gitloom.update(msg)
+		}
+	}
 	if result, ok := msg.(draftSyncResult); ok {
 		m.finishDraftSync(result)
 		if m.chat == nil && m.err == nil && !m.loading && m.inActiveView() && m.applyActiveFilter() {
@@ -192,6 +208,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	next, cmd := m.update(msg)
 	if updated, ok := next.(model); ok {
+		if updated.gitloom != nil && !updated.gitloom.matches(updated.chat) {
+			updated.closeGitloom()
+		}
 		// Compare around the whole update so paste, commands, and server
 		// acknowledgements are persisted just like keyboard edits.
 		if c != nil && c.draft != before && updated.draftStore != "" {
@@ -383,6 +402,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		cmd := m.scheduleKittyLogoRefresh()
+		if m.gitloom != nil {
+			cmd = tea.Batch(cmd, m.gitloom.update(msg))
+		}
 		return m, cmd
 	case huddleCreated:
 		if m.form == nil {
@@ -637,6 +659,11 @@ func (m *model) keepSelectionVisible() {
 }
 
 func (m model) View() tea.View {
+	if m.gitloom != nil {
+		view := m.gitloom.child.View()
+		view.AltScreen, view.ReportFocus = true, true
+		return view
+	}
 	if m.chat != nil {
 		if m.chat.draftReview != nil {
 			return m.draftReviewView()
@@ -695,6 +722,7 @@ func run() error {
 	}
 	result, err := tea.NewProgram(m).Run()
 	if final, ok := result.(model); ok {
+		final.closeGitloom()
 		if final.chat != nil {
 			final.chat.disconnect()
 		}

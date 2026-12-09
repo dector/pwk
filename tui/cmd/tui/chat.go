@@ -254,6 +254,7 @@ func (c *chatScreen) disconnect() {
 	c.stopComposerBusyTimer()
 }
 func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
+	m.closeGitloom()
 	m.preview.stop()
 	m.git.stop()
 	if m.drafts == nil {
@@ -335,7 +336,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax ||
-		m.rename != nil || m.sidebarExclusive() || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
+		m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
