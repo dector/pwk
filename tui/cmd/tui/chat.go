@@ -101,6 +101,7 @@ type chatScreen struct {
 	sidebarHidden        bool
 	sidebarFocused       bool
 	sidebarDialog        bool
+	git                  gitStatsSelection
 	showShortcuts        bool
 	shortcutsTop         int
 	palette              *chatPalette
@@ -217,6 +218,7 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 }
 
 func (c *chatScreen) disconnect() {
+	c.git.stop()
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
@@ -284,7 +286,7 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 		}
 		return dialResult{generation, conn, err}
 	}
-	return m, tea.Batch(dial, m.startDraftSync(c, false))
+	return m, tea.Batch(dial, m.startDraftSync(c, false), m.loadSidebarGit())
 }
 func readSocket(c *chatScreen) tea.Cmd {
 	ctx, conn, generation := c.ctx, c.conn, c.generation
@@ -357,13 +359,18 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
-		var busyTimer, interruptTimer tea.Cmd
+		var busyTimer, interruptTimer, gitRefresh tea.Cmd
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
 		case "huddle":
 			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
+			cwdChanged := c.huddle.CWD != e.Huddle.CWD
 			c.huddle, c.startup = e.Huddle, e.Startup
+			if cwdChanged {
+				c.git.stop()
+				gitRefresh = m.loadSidebarGit()
+			}
 			for i := range m.huddles {
 				if m.huddles[i].UID == e.Huddle.UID {
 					m.huddles[i] = e.Huddle
@@ -371,7 +378,11 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "snapshot", "update":
 			if e.Type == "snapshot" || c.ready && e.Revision > c.revision {
+				turnEnded := c.ready && (c.composerBusy() && e.State.Status != "running" || e.State.FinishedReplyID > c.state.FinishedReplyID)
 				c.state, c.revision, c.ready = e.State, e.Revision, true
+				if turnEnded {
+					gitRefresh = m.loadSidebarGit()
+				}
 				if e.Type == "snapshot" {
 					// Normal opens already acknowledge the snapshot on the server.
 					c.seenReplyID = max(c.seenReplyID, e.State.FinishedReplyID)
@@ -436,7 +447,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !c.canInterrupt() {
 			c.interruptUntil = time.Time{}
 		}
-		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer)
+		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh)
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -790,7 +801,7 @@ func (u *contextUsage) percent() float64 {
 	return 100 * float64(u.Tokens) / float64(u.ContextWindow)
 }
 
-func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
+func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) [sidebarTopRows]string {
 	const valueWidth = huddleSidebarWidth - 1 - len("Context") // Longest label.
 	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
 	field := func(label, value string) string {
@@ -804,12 +815,8 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 		}
 		return padding + value + " " + s.muted(label)
 	}
-	var model, reasoning, skills string
+	var skills string
 	if config := c.huddle.Config; config != nil {
-		model, reasoning = config.Model, config.ThinkingLevel
-		if config.Provider != "" && model != "" {
-			model = config.Provider + "/" + model
-		}
 		skills = fmt.Sprint(len(config.Skills))
 		if c.huddle.Lifecycle == "created" && config.Mode == "normal" && slices.Contains(config.Tools, "read") {
 			skills = "pending /start"
@@ -833,13 +840,11 @@ func (c *chatScreen) huddleSidebar(s *screen, logoReady bool) []string {
 	if gap := huddleSidebarWidth - ansi.StringWidth(heading) - ansi.StringWidth(syncIndicator); syncIndicator != "" && gap > 0 {
 		heading += strings.Repeat(" ", gap) + syncIndicator
 	}
-	return []string{
+	return [sidebarTopRows]string{
 		heading,
 		"",
 		field("ID", c.huddle.UID),
 		field("Cwd", c.huddle.CWD),
-		field("Model", model),
-		field("Reason", reasoning),
 		field("Context", usage),
 		field("Skills", skills),
 	}
@@ -853,10 +858,17 @@ func (m model) chatView() tea.View {
 	fullPanel := c.showInfo || c.showHelp || c.showTools
 	logoReady := m.kittyLogo && m.kittyLogoReady
 	mainWidth := s.width
-	var sidebar []string
-	if m.sidebarVisible(room) {
+	sidebarVisible := m.sidebarVisible(room)
+	var sidebar [sidebarTopRows]string
+	var footer sidebarFooter
+	var gitRows [sidebarGitHeight]string
+	if sidebarVisible {
 		mainWidth -= huddleSidebarWidth + huddleSidebarGap
 		sidebar = c.huddleSidebar(s, logoReady)
+		footer = c.sidebarFooter(room)
+		if footer.hasGit {
+			gitRows = c.git.stats.sidebarRows(s)
+		}
 	}
 
 	var lines []string
@@ -993,12 +1005,18 @@ func (m model) chatView() tea.View {
 		} else if start+row < end {
 			line = lines[start+row]
 		}
-		if sidebar != nil {
+		if sidebarVisible {
 			line = ansi.Truncate(line, mainWidth, "…")
 			var sidebarLine string
-			if c.sidebarFocused && row == room-1 {
+			switch {
+			case c.sidebarFocused && row == footer.buttonRow:
 				sidebarLine = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
-			} else if row < len(sidebar) {
+			case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(gitRows):
+				sidebarLine = gitRows[row-footer.gitTop]
+			case footer.model != "" && row == room-1:
+				padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
+				sidebarLine = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
+			case row < len(sidebar):
 				sidebarLine = sidebar[row]
 			}
 			if sidebarLine != "" {
@@ -1018,7 +1036,7 @@ func (m model) chatView() tea.View {
 	if m.composerAnimating() {
 		glyphColor = composerRainbow[c.animationFrame]
 	}
-	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage())
+	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), footer.model != "")
 	if composer.interruptFeedback {
 		s.line(c.interruptFeedbackLine(s))
 	}

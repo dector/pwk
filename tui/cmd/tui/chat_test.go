@@ -364,7 +364,7 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
 			}
 		}
-		for _, want := range []string{"✧ pwk", "    example/test-model Model", "                medium Reason", "     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
+		for _, want := range []string{"✧ pwk", "  example/test-model · medium", "     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
 			if !slices.Contains(sidebar, want) {
 				t.Errorf("at %d columns: missing or misaligned sidebar field %q", width, want)
 			}

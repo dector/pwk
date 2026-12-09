@@ -318,7 +318,11 @@ func (h *handler) gitStats(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	stats, err := gitstats.Read(ctx, huddle.CWD)
+	read := gitstats.Read
+	if r.URL.Query().Get("view") == "sidebar" {
+		read = gitstats.ReadSidebar
+	}
+	stats, err := read(ctx, huddle.CWD)
 	if r.Context().Err() != nil {
 		return
 	}

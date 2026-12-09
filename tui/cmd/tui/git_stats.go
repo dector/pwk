@@ -7,16 +7,27 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type gitStats struct {
-	Added   int  `json:"added"`
-	Removed int  `json:"removed"`
-	Ahead   *int `json:"ahead"`
-	Behind  *int `json:"behind"`
+	Added   int              `json:"added"`
+	Removed int              `json:"removed"`
+	Ahead   *int             `json:"ahead"`
+	Behind  *int             `json:"behind"`
+	Sidebar *gitSidebarStats `json:"sidebar"`
+}
+
+type gitSidebarStats struct {
+	Branch   string `json:"branch"`
+	Added    int    `json:"added"`
+	Removed  int    `json:"removed"`
+	Modified int    `json:"modified"`
 }
 
 type gitStatsSelection struct {
@@ -31,6 +42,31 @@ func (g *gitStatsSelection) stop() {
 		g.cancel = nil
 	}
 	g.stats = nil
+}
+
+type sidebarGitLoaded struct {
+	generation, request uint64
+	stats               *gitStats
+}
+
+func (m model) loadSidebarGit() tea.Cmd {
+	c := m.chat
+	if m.client == nil || c.ctx == nil || c.huddle.CWD == "" {
+		return nil
+	}
+	if c.git.cancel != nil {
+		c.git.cancel()
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	c.git.cancel = cancel
+	c.git.request++
+	result := sidebarGitLoaded{generation: c.generation, request: c.git.request}
+	endpoint := m.serverURL + "/huddles/" + url.PathEscape(c.huddle.UID) + "/git-stats?view=sidebar"
+	client := m.client
+	return func() tea.Msg {
+		result.stats = fetchGitStats(ctx, client, endpoint)
+		return result
+	}
 }
 
 type gitStatsLoaded struct {
@@ -94,4 +130,103 @@ func (g *gitStats) badge(s *screen) string {
 		badge += " " + s.paint(fmt.Sprintf("↓%d", *g.Behind), 91)
 	}
 	return badge
+}
+
+func (g *gitStats) hasSidebarStats() bool {
+	if g == nil || g.Sidebar == nil {
+		return false
+	}
+	f := g.Sidebar
+	return g.Added > 0 || g.Removed > 0 || f.Added > 0 || f.Removed > 0 || f.Modified > 0 ||
+		g.Ahead != nil && *g.Ahead > 0 || g.Behind != nil && *g.Behind > 0
+}
+
+func (g *gitStats) sidebarRows(s *screen) [sidebarGitHeight]string {
+	const branchIcon = ""
+	var divergence string
+	if g.Ahead != nil && *g.Ahead > 0 {
+		divergence += " " + s.paint("↑"+sidebarCount(*g.Ahead, 7), 94)
+	}
+	if g.Behind != nil && *g.Behind > 0 {
+		divergence += " " + s.paint("↓"+sidebarCount(*g.Behind, 7), 91)
+	}
+	branch := plain(g.Sidebar.Branch)
+	if branch != "" {
+		branch = " " + middleEllipsis(branch, huddleSidebarWidth-1-ansi.StringWidth(branchIcon+divergence))
+	}
+	branchLine := s.muted(branchIcon+branch) + divergence
+	branchLine = strings.Repeat(" ", huddleSidebarWidth-ansi.StringWidth(branchLine)) + branchLine
+
+	const labelWidth = len("Files")
+	const labelGap = "  "
+	formatCounts := func(digitWidth int, values ...int) []string {
+		counts := make([]string, len(values))
+		for i, value := range values {
+			counts[i] = string("+-~"[i]) + sidebarCount(value, digitWidth)
+		}
+		return counts
+	}
+	var files, lines []string
+	var columns [3]int
+	var width int
+	measure := func(digitWidth int) {
+		files = formatCounts(digitWidth, g.Sidebar.Added, g.Sidebar.Removed, g.Sidebar.Modified)
+		lines = formatCounts(digitWidth, g.Added, g.Removed)
+		columns = [3]int{max(len(files[0]), len(lines[0])), max(len(files[1]), len(lines[1])), len(files[2])}
+		width = columns[0] + columns[1] + columns[2] + 2 // Two spaces between the three columns.
+	}
+	measure(huddleSidebarWidth)
+	if labelWidth+len(labelGap)+width > huddleSidebarWidth {
+		measure(5)
+	}
+	indent := strings.Repeat(" ", huddleSidebarWidth-labelWidth-len(labelGap)-width)
+	row := func(label string, counts []string) string {
+		out := indent + s.muted(label) + labelGap
+		for i, count := range counts {
+			if i > 0 {
+				out += " "
+			}
+			out += strings.Repeat(" ", columns[i]-len(count))
+			out += s.paint(count, [...]ansi.Attr{32, 31, 33}[i])
+		}
+		return out
+	}
+	return [sidebarGitHeight]string{
+		branchLine,
+		row("Files", files),
+		row("Lines", lines),
+	}
+}
+
+func middleEllipsis(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	size := ansi.StringWidth(text)
+	if size <= width {
+		return text
+	}
+	left := width / 2
+	right := width - 1 - left
+	suffix := ansi.TruncateLeft(text, size-right, "")
+	if ansi.StringWidth(suffix) > right {
+		// TruncateLeft can retain a wide grapheme that straddles the cut.
+		suffix = ansi.TruncateLeft(suffix, 1, "")
+	}
+	return ansi.Truncate(text, left, "") + "…" + suffix
+}
+
+// Keep ordinary counts exact; abbreviate only when they would crowd the sidebar.
+func sidebarCount(n, width int) string {
+	text := strconv.Itoa(n)
+	if len(text) <= width {
+		return text
+	}
+	for _, unit := range "kMBTPE" {
+		n /= 1000
+		if text = strconv.Itoa(n) + string(unit); len(text) <= width {
+			return text
+		}
+	}
+	return text
 }

@@ -231,6 +231,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.git.stop()
 			m.git.stats = msg.stats
 		}
+	case sidebarGitLoaded:
+		if c := m.chat; c != nil && c.generation == msg.generation && c.git.request == msg.request && c.git.cancel != nil {
+			c.git.stop()
+			c.git.stats = msg.stats
+		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
 	case dialResult, socketEvent, writeResult:

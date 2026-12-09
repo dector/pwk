@@ -5,14 +5,73 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
+	sidebarTopRows     = 6
+	sidebarGitHeight   = 3
 	sidebarButton      = "[*-*]"
 	sidebarButtonInset = (huddleSidebarWidth - len(sidebarButton)) / 2
 	sidebarDialogOK    = "[OK]"
 	sidebarDialogWidth = 12
 )
+
+type sidebarFooter struct {
+	buttonRow, gitTop int
+	hasGit            bool
+	model             string
+}
+
+func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
+	f := sidebarFooter{buttonRow: room - 1}
+	// Reserve the button's row regardless of focus so the stats don't jump.
+	bottom := room
+	if room >= sidebarTopRows+2 {
+		f.model = sidebarModelLabel(c.huddle.Config)
+		if f.model != "" {
+			bottom--
+		}
+	}
+	gitBottom := bottom
+	if f.model != "" {
+		gitBottom--
+	} // Blank line between Git and the model.
+	if c.git.stats.hasSidebarStats() && gitBottom-sidebarGitHeight-1 >= sidebarTopRows {
+		f.hasGit = true
+		f.gitTop = gitBottom - sidebarGitHeight
+		f.buttonRow = f.gitTop - 1
+	} else if f.model != "" {
+		f.buttonRow = bottom - 1
+	}
+	return f
+}
+
+func sidebarModelLabel(config *huddleConfig) string {
+	if config == nil {
+		return ""
+	}
+	model := strings.TrimSpace(plain(config.Model))
+	if model == "" {
+		return ""
+	}
+	name := model
+	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" {
+		name = provider + "/" + model
+	}
+	var reasoning string
+	if level := strings.TrimSpace(plain(config.ThinkingLevel)); level != "" {
+		reasoning = " · " + level
+	}
+	width := huddleSidebarWidth - ansi.StringWidth(composerModelIcon)
+	if ansi.StringWidth(name+reasoning) <= width {
+		return composerModelIcon + name + reasoning
+	}
+	if reasonWidth := ansi.StringWidth(reasoning); width-reasonWidth >= 5 {
+		return composerModelIcon + ansi.Truncate(model, width-reasonWidth, "…") + reasoning
+	}
+	return composerModelIcon + ansi.Truncate(model, width, "…")
+}
 
 func (m model) sidebarFits(room int) bool {
 	c := m.chat
@@ -95,7 +154,7 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 	}
 	room, _ := m.chatLayout()
 	x := m.width - huddleSidebarWidth + sidebarButtonInset
-	if m.sidebarVisible(room) && msg.Y == room-1 && msg.X >= x && msg.X < x+len(sidebarButton) {
+	if m.sidebarVisible(room) && msg.Y == c.sidebarFooter(room).buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
 		c.sidebarDialog = true
 	}
 }

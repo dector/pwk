@@ -15,20 +15,31 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/utils/diff"
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
 type Stats struct {
-	Added   int  `json:"added"`
-	Removed int  `json:"removed"`
-	Ahead   *int `json:"ahead"`
-	Behind  *int `json:"behind"`
+	Added   int           `json:"added"`
+	Removed int           `json:"removed"`
+	Ahead   *int          `json:"ahead"`
+	Behind  *int          `json:"behind"`
+	Sidebar *SidebarStats `json:"sidebar,omitempty"`
 }
 
 // Read returns nil for a directory outside a Git worktree.
 func Read(ctx context.Context, cwd string) (*Stats, error) {
+	return read(ctx, cwd, false)
+}
+
+// ReadSidebar also counts changed files and scans untracked files for the chat sidebar.
+func ReadSidebar(ctx context.Context, cwd string) (*Stats, error) {
+	return read(ctx, cwd, true)
+}
+
+func read(ctx context.Context, cwd string, sidebar bool) (*Stats, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -66,6 +77,9 @@ func Read(ctx context.Context, cwd string) (*Stats, error) {
 		return nil, err
 	}
 	stats := &Stats{}
+	if sidebar {
+		stats.Sidebar = &SidebarStats{Branch: branchLabel(repo, head)}
+	}
 	if err := stats.countLines(ctx, repo, root, head); err != nil {
 		return nil, err
 	}
@@ -77,9 +91,11 @@ func Read(ctx context.Context, cwd string) (*Stats, error) {
 
 type trackedFile struct {
 	before  plumbing.Hash
+	mode    filemode.FileMode
 	inIndex bool
 	// For sparse checkouts, an absent skip-worktree path still has its index content.
-	sparse plumbing.Hash
+	sparse     plumbing.Hash
+	sparseMode filemode.FileMode
 }
 
 func trackedFiles(ctx context.Context, repo *git.Repository, head *plumbing.Reference) (map[string]trackedFile, error) {
@@ -107,7 +123,7 @@ func trackedFiles(ctx context.Context, repo *git.Repository, head *plumbing.Refe
 				return nil, err
 			}
 			if entry.Mode.IsFile() {
-				files[name] = trackedFile{before: entry.Hash}
+				files[name] = trackedFile{before: entry.Hash, mode: entry.Mode}
 			}
 		}
 	}
@@ -122,7 +138,7 @@ func trackedFiles(ctx context.Context, repo *git.Repository, head *plumbing.Refe
 			file := files[entry.Name]
 			file.inIndex = true
 			if entry.SkipWorktree {
-				file.sparse = entry.Hash
+				file.sparse, file.sparseMode = entry.Hash, entry.Mode
 			}
 			files[entry.Name] = file
 		}
@@ -136,41 +152,62 @@ func (s *Stats) countLines(ctx context.Context, repo *git.Repository, root *os.R
 		return err
 	}
 	// Pair identical additions and deletions so a pure rename adds no lines.
-	addedFiles, removedFiles := make(map[plumbing.Hash]int), make(map[plumbing.Hash]int)
+	type fileTotal struct{ files, lines int }
+	addedFiles, removedFiles := make(map[plumbing.Hash]fileTotal), make(map[plumbing.Hash]fileTotal)
 	for name, file := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		after, skip, err := worktreeText(ctx, repo, root, name, file)
+		after, err := readWorktreeFile(ctx, repo, root, name, file, s.Sidebar != nil)
 		if err != nil {
 			return err
 		}
-		if skip || (file.before.IsZero() && len(after) == 0) {
+		switch {
+		case after.hash == file.before:
+			if s.Sidebar != nil && after.mode != file.mode && !after.hash.IsZero() {
+				s.Sidebar.Modified++
+			}
 			continue
-		}
-		afterHash := plumbing.ComputeHash(plumbing.BlobObject, after)
-		if afterHash == file.before {
-			continue
-		}
-		if file.before.IsZero() {
-			lines := lineCount(string(after))
+		case file.before.IsZero():
+			lines := lineCount(string(after.text))
 			s.Added += lines
-			addedFiles[afterHash] += lines
+			entry := addedFiles[after.hash]
+			entry.files++
+			entry.lines += lines
+			addedFiles[after.hash] = entry
+			if s.Sidebar != nil {
+				s.Sidebar.Added++
+			}
 			continue
+		case after.hash.IsZero():
+			if s.Sidebar != nil {
+				s.Sidebar.Removed++
+			}
+		default:
+			if s.Sidebar != nil {
+				s.Sidebar.Modified++
+			}
+			if after.binary {
+				continue
+			}
 		}
 		before, binary, err := blobText(repo, file.before)
 		if err != nil {
 			return err
 		}
+		if after.hash.IsZero() {
+			lines := lineCount(string(before))
+			s.Removed += lines
+			entry := removedFiles[file.before]
+			entry.files++
+			entry.lines += lines
+			removedFiles[file.before] = entry
+			continue
+		}
 		if binary {
 			continue
 		}
-		if after == nil {
-			lines := lineCount(string(before))
-			s.Removed += lines
-			removedFiles[file.before] += lines
-			continue
-		}
+
 		// go-git returns an approximate diff if it times out. Don't publish
 		// approximate counts when the request runs out of time.
 		deadline, hasDeadline := ctx.Deadline()
@@ -182,7 +219,7 @@ func (s *Stats) countLines(ctx context.Context, repo *git.Repository, root *os.R
 			return context.DeadlineExceeded
 		}
 		start := time.Now()
-		changes := diff.DoWithTimeout(string(before), string(after), timeout)
+		changes := diff.DoWithTimeout(string(before), string(after.text), timeout)
 		if time.Since(start) >= timeout {
 			return context.DeadlineExceeded
 		}
@@ -195,10 +232,20 @@ func (s *Stats) countLines(ctx context.Context, repo *git.Repository, root *os.R
 			}
 		}
 	}
-	for hash, lines := range addedFiles {
-		renameLines := min(lines, removedFiles[hash])
+	for hash, added := range addedFiles {
+		removed := removedFiles[hash]
+		renameLines := min(added.lines, removed.lines)
 		s.Added -= renameLines
 		s.Removed -= renameLines
+		if s.Sidebar != nil {
+			renames := min(added.files, removed.files)
+			s.Sidebar.Added -= renames
+			s.Sidebar.Removed -= renames
+			s.Sidebar.Modified += renames
+		}
+	}
+	if s.Sidebar != nil {
+		return s.countUntracked(ctx, root, files)
 	}
 	return nil
 }
@@ -249,67 +296,87 @@ func blobText(repo *git.Repository, hash plumbing.Hash) ([]byte, bool, error) {
 	return readText(r)
 }
 
-// The bool reports whether this path can be skipped (unchanged or binary).
-func worktreeText(ctx context.Context, repo *git.Repository, root *os.Root, name string, file trackedFile) ([]byte, bool, error) {
+type worktreeFile struct {
+	hash   plumbing.Hash
+	mode   filemode.FileMode
+	text   []byte
+	binary bool
+}
+
+func readWorktreeFile(ctx context.Context, repo *git.Repository, root *os.Root, name string, file trackedFile, hashBinary bool) (worktreeFile, error) {
 	if !file.inIndex {
-		// A path removed from the index is deleted even if an untracked
-		// replacement exists on disk at the same path.
-		return nil, false, nil
+		// An untracked replacement for a staged deletion doesn't affect the tracked diff.
+		return worktreeFile{}, nil
 	}
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		if !file.sparse.IsZero() {
-			if file.sparse == file.before {
-				return nil, true, nil
+			result := worktreeFile{hash: file.sparse, mode: file.sparseMode}
+			if file.sparse != file.before {
+				result.text, result.binary, err = blobText(repo, file.sparse)
+				return result, err
 			}
-			return blobText(repo, file.sparse)
+			return result, nil
 		}
-		return nil, false, nil
+		return worktreeFile{}, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return worktreeFile{}, err
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
+	mode, err := filemode.NewFromOSFileMode(info.Mode())
+	if err != nil || !mode.IsFile() {
+		return worktreeFile{}, nil
+	}
+	if mode == filemode.Symlink {
 		target, err := root.Readlink(name)
-		return []byte(target), false, err
+		text := []byte(target)
+		return worktreeFile{hash: plumbing.ComputeHash(plumbing.BlobObject, text), mode: mode, text: text}, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, false, nil
-	}
-	f, err := root.Open(name)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return nil, false, err
+		return worktreeFile{}, err
 	}
 	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil {
+		return worktreeFile{}, err
+	}
+	if !actual.Mode().IsRegular() {
+		return worktreeFile{}, nil
+	}
 	text, binary, err := readText(f)
-	if !errors.Is(err, errLargeText) || file.before.IsZero() {
-		return text, binary, err
+	if binary && !hashBinary {
+		return worktreeFile{hash: file.before}, nil // The list badge ignores binary contents.
 	}
-	// A large but unchanged file shouldn't hide the badge. Hash it without
-	// holding its contents in memory. Large changed text has no line count.
+	if err == nil && !binary {
+		return worktreeFile{hash: plumbing.ComputeHash(plumbing.BlobObject, text), mode: mode, text: text}, nil
+	}
+	if !binary && !errors.Is(err, errLargeText) {
+		return worktreeFile{}, err
+	}
+	// Hash binary and oversized blobs without holding them in memory.
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, false, err
+		return worktreeFile{}, err
 	}
-	h := plumbing.NewHasher(plumbing.BlobObject, info.Size())
-	r := io.LimitReader(f, info.Size()+1)
+	h := plumbing.NewHasher(plumbing.BlobObject, actual.Size())
+	r := io.LimitReader(f, actual.Size()+1)
 	buf := make([]byte, 32<<10)
-	var n int64
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, false, err
+			return worktreeFile{}, err
 		}
-		read, err := r.Read(buf)
-		h.Write(buf[:read])
-		n += int64(read)
+		n, err := r.Read(buf)
+		h.Write(buf[:n])
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return nil, false, err
+			return worktreeFile{}, err
 		}
 	}
-	if n == info.Size() && h.Sum() == file.before {
-		return nil, true, nil
+	hash := h.Sum()
+	if !binary && hash != file.before {
+		return worktreeFile{}, errLargeText
 	}
-	return nil, false, errLargeText
+	return worktreeFile{hash: hash, mode: mode, binary: binary}, nil
 }
