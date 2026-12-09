@@ -103,18 +103,18 @@ func TestChatPaletteArchive(t *testing.T) {
 	c := &chatScreen{huddle: huddle{UID: "current"}, draft: "keep this", cursor: 3}
 	m := model{chat: c, client: server.Client(), serverURL: server.URL, width: 80, height: 24}
 	huddleKey := tea.KeyPressMsg{Code: 'h', Text: "h"}
-	shiftA := tea.KeyPressMsg{Code: 'a', Mod: tea.ModShift}
+	archiveKey := tea.KeyPressMsg{Code: 'a', Text: "a"}
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	yes := tea.KeyPressMsg{Code: 'y', Text: "y"}
 	pressChatKeys(t, m, toggleChatPalette)
 	if view := m.View().Content; !strings.Contains(view, "Huddle ›") || !strings.Contains(view, "h ··   ┃") {
 		t.Fatalf("missing Huddle submenu and hotkey:\n%s", view)
 	}
-	pressChatKeys(t, m, huddleKey, tea.KeyPressMsg{Code: 'a', Text: "a"})
-	if view := m.View().Content; len(c.palette.items()) != 1 || !strings.Contains(view, "› Archive ›") || !strings.Contains(view, "A ··   ┃") || strings.Contains(view, "Archive this huddle?") {
-		t.Fatalf("expected the Archive submenu after lowercase a:\n%s", view)
+	pressChatKeys(t, m, huddleKey)
+	if view := m.View().Content; len(c.palette.items()) != 1 || !strings.Contains(view, "› Archive ›") || !strings.Contains(view, "a ··   ┃") || strings.Contains(view, "Archive this huddle?") {
+		t.Fatalf("expected the Archive submenu with lowercase a:\n%s", view)
 	}
-	pressChatKeys(t, m, shiftA)
+	pressChatKeys(t, m, archiveKey)
 	if view := m.View().Content; !strings.Contains(view, "Archive this huddle?") || !strings.Contains(view, "Cancel") ||
 		!strings.Contains(view, "y   ┃") || strings.Contains(view, "Archive ›") || strings.Contains(view, "Archive...") {
 		t.Fatalf("expected confirmation with an unmarked Archive action:\n%s", view)
@@ -123,7 +123,7 @@ func TestChatPaletteArchive(t *testing.T) {
 	if c.palette != nil || c.draft != "keep this" {
 		t.Fatal("Enter should select Cancel by default without changing the draft")
 	}
-	pressChatKeys(t, m, toggleChatPalette, huddleKey, tea.KeyPressMsg{Code: 'A', Text: "A"})
+	pressChatKeys(t, m, toggleChatPalette, huddleKey, archiveKey)
 	_, cmd := m.Update(yes)
 	if cmd == nil || !c.palette.archiving || !strings.Contains(m.View().Content, "Archiving…") {
 		t.Fatal("confirmed archive did not start")

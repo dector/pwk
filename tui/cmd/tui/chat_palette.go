@@ -35,7 +35,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Toggle", hotkey: "t", run: toggleChatSidebar},
 	}}},
 	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{items: []chatAction{
-		{label: "Archive", hotkey: "A", submenu: &chatPaletteLevel{
+		{label: "Archive", hotkey: "a", submenu: &chatPaletteLevel{
 			prompt: "Archive this huddle?",
 			items: []chatAction{
 				{label: "Cancel", hotkey: "n"},
