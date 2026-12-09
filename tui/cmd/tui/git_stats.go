@@ -133,12 +133,7 @@ func (g *gitStats) badge(s *screen) string {
 }
 
 func (g *gitStats) hasSidebarStats() bool {
-	if g == nil || g.Sidebar == nil {
-		return false
-	}
-	f := g.Sidebar
-	return g.Added > 0 || g.Removed > 0 || f.Added > 0 || f.Removed > 0 || f.Modified > 0 ||
-		g.Ahead != nil && *g.Ahead > 0 || g.Behind != nil && *g.Behind > 0
+	return g != nil && g.Sidebar != nil
 }
 
 func (g *gitStats) sidebarRows(s *screen) [sidebarGitHeight]string {
@@ -159,20 +154,28 @@ func (g *gitStats) sidebarRows(s *screen) [sidebarGitHeight]string {
 
 	const labelWidth = len("Files")
 	const labelGap = "  "
-	formatCounts := func(digitWidth int, values ...int) []string {
-		counts := make([]string, len(values))
+	type styledCount struct {
+		text  string
+		color ansi.Attr
+	}
+	formatCounts := func(digitWidth int, values ...int) []styledCount {
+		counts := make([]styledCount, len(values))
 		for i, value := range values {
-			counts[i] = string("+-~"[i]) + sidebarCount(value, digitWidth)
+			color := [...]ansi.Attr{32, 31, 33}[i]
+			if value == 0 {
+				color = 90
+			}
+			counts[i] = styledCount{string("+-~"[i]) + sidebarCount(value, digitWidth), color}
 		}
 		return counts
 	}
-	var files, lines []string
+	var files, lines []styledCount
 	var columns [3]int
 	var width int
 	measure := func(digitWidth int) {
 		files = formatCounts(digitWidth, g.Sidebar.Added, g.Sidebar.Removed, g.Sidebar.Modified)
 		lines = formatCounts(digitWidth, g.Added, g.Removed)
-		columns = [3]int{max(len(files[0]), len(lines[0])), max(len(files[1]), len(lines[1])), len(files[2])}
+		columns = [3]int{max(len(files[0].text), len(lines[0].text)), max(len(files[1].text), len(lines[1].text)), len(files[2].text)}
 		width = columns[0] + columns[1] + columns[2] + 2 // Two spaces between the three columns.
 	}
 	measure(huddleSidebarWidth)
@@ -180,14 +183,14 @@ func (g *gitStats) sidebarRows(s *screen) [sidebarGitHeight]string {
 		measure(5)
 	}
 	indent := strings.Repeat(" ", huddleSidebarWidth-labelWidth-len(labelGap)-width)
-	row := func(label string, counts []string) string {
+	row := func(label string, counts []styledCount) string {
 		out := indent + s.muted(label) + labelGap
 		for i, count := range counts {
 			if i > 0 {
 				out += " "
 			}
-			out += strings.Repeat(" ", columns[i]-len(count))
-			out += s.paint(count, [...]ansi.Attr{32, 31, 33}[i])
+			out += strings.Repeat(" ", columns[i]-len(count.text))
+			out += s.paint(count.text, count.color)
 		}
 		return out
 	}
