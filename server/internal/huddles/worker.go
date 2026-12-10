@@ -38,35 +38,9 @@ type workerHistoryFrame struct {
 	Workers []workerEntry `json:"workers"`
 }
 
-const workerColumns = "request_id, prompt, started_at, child_uid, status, output"
-
 // Agent calls appear in the model's normal tool transcript, not the manual list.
 // The prefix also keeps public WebSocket request IDs out of the replay namespace.
 const agentWorkerPrefix = "pwk:worker:"
-
-func scanWorker(row interface{ Scan(...any) error }) (w workerEntry, err error) {
-	err = row.Scan(&w.RequestID, &w.Prompt, &w.Timestamp, &w.ChildUID, &w.Status, &w.Output)
-	return
-}
-
-func (s *Store) workerHistory(ctx context.Context, parent string) ([]workerEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+workerColumns+` FROM huddle_workers
-		WHERE parent_uid = ? AND request_id NOT GLOB ? ORDER BY started_at DESC, rowid DESC LIMIT 20`, parent, agentWorkerPrefix+"*")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var entries []workerEntry
-	for rows.Next() {
-		entry, err := scanWorker(rows)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, entry)
-	}
-	slices.Reverse(entries)
-	return entries, rows.Err()
-}
 
 func (h *Chat) workerActive(uid string) bool {
 	h.mu.Lock()
@@ -143,18 +117,6 @@ func (h *Chat) admitWorker(ctx context.Context, uid string, cmd chatCommand, sen
 	}()
 }
 
-func (s *Store) workerEntry(ctx context.Context, parent, requestID string) (workerEntry, error) {
-	return scanWorker(s.db.QueryRowContext(ctx, `SELECT `+workerColumns+`
-		FROM huddle_workers WHERE parent_uid = ? AND request_id = ?`, parent, requestID))
-}
-
-func (s *Store) reserveWorker(ctx context.Context, parent, requestID, prompt string) (workerEntry, error) {
-	entry := workerEntry{RequestID: requestID, Prompt: prompt, Timestamp: time.Now().UnixMilli(), Status: "running"}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO huddle_workers (parent_uid, request_id, prompt, started_at)
-		VALUES (?, ?, ?, ?)`, parent, requestID, prompt, entry.Timestamp)
-	return entry, err
-}
-
 // Delegate runs on behalf of an agent already in a turn. In particular it must
 // not take the parent's command lock: /interrupt can hold that lock while it
 // waits for this call and its child to settle.
@@ -227,7 +189,7 @@ func (h *Chat) runWorker(ctx context.Context, parent Huddle, entry workerEntry, 
 	defer cancel()
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if err := h.saveWorker(persistCtx, parent.UID, entry); err != nil {
+	if err := h.store.saveWorker(persistCtx, parent.UID, entry); err != nil {
 		slog.Error("save worker result", "error", err)
 	}
 	if manual {
@@ -235,12 +197,6 @@ func (h *Chat) runWorker(ctx context.Context, parent Huddle, entry workerEntry, 
 		h.publishWorker(parent.UID, entry)
 	}
 	return entry
-}
-
-func (h *Chat) saveWorker(ctx context.Context, uid string, entry workerEntry) error {
-	_, err := h.store.db.ExecContext(ctx, `UPDATE huddle_workers SET child_uid = ?, status = ?, output = ?
-		WHERE parent_uid = ? AND request_id = ?`, entry.ChildUID, entry.Status, entry.Output, uid, entry.RequestID)
-	return err
 }
 
 func (h *Chat) workerReply(ctx context.Context, parent Huddle, entry *workerEntry, manual bool) (string, error) {
@@ -256,7 +212,7 @@ func (h *Chat) workerReply(ctx context.Context, parent Huddle, entry *workerEntr
 	entry.ChildUID = child.UID
 	h.notifyChanged(parent.UID)
 	h.mu.Lock()
-	err = h.saveWorker(setup, parent.UID, *entry)
+	err = h.store.saveWorker(setup, parent.UID, *entry)
 	if err == nil && manual {
 		h.publishWorker(parent.UID, *entry)
 	}
