@@ -105,10 +105,12 @@ func (m model) createHuddle(cwd, title string) tea.Cmd {
 }
 
 type createHuddleRequest struct {
-	CWD      string `json:"cwd"`
-	Title    string `json:"title"`
-	Preset   string `json:"preset,omitempty"`
-	Headless bool   `json:"headless,omitempty"`
+	CWD           string `json:"cwd"`
+	Title         string `json:"title"`
+	Preset        string `json:"preset,omitempty"`
+	Headless      bool   `json:"headless,omitempty"`
+	Model         string `json:"model,omitempty"`
+	ThinkingLevel string `json:"thinking_level,omitempty"`
 }
 
 func postHuddle(ctx context.Context, client *http.Client, serverURL string, input createHuddleRequest) (huddle, error) {

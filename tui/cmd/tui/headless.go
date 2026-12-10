@@ -40,9 +40,9 @@ type headlessRunError struct {
 
 func (e headlessRunError) Unwrap() error { return e.error }
 
-func runHeadlessCommand(prompt string, jsonOutput bool) error {
-	uid, reply, err := runHeadless(prompt)
-	if jsonOutput {
+func runHeadlessCommand(options headlessOptions) error {
+	uid, reply, err := runHeadless(options)
+	if options.jsonOutput {
 		output := headlessOutput{OK: err == nil, HuddleID: uid}
 		if err == nil {
 			output.Reply = &reply
@@ -77,10 +77,18 @@ func runHeadlessCommand(prompt string, jsonOutput bool) error {
 	return err
 }
 
-func runHeadless(prompt string) (string, string, error) {
-	fields := strings.Fields(prompt)
+func runHeadless(options headlessOptions) (string, string, error) {
+	fields := strings.Fields(options.prompt)
 	if len(fields) == 0 {
 		return "", "", headlessRunError{"invalid_prompt", errors.New("-p requires a non-empty prompt")}
+	}
+	var tuning headlessTuning
+	if options.tuning != nil {
+		parsed, err := parseHeadlessTuning(*options.tuning)
+		if err != nil {
+			return "", "", headlessRunError{"configuration_error", err}
+		}
+		tuning = parsed
 	}
 	serverURL, config, client, err := loadClientConfig()
 	if err != nil {
@@ -89,7 +97,7 @@ func runHeadless(prompt string) (string, string, error) {
 	if fields[0] == "/mode" {
 		return "", "", headlessRunError{"invalid_prompt", errors.New("-p takes a prompt, not the /mode command")}
 	}
-	submit := command{Type: "submit", RequestID: newRequestID(), Content: prompt}
+	submit := command{Type: "submit", RequestID: newRequestID(), Content: options.prompt}
 	payload, err := json.Marshal(submit)
 	if err != nil {
 		return "", "", headlessRunError{"invalid_prompt", err}
@@ -103,7 +111,10 @@ func runHeadless(prompt string) (string, string, error) {
 	if err != nil {
 		return "", "", headlessRunError{"create_failed", fmt.Errorf("get working directory: %w", err)}
 	}
-	h, err := postHuddle(ctx, client, serverURL, createHuddleRequest{CWD: cwd, Preset: config.DefaultPreset, Headless: true})
+	h, err := postHuddle(ctx, client, serverURL, createHuddleRequest{
+		CWD: cwd, Preset: config.DefaultPreset, Headless: true,
+		Model: tuning.model, ThinkingLevel: tuning.reason,
+	})
 	if err != nil {
 		return "", "", headlessRunError{"create_failed", fmt.Errorf("create headless huddle: %w", err)}
 	}

@@ -782,18 +782,12 @@ func run() error {
 		return nil
 	}
 
-	args := os.Args[1:]
-	if len(args) > 0 {
-		var jsonOutput bool
-		if len(args) == 3 && args[0] == "-p" && args[2] == "--json" {
-			jsonOutput, args = true, args[:2]
-		} else if len(args) == 3 && args[0] == "--json" && args[1] == "-p" {
-			jsonOutput, args = true, args[1:]
+	if args := os.Args[1:]; len(args) > 0 {
+		options, err := parseHeadlessArgs(args)
+		if err != nil {
+			return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] | +init]", err, os.Args[0])
 		}
-		if len(args) != 2 || args[0] != "-p" {
-			return fmt.Errorf("usage: %s [-p PROMPT [--json] | +init]", os.Args[0])
-		}
-		return runHeadlessCommand(args[1], jsonOutput)
+		return runHeadlessCommand(options)
 	}
 
 	serverURL, config, client, err := loadClientConfig()

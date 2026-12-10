@@ -45,16 +45,18 @@ func Register(mux *http.ServeMux, store *Store, e Engine) {
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Title    string `json:"title"`
-		CWD      string `json:"cwd"`
-		Preset   string `json:"preset"`
-		Headless bool   `json:"headless"`
+		Title         string `json:"title"`
+		CWD           string `json:"cwd"`
+		Preset        string `json:"preset"`
+		Headless      bool   `json:"headless"`
+		Model         string `json:"model"`
+		ThinkingLevel string `json:"thinking_level"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title, preset, and headless")
+		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title, preset, headless, model, and thinking_level")
 		return
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
@@ -69,6 +71,14 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	case "", "bare", "basic":
 	default:
 		writeError(w, http.StatusBadRequest, "preset must be bare or basic")
+		return
+	}
+	if input.Model != "" && !validSettingsModel(input.Model) {
+		writeError(w, http.StatusBadRequest, invalidSettingsModel)
+		return
+	}
+	if input.ThinkingLevel != "" && !validThinkingLevel(input.ThinkingLevel) {
+		writeError(w, http.StatusBadRequest, "thinking_level must be off, minimal, low, medium, high, xhigh, or max")
 		return
 	}
 	cwd, err := filepath.Abs(input.CWD)
@@ -97,6 +107,12 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Preset == "basic" {
 		config = withBasicPreset(config)
+	}
+	if input.Model != "" {
+		config.Model = input.Model
+	}
+	if input.ThinkingLevel != "" {
+		config.ThinkingLevel = input.ThinkingLevel
 	}
 	project, warning := huddleProject(cwd)
 	config.ProjectName = project

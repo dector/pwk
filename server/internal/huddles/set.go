@@ -30,6 +30,21 @@ type noticeFrame struct {
 
 const setUsage = "Usage: /set model <model>; /set reason <off|minimal|low|medium|high|xhigh|max>; /set mod <model> <reason>"
 
+const invalidSettingsModel = "model must be 1–512 bytes without control characters"
+
+func validSettingsModel(model string) bool {
+	return len(model) > 0 && len(model) <= 512 && strings.IndexFunc(model, unicode.IsControl) < 0
+}
+
+func validThinkingLevel(level string) bool {
+	switch level {
+	case "off", "minimal", "low", "medium", "high", "xhigh", "max":
+		return true
+	default:
+		return false
+	}
+}
+
 func settingsSummary(config pidur.Config) string {
 	return fmt.Sprintf("Model: %s\nReasoning: %s", config.Model, config.ThinkingLevel)
 }
@@ -56,15 +71,11 @@ func parseSettings(content string, old pidur.Config) (pidur.Config, bool, error)
 	default:
 		return invalid()
 	}
-	if len(next.Model) == 0 || len(next.Model) > 512 || strings.IndexFunc(next.Model, unicode.IsControl) >= 0 {
-		return old, false, &pidur.Error{Code: "configuration", Message: "model must be 1–512 bytes without control characters"}
+	if !validSettingsModel(next.Model) {
+		return old, false, &pidur.Error{Code: "configuration", Message: invalidSettingsModel}
 	}
-	if fields[1] != "model" {
-		switch next.ThinkingLevel {
-		case "off", "minimal", "low", "medium", "high", "xhigh", "max":
-		default:
-			return invalid()
-		}
+	if fields[1] != "model" && !validThinkingLevel(next.ThinkingLevel) {
+		return invalid()
 	}
 	return next, false, nil
 }
