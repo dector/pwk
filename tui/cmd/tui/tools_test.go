@@ -76,3 +76,23 @@ func TestToolSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestToolPanelSelectedRowAndOmittedArguments(t *testing.T) {
+	c := &chatScreen{state: chatState{Messages: []chatMessage{{ToolCalls: []toolCall{
+		{ID: "first", Name: "read", Status: "succeeded"},
+		{ID: "second", Name: "write", Status: "failed", ArgumentsTruncated: true},
+	}}}}}
+	c.tools.selected = "second"
+	lines := c.toolPanelLines(60)
+	if got := lines[c.tools.selectedLine]; got != "> write · failed · second" {
+		t.Fatalf("selected row = %q", got)
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), "[arguments omitted: snapshot size limit]") {
+		t.Fatal("missing truncation marker")
+	}
+	c.moveToolSelection(false)
+	lines = c.toolPanelLines(60)
+	if got := lines[c.tools.selectedLine]; got != "> read · succeeded · first" {
+		t.Fatalf("selected row after moving up = %q", got)
+	}
+}
