@@ -253,24 +253,33 @@ func (m model) View() tea.View {
 }
 
 func run() error {
-	if len(os.Args) > 1 && os.Args[1] == "+init" {
-		if len(os.Args) != 2 {
-			return fmt.Errorf("usage: %s +init", os.Args[0])
+	if args := os.Args[1:]; len(args) > 0 {
+		var path string
+		var err error
+		switch args[0] {
+		case "+init":
+			noUUID := len(args) == 2 && args[1] == "--no.uuid"
+			if len(args) != 1 && !noUUID {
+				return fmt.Errorf("usage: %s +init [--no.uuid]", os.Args[0])
+			}
+			path, err = initProjectConfig(noUUID)
+		case "+config":
+			if len(args) != 1 {
+				return fmt.Errorf("usage: %s +config", os.Args[0])
+			}
+			path, err = initUserConfig()
+		default:
+			options, err := parseHeadlessArgs(args)
+			if err != nil {
+				return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] | +init [--no.uuid] | +config]", err, os.Args[0])
+			}
+			return runHeadlessCommand(options)
 		}
-		path, err := initUserConfig()
 		if err != nil {
 			return err
 		}
 		fmt.Println(path)
 		return nil
-	}
-
-	if args := os.Args[1:]; len(args) > 0 {
-		options, err := parseHeadlessArgs(args)
-		if err != nil {
-			return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] | +init]", err, os.Args[0])
-		}
-		return runHeadlessCommand(options)
 	}
 
 	serverURL, config, client, err := loadClientConfig()

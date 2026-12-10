@@ -58,6 +58,8 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dector/git-loom v0.0.0-20261210224407-259c2a4a6824 h1:B0aIlYheRRiGxFrEhLYVohs5NF5Q5zCsxdEXLHnavcs=
 github.com/dector/git-loom v0.0.0-20261210224407-259c2a4a6824/go.mod h1:AgGxIjdFkWTEavQJ9gsrGZEiLqZyx2nVIKe9q+HpqY0=
+github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c h1:Io2vrid5baiNChM4S8CKvbdGTU62+XOIETvARDSPJvw=
+github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c/go.mod h1:jwmJB4v16YixEIGM/dKIiVc4AEG3uygIdXUr4tg9bqo=
 github.com/dlclark/regexp2 v1.11.5 h1:Q/sSnsKerHeCkc/jSTNq1oCm7KiVgUMZRDUoRu0JQZQ=
 github.com/dlclark/regexp2 v1.11.5/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cnmRbL6yW8=
 github.com/emirpasic/gods v1.18.1 h1:FXtiHYKDGKCW2KzwZKx0iC0PQmdlorYgdFG9jPXJ1Bc=
