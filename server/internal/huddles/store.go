@@ -377,9 +377,9 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Huddle, error) {
 func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Huddle, error) {
 	for _, tool := range tools {
 		switch tool {
-		case "read", "bash", "edit", "write":
+		case "read", "bash", "edit", "write", "worker":
 		default:
-			return Huddle{}, &pidur.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write"}
+			return Huddle{}, &pidur.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write, worker"}
 		}
 	}
 	encoded, err := json.Marshal(tools)

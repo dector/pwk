@@ -382,8 +382,8 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	} else if text == "/help" {
 		kind = "help"
 	} else if parts[0] == "/+tool" {
-		if len(parts) != 2 || (parts[1] != "read" && parts[1] != "bash" && parts[1] != "edit" && parts[1] != "write") {
-			c.notice = "Usage: /+tool <read|bash|edit|write>"
+		if len(parts) != 2 || (parts[1] != "read" && parts[1] != "bash" && parts[1] != "edit" && parts[1] != "write" && parts[1] != "worker") {
+			c.notice = "Usage: /+tool <read|bash|edit|write|worker>"
 			return nil
 		}
 		kind, tool = "add_tool", parts[1]

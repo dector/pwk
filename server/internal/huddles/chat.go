@@ -177,7 +177,7 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 		commands = append(commands,
 			helpCommand{Command: "/start", Description: "Start the huddle"},
 			helpCommand{Command: modeCommand, Description: "Choose whether to load AGENTS.md at startup"},
-			helpCommand{Command: "/+tool <read|bash|edit|write>", Description: "Enable one basic tool"},
+			helpCommand{Command: "/+tool <read|bash|edit|write|worker>", Description: "Enable one tool before /start"},
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
 	}
 	if huddle.Lifecycle == "started" {
@@ -501,7 +501,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 				continue
 			}
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || strings.HasPrefix(cmd.RequestID, "pwk:queue:") ||
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || strings.HasPrefix(cmd.RequestID, "pwk:queue:") || strings.HasPrefix(cmd.RequestID, agentWorkerPrefix) ||
 			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && cmd.Type != "worker" && cmd.Type != "cancel_worker" && !cmd.queueMutation()) ||
 			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && content == "") ||
 			(cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") ||

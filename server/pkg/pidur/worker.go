@@ -37,6 +37,7 @@ type command struct {
 	QueueRecall     bool                `json:"queueRecall,omitempty"`
 	QueueSend       bool                `json:"queueSend,omitempty"`
 	RecoveryConfigs map[string]Config   `json:"recoveryConfigs,omitempty"`
+	Delegation      *DelegationResult   `json:"delegation,omitempty"`
 }
 type reply struct {
 	ID              string          `json:"id"`
@@ -58,15 +59,19 @@ type reply struct {
 	ForkDraft       *string         `json:"forkDraft"`
 	RecoveryHuddles []string        `json:"recoveryHuddles"`
 	ProjectUUID     string          `json:"projectUuid"`
+	InvocationID    string          `json:"invocationId"`
+	DelegationID    string          `json:"delegationId"`
+	Prompt          string          `json:"prompt"`
 }
 type process struct {
-	cmd     *exec.Cmd
-	input   io.WriteCloser
-	writes  chan []byte
-	done    chan struct{}
-	pending map[string]chan reply
-	active  map[string]*activation
-	live    map[string]bool // Includes huddles recovered by project-wide scheduling.
+	cmd         *exec.Cmd
+	input       io.WriteCloser
+	writes      chan []byte
+	done        chan struct{}
+	pending     map[string]chan reply
+	active      map[string]*activation
+	delegations map[string]context.CancelFunc
+	live        map[string]bool // Includes huddles recovered by project-wide scheduling.
 }
 type activation struct {
 	done      chan struct{}
@@ -97,6 +102,7 @@ type Worker struct {
 	closed             bool
 	onFinishedReply    func(context.Context, string, uint64) error
 	loadRecoveryConfig func(context.Context, string, string) (Config, error)
+	delegate           func(context.Context, string, string, string) DelegationResult
 }
 
 func NewWorker(ctx context.Context, path, dataDir string) (*Worker, error) {
@@ -198,7 +204,7 @@ func (w *Worker) startLocked() (*process, error) {
 		output.Close()
 		return nil, err
 	}
-	p := &process{cmd: cmd, input: input, writes: make(chan []byte, 128), done: make(chan struct{}), pending: make(map[string]chan reply), active: make(map[string]*activation), live: make(map[string]bool)}
+	p := &process{cmd: cmd, input: input, writes: make(chan []byte, 128), done: make(chan struct{}), pending: make(map[string]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
 	w.process = p
 	go w.writeLoop(p)
 	go func() {
@@ -279,6 +285,16 @@ func (w *Worker) receive(p *process, r reply) {
 		return
 	default:
 	}
+	if r.Event == "delegate" {
+		w.beginDelegation(p, r)
+		return
+	}
+	if r.Event == "cancel_delegation" {
+		if cancel := p.delegations[r.InvocationID]; cancel != nil {
+			cancel()
+		}
+		return
+	}
 	if r.Event == "state" {
 		if r.HuddleID != "" {
 			if r.ProjectUUID != "" {
@@ -328,6 +344,9 @@ func (w *Worker) fail(p *process, err error) {
 	// Keep the process slot until Wait reaps the child. Never overlap writers
 	// with a new worker while the old process is still exiting.
 	close(p.done)
+	for _, cancel := range p.delegations {
+		cancel()
+	}
 	for _, ch := range p.pending {
 		ch <- reply{Code: "worker_unavailable", Error: err.Error()}
 	}

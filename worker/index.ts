@@ -14,6 +14,7 @@ import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigu
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { forkPoint } from "./fork.ts";
 import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
+import { DelegationBridge } from "./delegation.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
 console.log = console.info = console.debug = (...args: unknown[]) => console.error(...args);
@@ -26,7 +27,7 @@ const lanes = new Map<string, Promise<unknown>>();
 const projectLanes = new Map<string, Promise<unknown>>();
 const projects = new Map<string, Workspace>();
 const tools = [createReadTool(), createBashTool(), createEditTool(), createWriteTool()];
-const workerTools = { name: "worker-tools", tools };
+const delegation = new DelegationBridge(emit);
 const Bindings = defineDoc<{ ids: Record<string, ConversationId> }>({
   kind: "pwk.huddles", version: 1, scope: "session", initial: () => ({ ids: {} }),
   checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 32,
@@ -57,7 +58,7 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork" | "prompt_queue" | "queue_counts";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
   private?: boolean;
   huddleId: string;
   cwd?: string;
@@ -75,12 +76,15 @@ type Command = {
   queueSend?: boolean;
   queueRecall?: boolean;
   recoveryConfigs?: Record<string, unknown>;
+  delegation?: { output: string; isError: boolean; childUid?: string };
 };
 type Workspace = {
   harness: Harness;
   storage: Storage;
   promptQueue?: PromptQueue;
   models: ReturnType<typeof createModels>;
+  huddleIds: Map<ConversationId, string>;
+  workerTools: { name: string; tools: [...typeof tools, ReturnType<DelegationBridge["tool"]>] };
   resumed: boolean;
 };
 type Huddle = {
@@ -169,6 +173,10 @@ async function openWorkspace(huddleId: string, config: Config): Promise<Workspac
   const { storage, database } = await openSqliteWorkspace(join(directory, "agent.sqlite"));
   const promptQueue = config.project_uuid ? new PromptQueue(database) : undefined;
   const registry = createRegistry();
+  const huddleIds = new Map<ConversationId, string>();
+  const workerTools: Workspace["workerTools"] = {
+    name: "worker-tools", tools: [...tools, delegation.tool((id) => huddleIds.get(id))],
+  };
   registry.install(workerTools);
   const models = createModels();
   try {
@@ -183,7 +191,7 @@ async function openWorkspace(huddleId: string, config: Config): Promise<Workspac
         console.error(`Durable report: ${report.kind}`);
       },
     }, context);
-    return { harness, storage, promptQueue, models, resumed: false };
+    return { harness, storage, promptQueue, models, huddleIds, workerTools, resumed: false };
   } catch (error) {
     await storage.close(context).catch(() => {});
     throw error;
@@ -193,12 +201,12 @@ async function openWorkspace(huddleId: string, config: Config): Promise<Workspac
 // Durable checkpoints reference this stable, per-huddle provider identity.
 const providerKey = (id: string, config: Config) => config.project_uuid ? `pwk:${id}` : config.provider;
 
-function agentConfig(config: Config, provider: string) {
+function agentConfig({ workerTools }: Workspace, config: Config, provider: string) {
   return {
     model: { provider, modelId: config.model },
     thinkingLevel: config.thinking_level,
     extensions: config.tools.length ? [workerTools] : [],
-    tools: tools.filter((tool) => config.tools.includes(tool.name)), cwd: config.cwd,
+    tools: workerTools.tools.filter((tool) => config.tools.includes(tool.name)), cwd: config.cwd,
     // Empty means no custom prompt, not an empty tagged section.
     instructions: config.system_prompt || null,
   };
@@ -209,7 +217,7 @@ async function openHuddle(workspace: Workspace, id: string, config: Config): Pro
   const provider = providerKey(id, config);
   let huddle: Huddle | undefined;
   const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(id, huddle, config, windows), provider);
-  const agent = agentConfig(config, provider);
+  const agent = agentConfig(workspace, config, provider);
   let conversation: Conversation;
   const boundId = config.project_uuid ? (await harness.snapshot(Bindings, context))?.ids[bindingKey(id)] : ROOT_CONVERSATION_ID;
   if (boundId !== undefined) {
@@ -227,6 +235,7 @@ async function openHuddle(workspace: Workspace, id: string, config: Config): Pro
     } }, context);
   }
   const watch = await conversation.watch(context, { min: 200, max: 200 });
+  workspace.huddleIds.set(conversation.id, id);
   workspace.models.setProvider(discovered.provider);
   huddle = {
     workspace, conversation, provider, watch, state: snapshot(watch.value, undefined, Boolean(config.project_uuid)), config,
@@ -309,6 +318,7 @@ async function activate(command: Command): Promise<string[]> {
     for (const [id, huddle] of staged) {
       await huddle.watch.stop().catch(() => {});
       huddles.delete(id);
+      workspace.huddleIds.delete(huddle.conversation.id);
       workspace.models.deleteProvider(huddle.provider);
     }
     if (!uuid) await workspace.harness.close(context).catch(() => {});
@@ -334,8 +344,8 @@ function parseConfig(input: unknown): Config {
   let url: URL;
   try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new CommandError("configuration", "base_url must be an HTTP(S) URL without credentials, query, or fragment");
-  if (!Array.isArray(value.tools) || value.tools.some((tool) => !["read", "bash", "edit", "write"].includes(tool))) {
-    throw new CommandError("configuration", "tools must be an array containing only read, bash, edit, write");
+  if (!Array.isArray(value.tools) || value.tools.some((tool) => !["read", "bash", "edit", "write", "worker"].includes(tool))) {
+    throw new CommandError("configuration", "tools must be an array containing only read, bash, edit, write, worker");
   }
   if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
   const mode = value.mode === undefined ? "mini" : value.mode;
@@ -380,6 +390,12 @@ function parse(input: unknown): Command {
   }
   if (value.method !== "preview" && !validHuddleId(value.huddleId)) {
     throw new CommandError("invalid_request", "Invalid huddleId");
+  }
+  if (value.method === "delegation_result") {
+    const result = value.delegation as Command["delegation"];
+    if (typeof value.requestId !== "string" || !result || typeof result.output !== "string" || typeof result.isError !== "boolean" ||
+        (result.childUid !== undefined && !validHuddleId(result.childUid))) throw new CommandError("invalid_request", "Invalid delegation result");
+    return value as Command;
   }
   if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
@@ -522,7 +538,7 @@ async function createFork(command: Command): Promise<string> {
   if (bindings?.ids[key] === undefined) {
     const options: ConversationCreateOptions = {
       ownership: { kind: "ownerless" },
-      agent: agentConfig(config, providerKey(destinationId, config)),
+      agent: agentConfig(workspace, config, providerKey(destinationId, config)),
       async init(tx, id) {
         (await tx.doc(Bindings)).ids[key] = id;
       },
@@ -676,6 +692,7 @@ async function execute(command: Command): Promise<void> {
           throw new CommandError("busy", "Huddle is busy");
         }
         await huddle.watch.stop();
+        huddle.workspace.huddleIds.delete(id);
         if (huddle.config.project_uuid) models.deleteProvider(huddle.provider);
         else await harness.close(context);
         huddles.delete(command.huddleId);
@@ -742,6 +759,13 @@ function dispatch(line: string): void {
     return;
   }
   if (pending.size >= 1024) { void shutdown(1); return; }
+  // An interrupt can be holding the parent's lane while its tool waits for
+  // this result. Never queue the result behind that interrupt.
+  if (command.method === "delegation_result") {
+    delegation.complete(command.huddleId, command.requestId!, command.delegation!);
+    track(emit({ id: command.id, ok: true }));
+    return;
+  }
   track(inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : command.huddleId, () => {
     const project = command.method === "history_preview" ? command.projectUuid : command.config?.project_uuid;
     if (project && (command.method === "activate" || command.method === "release" || command.method === "history_preview" || command.method === "tool_result" || command.method === "fork")) {
@@ -769,6 +793,7 @@ function shutdown(exitCode = 0): Promise<void> {
   if (shutdownPromise) return shutdownPromise;
   closing = true;
   shellShutdown.abort();
+  delegation.close();
   process.stdin.pause();
   shutdownPromise = (async () => {
     const deadline = setTimeout(() => { console.error("Worker shutdown timed out"); process.exit(1); }, 15000);
