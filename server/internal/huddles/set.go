@@ -28,7 +28,7 @@ type noticeFrame struct {
 	Persistent bool   `json:"persistent"`
 }
 
-const setUsage = "Usage: /set model <model>; /set reason <off|minimal|low|medium|high|xhigh|max>; /set mod <model> <reason>"
+const setUsage = "Usage: /set model <model>; /set default; /set reason <off|minimal|low|medium|high|xhigh|max>; /set mod <model> <reason>"
 
 const invalidSettingsModel = "model must be 1–512 bytes without control characters"
 
@@ -164,7 +164,18 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		next, err = selectMode(cmd.Content, old)
 		notice = "Mode: " + next.Mode
 	default:
-		next, ghost, err = parseSettings(cmd.Content, old)
+		fields := strings.Fields(cmd.Content)
+		if len(fields) == 2 && fields[0] == "/set" && fields[1] == "default" {
+			var defaults pidur.Config
+			defaults, err = h.engine.Preview(ctx, old.CWD)
+			next = old
+			next.Model = defaults.Model
+			if err == nil && !validSettingsModel(next.Model) {
+				err = &pidur.Error{Code: "configuration", Message: invalidSettingsModel}
+			}
+		} else {
+			next, ghost, err = parseSettings(cmd.Content, old)
+		}
 		notice = "Settings updated\n" + settingsSummary(next)
 	}
 	if err != nil {

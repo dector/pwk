@@ -68,6 +68,7 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 		{Command: "/tools", Description: "Browse tool calls and load completed results (TUI)"},
 		{Command: "/set", Description: "Show current model, reasoning level, and settings usage"},
 		{Command: "/set model <model>", Description: "Change the model"},
+		{Command: "/set default", Description: "Switch to the server's default model"},
 		{Command: "/set reason <level>", Description: "Change the reasoning level"},
 		{Command: "/set mod <model> <reason>", Description: "Change model and reasoning together"},
 	}

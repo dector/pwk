@@ -20,7 +20,6 @@ type chatPaletteLevel struct {
 	section, prompt string
 	items           []chatAction
 	itemsForChat    func(*chatScreen) []chatAction
-	readOnly        bool
 }
 
 var blackoutAction = chatAction{label: "Blackout", hotkey: "b", run: toggleBlackout}
@@ -72,15 +71,16 @@ func modelsPalette(config userConfig) *chatPaletteLevel {
 	items := []chatAction{
 		{label: "Thinking", hotkey: "t", available: func(c *chatScreen) bool {
 			return len(c.advertisedThinkingLevels()) > 0
-		}, submenu: &chatPaletteLevel{section: "Thinking", readOnly: true, itemsForChat: thinkingPaletteItems}},
-		{label: "Default", italic: true},
+		}, submenu: &chatPaletteLevel{section: "Thinking", itemsForChat: thinkingPaletteItems}},
+		{label: "Default", italic: true, run: applyChatSetting("/set default")},
 	}
 	for _, name := range config.Models {
-		if label := strings.TrimSpace(plain(name)); label != "" {
-			items = append(items, chatAction{label: label})
+		name = strings.TrimSpace(name)
+		if plain(name) == name && len(strings.Fields(name)) == 1 {
+			items = append(items, chatAction{label: name, run: applyChatSetting("/set model " + name)})
 		}
 	}
-	return &chatPaletteLevel{section: "Models", items: items, readOnly: true}
+	return &chatPaletteLevel{section: "Models", items: items}
 }
 
 func (c *chatScreen) advertisedThinkingLevels() []string {
@@ -96,9 +96,17 @@ func (c *chatScreen) advertisedThinkingLevels() []string {
 func thinkingPaletteItems(c *chatScreen) []chatAction {
 	var items []chatAction
 	for _, level := range c.advertisedThinkingLevels() {
-		items = append(items, chatAction{label: plain(level)})
+		items = append(items, chatAction{label: plain(level), run: applyChatSetting("/set reason " + level)})
 	}
 	return items
+}
+
+func applyChatSetting(input string) func(*model) tea.Cmd {
+	return func(m *model) tea.Cmd {
+		c := m.chat
+		c.palette = nil
+		return c.sendChatInput("enter", input, true)
+	}
 }
 
 type chatPalette struct {
@@ -227,9 +235,6 @@ func (m *model) selectPaletteAction(palette **chatPalette, item chatAction) tea.
 	if submenu != nil {
 		p.levels = append(p.levels, submenu)
 		p.resetSelection()
-		return nil
-	}
-	if p.level().readOnly {
 		return nil
 	}
 	if item.run != nil {
