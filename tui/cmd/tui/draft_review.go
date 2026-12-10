@@ -179,8 +179,8 @@ func (m *model) finishDraftReview(c *chatScreen, result draftSyncResult) {
 		r.notice = "Could not confirm the save; check the connection and retry"
 		return
 	}
-	if !result.accepted || result.version.Text != result.job.text {
-		r.remote, r.offset, r.selected = result.version, 0, draftReviewUnselected
+	if !result.exchange.acceptedWrite(result.job.text) {
+		r.remote, r.offset, r.selected = result.exchange.version, 0, draftReviewUnselected
 		r.notice = "Server changed. Review the new version before applying."
 		remote := r.remote
 		c.draftSync.conflict = &remote
@@ -192,9 +192,9 @@ func (m *model) finishDraftReview(c *chatScreen, result draftSyncResult) {
 		}
 		return
 	}
-	c.draftSync.revision = result.version.Revision
+	c.draftSync.revision = result.exchange.version.Revision
 	c.draftSync.pending, c.draftSync.conflict = false, nil
-	c.replaceDraft(result.version.Text)
+	c.replaceDraft(result.exchange.version.Text)
 	c.draftReview = nil
 	m.saveDraft(c)
 }

@@ -44,10 +44,26 @@ type draftSyncJob struct {
 	previousRecovery *string
 }
 
+type draftExchangeKind uint8
+
+const (
+	draftRead draftExchangeKind = iota
+	draftWriteAccepted
+	draftWriteConflict
+)
+
+type draftExchange struct {
+	kind    draftExchangeKind
+	version draftVersion
+}
+
+func (e draftExchange) acceptedWrite(text string) bool {
+	return e.kind == draftWriteAccepted && e.version.Text == text
+}
+
 type draftSyncResult struct {
 	job      *draftSyncJob
-	version  draftVersion
-	accepted bool
+	exchange draftExchange
 	err      error
 }
 
@@ -91,12 +107,11 @@ func (m model) newDraftSyncJob(c *chatScreen, put bool) *draftSyncJob {
 }
 
 func (m model) requestDraft(ctx context.Context, job *draftSyncJob) draftSyncResult {
-	result := draftSyncResult{job: job}
-	result.version, result.accepted, result.err = m.exchangeDraft(ctx, job)
-	return result
+	exchange, err := m.exchangeDraft(ctx, job)
+	return draftSyncResult{job: job, exchange: exchange, err: err}
 }
 
-func (m model) exchangeDraft(ctx context.Context, job *draftSyncJob) (draftVersion, bool, error) {
+func (m model) exchangeDraft(ctx context.Context, job *draftSyncJob) (draftExchange, error) {
 	endpoint := m.serverURL + "/huddles/" + url.PathEscape(job.uid) + "/draft"
 	method := http.MethodGet
 	var body io.Reader
@@ -107,24 +122,24 @@ func (m model) exchangeDraft(ctx context.Context, job *draftSyncJob) (draftVersi
 			BaseRevision int64  `json:"base_revision"`
 		}{job.text, job.revision})
 		if err != nil {
-			return draftVersion{}, false, err
+			return draftExchange{}, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return draftVersion{}, false, err
+		return draftExchange{}, err
 	}
 	if job.put {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	res, err := m.client.Do(req)
 	if err != nil {
-		return draftVersion{}, false, err
+		return draftExchange{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK && !(job.put && res.StatusCode == http.StatusConflict) {
-		return draftVersion{}, false, fmt.Errorf("server returned %s", res.Status)
+		return draftExchange{}, fmt.Errorf("server returned %s", res.Status)
 	}
 	var data struct {
 		Text     *string `json:"text"`
@@ -132,13 +147,20 @@ func (m model) exchangeDraft(ctx context.Context, job *draftSyncJob) (draftVersi
 	}
 	decoder := json.NewDecoder(io.LimitReader(res.Body, 6*maxDraftText+1024))
 	if err := decoder.Decode(&data); err != nil {
-		return draftVersion{}, false, err
+		return draftExchange{}, err
 	}
 	if data.Text == nil || data.Revision == nil || *data.Revision < 0 || len(*data.Text) > maxDraftText ||
 		strings.ContainsFunc(*data.Text, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) {
-		return draftVersion{}, false, fmt.Errorf("invalid draft response")
+		return draftExchange{}, fmt.Errorf("invalid draft response")
 	}
-	return draftVersion{Text: *data.Text, Revision: *data.Revision}, job.put && res.StatusCode == http.StatusOK, nil
+	kind := draftRead
+	if job.put {
+		kind = draftWriteAccepted
+		if res.StatusCode == http.StatusConflict {
+			kind = draftWriteConflict
+		}
+	}
+	return draftExchange{kind: kind, version: draftVersion{Text: *data.Text, Revision: *data.Revision}}, nil
 }
 
 func (m *model) finishDraftSync(result draftSyncResult) {
@@ -155,31 +177,35 @@ func (m *model) finishDraftSync(result draftSyncResult) {
 	if result.err != nil {
 		return
 	}
-	remote := result.version
-	if result.accepted && remote.Text == result.job.text {
+	m.applyDraftExchange(c, result.job, result.exchange)
+}
+
+func (m *model) applyDraftExchange(c *chatScreen, job *draftSyncJob, exchange draftExchange) {
+	s := &c.draftSync
+	remote := exchange.version
+	switch {
+	case exchange.acceptedWrite(job.text):
 		// Advance only from our own accepted write, even if the user has
 		// typed more or cleared the composer while it was in flight.
 		s.revision, s.pending, s.conflict = remote.Revision, c.draft != remote.Text, nil
 		m.saveDraft(c)
 		return
-	}
-	if c.recallingQueuedPrompt() {
+	case c.recallingQueuedPrompt():
 		// The composer must stay empty until the queued prompt arrives.
 		return
-	}
-	if !result.job.put && c.pending != nil && c.pending.matchesDraft(c.draft) && s.revision != remote.Revision {
+	case exchange.kind == draftRead && c.pending != nil && c.pending.matchesDraft(c.draft) && s.revision != remote.Revision:
 		// An acknowledgement can clear the composer. Don't change its
 		// base to a newer remote revision while that send is outstanding.
 		return
-	}
-	if s.pending && c.draft != remote.Text {
-		if result.job.put || s.revision != remote.Revision {
+	case s.pending && c.draft != remote.Text:
+		if exchange.kind != draftRead || s.revision != remote.Revision {
 			s.conflict = &remote
 		} else {
 			s.conflict = nil
 		}
 		return
 	}
+
 	changed := c.draft != remote.Text
 	if changed {
 		c.replaceDraft(remote.Text)
