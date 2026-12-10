@@ -95,7 +95,7 @@ type model struct {
 	fantail            fantailAnimation
 	drafts             map[string]*chatScreen
 	draftStore         draftStore
-	savedDraftFiles    map[string]bool
+	savedDrafts        map[string]string
 	draftRecovery      bool
 	generation         uint64
 	menuUID            string

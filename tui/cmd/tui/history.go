@@ -271,7 +271,7 @@ func (m model) inActiveView() bool {
 func (m model) activeHuddles() []huddle {
 	var visible []huddle
 	for _, h := range m.activeCandidates {
-		if h.NeedsAttention || len(m.savedDraftFiles) > 0 && m.savedDraftFiles[draftFilename(h.UID)] {
+		if h.NeedsAttention || m.savedDrafts[h.UID] != "" {
 			visible = append(visible, h)
 		}
 	}
@@ -371,7 +371,7 @@ func (m model) historyView() tea.View {
 	wide := l.listWidth < m.width
 	hasSelection := !m.loading && (m.err == nil || m.draftRecovery) && len(m.huddles) > 0
 	var preview []string
-	if hasSelection && !m.draftRecovery && l.previewRows > 0 {
+	if hasSelection && l.previewRows > 0 {
 		width := s.width
 		if wide {
 			width -= l.listWidth + historyColumnGap
@@ -379,7 +379,7 @@ func (m model) historyView() tea.View {
 		rows := l.previewRows
 		// Leave at least three rows for the conversation and its spacing.
 		badge := m.git.stats.badge(s)
-		if rows < 5 || ansi.StringWidth(badge) > width {
+		if m.draftRecovery || rows < 5 || ansi.StringWidth(badge) > width {
 			badge = ""
 		}
 		if badge != "" {
@@ -564,7 +564,7 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
-		hasDraft := m.savedDraftFiles[draftFilename(item.UID)]
+		hasDraft := m.savedDrafts[item.UID] != ""
 		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft))
 		if l.entryRows > 1 {
 			clock := ""
@@ -671,6 +671,64 @@ const (
 )
 
 func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []string {
+	uid := m.selectedHuddleUID()
+	text := m.savedDrafts[uid]
+	if c := m.drafts[uid]; c != nil {
+		text = c.draft
+	}
+	draft := draftPreviewLines(text, width)
+	if len(draft) == 0 {
+		if m.draftRecovery {
+			return nil
+		}
+		if lines := m.historyConversationLines(s, width, rows, wide); len(lines) > 0 {
+			return lines
+		}
+		return []string{"", s.muted("No messages yet")}
+	}
+
+	if wide {
+		rows++ // The side-by-side layout drops the leading blank.
+	}
+	limit := min(3, len(draft))
+	var lines []string
+	if !m.draftRecovery {
+		// Reserve at least the leading blank and the latest message or status.
+		lines = m.historyConversationLines(s, width, max(2, rows-limit), wide)
+		for len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+	}
+	if len(lines) == 0 || rows-len(lines) > limit {
+		lines = append(lines, "")
+	}
+	if room := min(limit, rows-len(lines)); room > 0 {
+		if len(draft) > room {
+			draft = draft[:room]
+			draft[room-1] = ansi.Truncate(draft[room-1], width-1, "") + "…"
+		}
+		for _, line := range draft {
+			lines = append(lines, s.muted(line))
+		}
+	}
+	return lines
+}
+
+func draftPreviewLines(text string, width int) []string {
+	if width < 1 {
+		return nil
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = plain(line)
+	}
+	if text = strings.TrimSpace(strings.Join(lines, "\n")); text == "" {
+		return nil
+	}
+	return strings.Split(ansi.Wrap(text, width, ""), "\n")
+}
+
+func (m model) historyConversationLines(s *screen, width, rows int, wide bool) []string {
 	switch {
 	case m.preview.cancel != nil && !m.preview.refreshing:
 		return []string{"", s.muted("Loading preview…")}
@@ -699,7 +757,7 @@ func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []stri
 		if len(activity) != 0 {
 			return append([]string{"", historyPreviewAccent(s, previewBotLabel), ""}, activity...)
 		}
-		return []string{"", s.muted("No messages yet")}
+		return nil
 	}
 
 	rows -= len(activity)

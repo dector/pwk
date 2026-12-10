@@ -44,8 +44,8 @@ func (s draftStore) filename(uid string) string {
 	return filepath.Join(string(s), draftFilename(uid))
 }
 
-// Index markers and recover queued edits, including clears made offline.
-func (s draftStore) index() (map[string]bool, []localDraft) {
+// Index saved text for the history list and recover queued edits, including offline clears.
+func (s draftStore) index() (map[string]string, []localDraft) {
 	if s == "" {
 		return nil, nil
 	}
@@ -53,7 +53,7 @@ func (s draftStore) index() (map[string]bool, []localDraft) {
 	if err != nil {
 		return nil, nil
 	}
-	files := make(map[string]bool, len(entries))
+	saved := make(map[string]string, len(entries))
 	var pending []localDraft
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
@@ -62,14 +62,14 @@ func (s draftStore) index() (map[string]bool, []localDraft) {
 		draft, err := readLocalDraft(filepath.Join(string(s), entry.Name()))
 		if err == nil {
 			if draft.Text != "" {
-				files[entry.Name()] = true
+				saved[draft.UID] = draft.Text
 			}
 			if draft.needsSync() {
 				pending = append(pending, draft)
 			}
 		}
 	}
-	return files, pending
+	return saved, pending
 }
 
 func (d localDraft) needsSync() bool {
@@ -177,8 +177,8 @@ func (m model) loadDraft(c *chatScreen, uid string) {
 }
 
 func (m *model) indexDrafts() {
-	files, pending := m.draftStore.index()
-	m.savedDraftFiles = files
+	saved, pending := m.draftStore.index()
+	m.savedDrafts = saved
 	for _, draft := range pending {
 		if m.drafts[draft.UID] != nil {
 			continue
@@ -208,13 +208,12 @@ func (m *model) saveDraft(c *chatScreen) {
 		c.draftErr = fmt.Errorf("save local draft: %w", c.draftErr)
 		return
 	}
-	name := draftFilename(c.huddle.UID)
 	if c.draft == "" {
-		delete(m.savedDraftFiles, name)
+		delete(m.savedDrafts, c.huddle.UID)
 	} else {
-		if m.savedDraftFiles == nil {
-			m.savedDraftFiles = make(map[string]bool)
+		if m.savedDrafts == nil {
+			m.savedDrafts = make(map[string]string)
 		}
-		m.savedDraftFiles[name] = true
+		m.savedDrafts[c.huddle.UID] = c.draft
 	}
 }
