@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -153,6 +154,7 @@ type historyWorkingLoaded struct {
 	huddles   map[string]bool
 	attention map[string]bool
 	failures  map[string]bool
+	queues    map[string]int
 	failed    bool
 }
 
@@ -162,7 +164,7 @@ func nextHistoryWorkingTick() tea.Cmd {
 
 func (m model) fetchWorkingHuddles() tea.Cmd {
 	return func() tea.Msg {
-		res, err := m.client.Get(m.serverURL + "/huddles/working?attention=true")
+		res, err := m.client.Get(m.serverURL + "/huddles/working?attention=true&queue=true")
 		if err != nil {
 			return historyWorkingLoaded{failed: true}
 		}
@@ -186,14 +188,15 @@ func (m model) fetchWorkingHuddles() tea.Cmd {
 			return historyWorkingLoaded{huddles: asSet(ids)}
 		}
 		var status struct {
-			Working   []string `json:"working"`
-			Failed    []string `json:"failed"`
-			Attention []string `json:"needs_attention"`
+			Working   []string       `json:"working"`
+			Failed    []string       `json:"failed"`
+			Attention []string       `json:"needs_attention"`
+			Queues    map[string]int `json:"queue_counts"`
 		}
 		if json.Unmarshal(payload, &status) != nil || status.Attention == nil {
 			return historyWorkingLoaded{failed: true}
 		}
-		return historyWorkingLoaded{huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed)}
+		return historyWorkingLoaded{huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed), queues: status.Queues}
 	}
 }
 
@@ -707,13 +710,13 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
-		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft))
+		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft, m.queuedPrompts[item.UID]))
 		if l.entryRows > 1 {
 			clock := ""
 			if date != "" && !item.UpdatedAt.IsZero() {
 				clock = item.UpdatedAt.In(location).Format("15:04")
 			}
-			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false, false))
+			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false, false, 0))
 		}
 	}
 	return lines
@@ -724,7 +727,7 @@ var (
 	historySelectionEdge       = ansi.NewStyle().ForegroundColor(historySelectionBackground)
 )
 
-func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention, hasDraft bool) string {
+func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention, hasDraft bool, queued int) string {
 	padding := ""
 	if width >= 4 {
 		padding = " "
@@ -763,13 +766,21 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 		draft = "* "
 		textWidth -= len(draft)
 	}
-	text = ansi.Truncate(text, textWidth, "…") + marker
+	queue := ""
+	if queued > 0 {
+		label := " " + historyQueueIcon + " " + strconv.Itoa(queued)
+		if cells := ansi.StringWidth(label); textWidth > cells {
+			queue = label
+			textWidth -= cells
+		}
+	}
+	text = ansi.Truncate(text, textWidth, "…")
 	gap := ""
 	if stamp != "" || (selected && s.styled) {
-		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+draft+text)-len(stamp))
+		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+draft+text+queue+marker)-len(stamp))
 	}
 	if !s.styled {
-		return padding + badge + ready + draft + text + gap + stamp
+		return padding + badge + ready + draft + text + queue + marker + gap + stamp
 	}
 
 	textStyle := ansi.NewStyle().ForegroundColor(composerGold)
@@ -800,13 +811,14 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 	}
 	return padding + paint(badge, ansi.NewStyle(1).ForegroundColor(badgeColor)) +
 		paint(ready, ansi.NewStyle(1).ForegroundColor(ansi.BrightGreen)) +
-		paint(draft, ansi.NewStyle(2)) + paint(text, textStyle) + paint(gap, nil) + paint(stamp, stampStyle)
+		paint(draft, ansi.NewStyle(2)) + paint(text, textStyle) + paint(queue, stampStyle) + paint(gap, nil) + paint(stamp, stampStyle)
 }
 
 const (
 	historyRunningIcon   = "\ueba6" // nf-cod-play_circle
 	historyFailedIcon    = "!"
 	historyAttentionIcon = "✓"
+	historyQueueIcon     = "\U000f012d"
 	historyRobotIcon     = "\U000f06a9" // nf-md-robot
 	previewUserLabel     = "\uf007 You"
 	previewBotLabel      = historyRobotIcon + " Assistant"

@@ -9,7 +9,7 @@ import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage, openSqliteWorkspace } from "./sqlite.ts";
-import { PromptQueue } from "./prompt-queue.ts";
+import { PromptQueue, readQueueCounts } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { forkPoint } from "./fork.ts";
@@ -57,7 +57,7 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork" | "prompt_queue";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork" | "prompt_queue" | "queue_counts";
   private?: boolean;
   huddleId: string;
   cwd?: string;
@@ -68,6 +68,7 @@ type Command = {
   role?: "user" | "assistant";
   destinationId?: string;
   projectUuid?: string;
+  queueProjects?: Record<string, string[]>;
   queueOffset?: number;
   queueItemId?: string;
   queueVersion?: number;
@@ -354,11 +355,24 @@ function requireSameConfig(huddle: Huddle, config: Config): void {
   if (JSON.stringify(huddle.config) !== JSON.stringify(config)) throw new CommandError("configuration", "Huddle config differs from active config");
 }
 
+function validHuddleId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
+}
+
 function parse(input: unknown): Command {
   if (!input || typeof input !== "object") throw new CommandError("invalid_request", "Expected a command object");
   const value = input as Record<string, unknown>;
   if (typeof value.id !== "string" || !value.id || value.id.length > 1024) throw new CommandError("invalid_request", "A bounded string id is required");
-  if (value.method !== "preview" && (typeof value.huddleId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.huddleId))) {
+  if (value.method === "queue_counts") {
+    const projects = value.queueProjects;
+    if (!projects || typeof projects !== "object" || Array.isArray(projects)) throw new CommandError("invalid_request", "Expected queue projects");
+    for (const [uuid, ids] of Object.entries(projects)) {
+      validateProjectUUID(uuid);
+      if (!Array.isArray(ids) || ids.some((id) => !validHuddleId(id))) throw new CommandError("invalid_request", "Invalid queue project huddles");
+    }
+    return value as Command;
+  }
+  if (value.method !== "preview" && !validHuddleId(value.huddleId)) {
     throw new CommandError("invalid_request", "Invalid huddleId");
   }
   if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
@@ -604,6 +618,15 @@ async function execute(command: Command): Promise<void> {
       await emit({ id: command.id, ok: true, forkDraft });
       return;
     }
+    if (command.method === "queue_counts") {
+      const queueCounts: Record<string, number> = Object.create(null);
+      for (const [uuid, ids] of Object.entries(command.queueProjects!)) {
+        const path = join(workspaceDirectory("", uuid), "agent.sqlite");
+        for (const { uid, count } of await readQueueCounts(path, ids)) queueCounts[uid] = count;
+      }
+      await emit({ id: command.id, ok: true, queueCounts });
+      return;
+    }
     const huddle = huddles.get(command.huddleId);
     if (command.method === "history_preview") {
       const preview = await readConversation(command.huddleId, command.projectUuid, historyPreviewWithMessagePresence);
@@ -712,7 +735,7 @@ function dispatch(line: string): void {
     return;
   }
   if (pending.size >= 1024) { void shutdown(1); return; }
-  track(inLane(lanes, command.huddleId, () => {
+  track(inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : command.huddleId, () => {
     const project = command.method === "history_preview" ? command.projectUuid : command.config?.project_uuid;
     if (project && (command.method === "activate" || command.method === "release" || command.method === "history_preview" || command.method === "tool_result" || command.method === "fork")) {
       return inLane(projectLanes, project, () => execute(command));

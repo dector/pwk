@@ -451,6 +451,25 @@ func (s *Store) attentionHuddles(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
+func (s *Store) queueProjects(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT uid, json_extract(config, '$.project_uuid') FROM huddles
+		WHERE deleted_at IS NULL AND lifecycle = 'started' AND json_extract(config, '$.project_uuid') <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	projects := make(map[string][]string)
+	for rows.Next() {
+		var uid, project string
+		if err := rows.Scan(&uid, &project); err != nil {
+			return nil, err
+		}
+		projects[project] = append(projects[project], uid)
+	}
+	return projects, rows.Err()
+}
+
 func (s *Store) Complete(ctx context.Context, uid string) error {
 	var completed bool
 	return s.db.QueryRowContext(ctx, `

@@ -175,10 +175,29 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
+	status := struct {
 		pidur.HuddleActivity
-		Attention []string `json:"needs_attention"`
-	}{h.engine.HuddleActivity(), attention})
+		Attention   []string        `json:"needs_attention"`
+		QueueCounts *map[string]int `json:"queue_counts,omitempty"`
+	}{HuddleActivity: h.engine.HuddleActivity(), Attention: attention}
+	if engine, ok := h.engine.(interface {
+		QueueCounts(context.Context, map[string][]string) (map[string]int, error)
+	}); ok && r.URL.Query().Get("queue") == "true" {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		projects, err := h.store.queueProjects(ctx)
+		if err == nil {
+			var counts map[string]int
+			counts, err = engine.QueueCounts(ctx, projects)
+			if err == nil && counts != nil {
+				status.QueueCounts = &counts
+			}
+		}
+		if err != nil {
+			slog.Debug("load huddle queue counts", "error", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, status)
 }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request) {

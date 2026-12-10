@@ -1,6 +1,31 @@
+import { Database } from "bun:sqlite";
+import { stat } from "node:fs/promises";
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/pi-durable/storage/sqlite";
 
 type QueueItem = { content: string; version: number; sending: number; submissionId: string | null; recallRequestId: string | null };
+
+// Browse inactive projects without opening a harness or migrating their queue table.
+export async function readQueueCounts(path: string, huddleIds: string[]) {
+  try { await stat(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const db = new Database(path, { readonly: true });
+  try {
+    const columns = db.query<{ name: string }, []>("PRAGMA table_info(pwk_queued_prompts)").all();
+    if (!columns.length) return [];
+    const pending = ["submission_id", "recall_request_id"]
+      .filter((name) => columns.some((column) => column.name === name))
+      .map((name) => ` AND ${name} IS NULL`).join("");
+    return db.query<{ uid: string; count: number }, [string]>(`
+      SELECT huddle_id AS uid, count(*) AS count FROM pwk_queued_prompts
+      WHERE huddle_id IN (SELECT value FROM json_each(?))${pending} GROUP BY huddle_id
+    `).all(JSON.stringify(huddleIds));
+  } finally {
+    db.close();
+  }
+}
 
 export class PromptQueue {
   constructor(private readonly database: SqliteDatabase) {}

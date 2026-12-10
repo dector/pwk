@@ -18,24 +18,25 @@ import (
 )
 
 type command struct {
-	ID              string            `json:"id"`
-	Method          string            `json:"method"`
-	HuddleID        string            `json:"huddleId"`
-	CWD             string            `json:"cwd,omitempty"`
-	Config          *Config           `json:"config,omitempty"`
-	Content         string            `json:"content,omitempty"`
-	RequestID       string            `json:"requestId,omitempty"`
-	EntryID         string            `json:"entryId,omitempty"`
-	Role            string            `json:"role,omitempty"`
-	DestinationID   string            `json:"destinationId,omitempty"`
-	Private         bool              `json:"private,omitempty"`
-	ProjectUUID     string            `json:"projectUuid,omitempty"`
-	QueueOffset     *int              `json:"queueOffset,omitempty"`
-	QueueItemID     string            `json:"queueItemId,omitempty"`
-	QueueVersion    int               `json:"queueVersion,omitempty"`
-	QueueRecall     bool              `json:"queueRecall,omitempty"`
-	QueueSend       bool              `json:"queueSend,omitempty"`
-	RecoveryConfigs map[string]Config `json:"recoveryConfigs,omitempty"`
+	ID              string              `json:"id"`
+	Method          string              `json:"method"`
+	HuddleID        string              `json:"huddleId"`
+	CWD             string              `json:"cwd,omitempty"`
+	Config          *Config             `json:"config,omitempty"`
+	Content         string              `json:"content,omitempty"`
+	RequestID       string              `json:"requestId,omitempty"`
+	EntryID         string              `json:"entryId,omitempty"`
+	Role            string              `json:"role,omitempty"`
+	DestinationID   string              `json:"destinationId,omitempty"`
+	Private         bool                `json:"private,omitempty"`
+	ProjectUUID     string              `json:"projectUuid,omitempty"`
+	QueueProjects   map[string][]string `json:"queueProjects,omitempty"`
+	QueueOffset     *int                `json:"queueOffset,omitempty"`
+	QueueItemID     string              `json:"queueItemId,omitempty"`
+	QueueVersion    int                 `json:"queueVersion,omitempty"`
+	QueueRecall     bool                `json:"queueRecall,omitempty"`
+	QueueSend       bool                `json:"queueSend,omitempty"`
+	RecoveryConfigs map[string]Config   `json:"recoveryConfigs,omitempty"`
 }
 type reply struct {
 	ID              string          `json:"id"`
@@ -50,6 +51,7 @@ type reply struct {
 	ToolResult      *ToolResult     `json:"toolResult"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
 	Queue           *QueueSummary   `json:"queue"`
+	QueueCounts     map[string]int  `json:"queueCounts"`
 	QueuePreviews   []QueuePreview  `json:"queuePreviews"`
 	QueueItem       *QueueItem      `json:"queueItem"`
 	ShellResult     *string         `json:"shellResult"`
@@ -717,6 +719,27 @@ type QueuePreview struct {
 type QueueItem struct {
 	Version int    `json:"version"`
 	Content string `json:"content"`
+}
+
+// QueueCounts reads persisted counts without activating the huddles.
+func (w *Worker) QueueCounts(ctx context.Context, projects map[string][]string) (map[string]int, error) {
+	if len(projects) == 0 {
+		return map[string]int{}, nil
+	}
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	r, err := w.call(ctx, p, command{Method: "queue_counts", QueueProjects: projects})
+	if err != nil {
+		return nil, err
+	}
+	if r.QueueCounts == nil {
+		return nil, &Error{"engine_error", "worker returned no queue counts"}
+	}
+	return r.QueueCounts, nil
 }
 
 // PromptQueue reads the summary or appends a prompt without submitting it to the agent.

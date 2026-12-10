@@ -115,6 +115,7 @@ type model struct {
 	git                gitStatsSelection
 	workingHuddles     map[string]bool
 	failedHuddles      map[string]bool
+	queuedPrompts      map[string]int
 
 	rateLimitTickPending  bool
 	usageLimitTickPending bool
@@ -365,6 +366,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nextHistoryWorkingTick()
 		}
 		m.workingHuddles, m.failedHuddles = msg.huddles, msg.failures
+		if msg.queues != nil {
+			m.queuedPrompts = msg.queues
+		}
 		var newReply, selectionChanged bool
 		if msg.attention != nil {
 			if m.selected < len(m.huddles) {
