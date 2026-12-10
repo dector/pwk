@@ -144,7 +144,7 @@ func TestChatPaletteStyle(t *testing.T) {
 	blank := "┃" + strings.Repeat(" ", menuWidth-2) + "┃"
 	if len(lines) != 11 || !strings.HasPrefix(lines[0], "╭━╾ Huddle ╼") ||
 		!strings.HasPrefix(lines[1], "┃   INPUT") || !strings.HasPrefix(lines[2], "┃   › Notes ›") ||
-		lines[3] != blank || !strings.HasPrefix(lines[4], "┃   TOOLS") || !strings.Contains(lines[6], "Bar ›") || !strings.Contains(lines[7], "Huddle ›") ||
+		lines[3] != blank || !strings.HasPrefix(lines[4], "┃   TOOLS") || !strings.Contains(lines[6], "Panel ›") || !strings.Contains(lines[7], "Huddle ›") ||
 		lines[8] != blank || !strings.Contains(lines[9], "↑/↓ Select · / Search") {
 		t.Fatalf("expected title, grouped actions, and a spaced footer:\n%s", content)
 	}
