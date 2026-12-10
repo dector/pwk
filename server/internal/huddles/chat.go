@@ -25,6 +25,10 @@ type Chat struct {
 	workers        map[string]*workerRun
 	nextConnection uint64
 	closed         bool
+
+	admissionMu sync.Mutex
+	draining    bool
+	inFlight    map[string]int
 }
 
 func RegisterChat(mux *http.ServeMux, store *Store, e Engine) *Chat {
@@ -32,7 +36,51 @@ func RegisterChat(mux *http.ServeMux, store *Store, e Engine) *Chat {
 	mux.HandleFunc("GET /huddles/{uid}/connect", h.connect)
 	return h
 }
+
+// BeginDrain stops admitting chat work without disconnecting viewers.
+func (h *Chat) BeginDrain() {
+	h.admissionMu.Lock()
+	defer h.admissionMu.Unlock()
+	h.draining = true
+}
+
+// ActiveHuddleCount includes work already admitted but not yet reflected in
+// engine state, such as a shell command or a manual worker still starting.
+func (h *Chat) ActiveHuddleCount() int {
+	h.admissionMu.Lock()
+	defer h.admissionMu.Unlock()
+	count := len(h.inFlight)
+	for _, uid := range h.engine.WorkingHuddles() {
+		if h.inFlight[uid] == 0 {
+			count++
+		}
+	}
+	return count
+}
+
+func (h *Chat) admitWork(uid string) (done func()) {
+	h.admissionMu.Lock()
+	defer h.admissionMu.Unlock()
+	if h.draining {
+		return nil
+	}
+	if h.inFlight == nil {
+		h.inFlight = make(map[string]int)
+	}
+	h.inFlight[uid]++
+	return func() {
+		h.admissionMu.Lock()
+		defer h.admissionMu.Unlock()
+		if h.inFlight[uid] == 1 {
+			delete(h.inFlight, uid)
+		} else {
+			h.inFlight[uid]--
+		}
+	}
+}
+
 func (h *Chat) Close() {
+	h.BeginDrain()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
@@ -261,6 +309,13 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	}()
 	// Only started huddles subscribe: subscribing activates the durable conversation.
 	refresh := func() error {
+		if sub == nil {
+			done := h.admitWork(uid)
+			if done == nil {
+				return nil // A refresh must not activate a huddle during shutdown.
+			}
+			defer done()
+		}
 		callCtx, stop := context.WithTimeout(ctx, 60*time.Second)
 		defer stop()
 		unlock, err := h.store.lockHuddle(callCtx, uid)

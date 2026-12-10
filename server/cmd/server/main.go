@@ -34,8 +34,12 @@ func run() error {
 		return fmt.Errorf("invalid PORT %q: must be an integer between 1 and 65535", port)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	finished := make(chan struct{})
+	defer close(finished)
+	ctx := context.Background()
 
 	databasePath := os.Getenv("DATABASE_PATH")
 	if databasePath == "" {
@@ -90,18 +94,50 @@ func run() error {
 			return nil
 		}
 		return err
-	case <-ctx.Done():
-		stop()
+	case <-signals:
 	}
 
-	slog.Info("shutting down server")
+	const gracePeriod = 30 * time.Second
+	deadline := time.Now().Add(gracePeriod)
+	go func() {
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		exitCode := 1
+		select {
+		case sig := <-signals:
+			slog.Warn("forcing server shutdown", "signal", sig)
+			exitCode = 128 + int(sig.(syscall.Signal))
+		case <-timer.C:
+			slog.Warn("server shutdown timed out")
+		case <-finished:
+			return
+		}
+		worker.Kill()
+		os.Exit(exitCode)
+	}()
+
+	chat.BeginDrain()
+	active := chat.ActiveHuddleCount()
+	slog.Info("shutting down server", "active_huddles", active, "grace_period", gracePeriod)
+	shutdownErr := make(chan error, 1)
+	go func() {
+		// Close HTTP listeners now. Shutdown does not close hijacked WebSockets.
+		shutdownErr <- server.Shutdown(context.Background())
+	}()
+
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	// Recheck idle once: worker updates can trail a command acknowledgment,
+	// and connected clients need a chance to receive their final frames.
+	for {
+		<-ticker.C
+		remaining := chat.ActiveHuddleCount()
+		if active == 0 && remaining == 0 {
+			break
+		}
+		active = remaining
+	}
 	chat.Close()
 	_ = worker.Close()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		_ = server.Close()
-		return err
-	}
-	return nil
+	return <-shutdownErr
 }

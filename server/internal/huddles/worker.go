@@ -64,13 +64,13 @@ func (h *Chat) publishWorker(uid string, entry workerEntry) {
 	}
 }
 
-func (h *Chat) admitWorker(ctx context.Context, uid string, cmd chatCommand, send func(any)) {
+func (h *Chat) admitWorker(ctx context.Context, uid string, cmd chatCommand, send func(any), done func()) bool {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	unlock, err := h.store.tryLockHuddle(uid)
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
-		return
+		return false
 	}
 	defer unlock()
 
@@ -84,37 +84,39 @@ func (h *Chat) admitWorker(ctx context.Context, uid string, cmd chatCommand, sen
 		} else {
 			send(workerFrame{Type: "worker", Worker: previous})
 		}
-		return
+		return false
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		send(engineError(cmd.RequestID, err))
-		return
+		return false
 	}
 	if h.closed || h.workers[uid] != nil || slices.Contains(h.engine.WorkingHuddles(), uid) {
 		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "busy", Message: "Huddle is busy"})
-		return
+		return false
 	}
 	parent, err := h.store.Get(ctx, uid)
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
-		return
+		return false
 	}
 	if parent.Lifecycle != "started" || parent.Config == nil {
 		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "Use /start before launching a worker"})
-		return
+		return false
 	}
 	entry, err := h.store.reserveWorker(ctx, uid, cmd.RequestID, prompt)
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
-		return
+		return false
 	}
 	runCtx, stop := context.WithCancel(context.Background())
 	h.workers[uid] = &workerRun{requestID: cmd.RequestID, cancel: stop}
 	h.publishWorker(uid, entry)
 	go func() {
+		defer done()
 		defer stop()
 		h.runWorker(runCtx, parent, entry, true)
 	}()
+	return true
 }
 
 // Delegate runs on behalf of an agent already in a turn. In particular it must

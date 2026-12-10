@@ -152,31 +152,40 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit, set and shell require content; add_tool requires tool; shell requires a non-peek connection and no NUL bytes"})
 			continue
 		}
+		done := h.admitWork(uid)
+		if done == nil {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "server_shutting_down", Message: "Server is shutting down"})
+			continue
+		}
 		if cmd.Type == "worker" || cmd.Type == "cancel_worker" {
 			if peek || content == "" || strings.ContainsRune(content, 0) || cmd.Type == "cancel_worker" && len(cmd.Content) > 256 {
 				send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "worker requires a prompt, or an active request ID to cancel, and a non-peek connection"})
 			} else if cmd.Type == "cancel_worker" {
 				h.cancelWorker(uid, cmd, send)
-			} else {
-				h.admitWorker(ctx, uid, cmd, send)
+			} else if h.admitWorker(ctx, uid, cmd, send, done) {
+				continue // The worker releases admission when its result is persisted.
 			}
+			done()
 			continue
 		}
 		unlock, err := h.store.tryLockHuddle(uid)
 		if err != nil {
+			done()
 			send(engineError(cmd.RequestID, err))
 			continue
 		}
 		if h.workerActive(uid) && cmd.Type != "help" {
 			unlock()
+			done()
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "busy", Message: "A worker is running in this huddle"})
 			continue
 		}
 		// Reserve admission before another draft can be queued.
-		go func(cmd chatCommand) {
+		go func() {
+			defer done()
 			defer unlock()
 			h.processCommand(ctx, uid, cmd, send)
-		}(cmd)
+		}()
 	}
 }
 

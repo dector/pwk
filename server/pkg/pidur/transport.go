@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -86,6 +87,8 @@ func (w *Worker) startLocked() (*process, error) {
 		}
 	}
 	cmd := exec.CommandContext(w.ctx, "bun", "run", w.path)
+	// Let the server coordinate terminal Ctrl+C instead of interrupting Bun too.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Dir = filepath.Dir(w.path)
 	cmd.Env = append(os.Environ(), "ENGINE_DATA_DIR="+w.dataDir)
 	cmd.Stderr = os.Stderr
@@ -281,6 +284,15 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 		return r, nil
 	case <-ctx.Done():
 		return reply{}, ctx.Err()
+	}
+}
+
+// Kill stops the worker without waiting for it to clean up.
+func (w *Worker) Kill() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if p := w.process; p != nil {
+		_ = p.cmd.Process.Kill()
 	}
 }
 
