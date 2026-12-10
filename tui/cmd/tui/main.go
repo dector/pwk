@@ -676,12 +676,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewPrefix, m.noRepoNotice = false, false
 		if m.draftRecovery {
 			switch key {
-			case "v", "N":
+			case "v", "V", "N":
 				return m, nil
 			}
 		}
 		switch key {
-		case "v":
+		case "v", "V":
 			m.viewPrefix = !m.loading && !m.archiving && !m.showArchived && !m.showCompleted
 		case "d", "D":
 			if viewPrefix && !m.loading && !m.archiving {
