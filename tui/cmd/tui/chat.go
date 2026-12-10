@@ -1056,7 +1056,7 @@ func (m model) chatView() tea.View {
 		for _, line := range m.startupBanner(s, mainWidth, room-1) {
 			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
 		}
-		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "")) {
+		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "" || c.huddle.ProjectWarning != "")) {
 			lines = append(lines, "")
 		}
 		if !c.timeline && c.huddle.Lifecycle == "created" {
@@ -1163,6 +1163,9 @@ func (m model) chatView() tea.View {
 			appendLocalEntries(1<<63 - 1)
 			if c.ghost != "" {
 				appendLabeledEntry("[system notice · ghost]", c.ghost)
+			}
+			if c.huddle.ProjectWarning != "" {
+				appendLabeledEntry("[system notice · ghost]", c.huddle.ProjectWarning)
 			}
 		}
 	}

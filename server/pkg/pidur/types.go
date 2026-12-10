@@ -110,6 +110,7 @@ type Config struct {
 	Model         string   `json:"model"`
 	BaseURL       string   `json:"base_url"`
 	CWD           string   `json:"cwd"`
+	ProjectName   string   `json:"project_name,omitempty"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
 	Mode          string   `json:"mode,omitempty"`

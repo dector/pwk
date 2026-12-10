@@ -325,6 +325,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		// Recheck warnings on open without replacing the saved project label.
+		_, huddle.ProjectWarning = huddleProject(huddle.CWD)
 		frame := huddleFrame{Type: "huddle", Huddle: huddle, Preset: previewPreset(huddle)}
 		if huddle.Lifecycle == "created" {
 			frame.Startup = previewStartup(*huddle.Config)

@@ -4,6 +4,7 @@ go 1.27.1
 
 require (
 	github.com/coder/websocket v1.8.15
+	github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/matoous/go-nanoid/v2 v2.1.0
 	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3

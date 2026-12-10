@@ -32,6 +32,7 @@ type Huddle struct {
 	Completed      bool          `json:"completed"`
 	NeedsAttention bool          `json:"needs_attention"`
 	Config         *pidur.Config `json:"config"`
+	ProjectWarning string        `json:"project_warning,omitempty"` // Recomputed on open, not stored.
 	Notices        []Notice      `json:"notices"`
 	CreatedAt      time.Time     `json:"created_at"`
 	UpdatedAt      time.Time     `json:"updated_at"`

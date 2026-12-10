@@ -162,10 +162,18 @@ func (m model) startupBanner(s *screen, width, room int) []string {
 	if motto := m.chat.motto; motto != "" {
 		title += s.mottoColor(" · " + motto)
 	}
-	if !m.kittyLogo || !mascotGraphic.fits(width, room) {
-		return []string{" " + s.brandPurple("✧") + " " + title}
+	project := ""
+	if config := m.chat.huddle.Config; config != nil && config.ProjectName != "" {
+		project = " " + s.muted("Project: "+plain(config.ProjectName))
+		room--
 	}
-	rows := mascotGraphic.slotRows(s, " ", m.kittyLogoReady, m.kittyLogoFailed)
-	rows[len(rows)/2] += " " + title
+	rows := []string{" " + s.brandPurple("✧") + " " + title}
+	if m.kittyLogo && mascotGraphic.fits(width, room) {
+		rows = mascotGraphic.slotRows(s, " ", m.kittyLogoReady, m.kittyLogoFailed)
+		rows[len(rows)/2] += " " + title
+	}
+	if project != "" {
+		rows = append(rows, project)
+	}
 	return rows
 }

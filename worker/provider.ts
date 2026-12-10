@@ -19,7 +19,7 @@ function object(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-async function discoverModel(baseUrl: string, modelId: string): Promise<Record<string, unknown>> {
+async function discoverModel(baseUrl: string, modelId: string) {
   const apiKey = process.env.PWK_PROVIDER_API_KEY;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
@@ -45,11 +45,13 @@ async function discoverModel(baseUrl: string, modelId: string): Promise<Record<s
     let payload: unknown;
     try { payload = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
     catch { throw new ProviderConfigurationError("Model discovery returned invalid JSON"); }
-    const data = object(payload)?.data;
+    const list = object(payload);
+    const data = list?.data;
     if (!Array.isArray(data)) throw new ProviderConfigurationError("Model discovery response must contain a data array");
     const matches = data.map(object).filter((entry) => entry?.id === modelId);
     if (matches.length !== 1) throw new ProviderConfigurationError("Selected model must appear exactly once in provider /models");
-    return matches[0]!;
+    const capabilities = object(object(list?.["ext-ruta"])?.capabilities);
+    return { metadata: matches[0]!, projectTracking: capabilities?.project_tracking === true };
   } catch (error) {
     if (error instanceof ProviderConfigurationError) throw error;
     // Never expose transport messages, URLs, response bodies, or credentials.
@@ -96,9 +98,19 @@ function readRateLimits(headers: Record<string, string>): RateLimitWindow[] {
   });
 }
 
-function observedApi(api: ProviderStreams, observe?: (windows: RateLimitWindow[]) => void, responses = false): ProviderStreams {
+function observedApi(api: ProviderStreams, observe?: (windows: RateLimitWindow[]) => void, responses = false, project?: string): ProviderStreams {
   function withOptions<T extends StreamOptions>(options?: T) {
-    const configured = responses ? responsesOptions(options) : options;
+    let configured: StreamOptions | undefined = responses ? responsesOptions(options) : options;
+    if (project) {
+      const callFetch = configured?.fetch ?? fetch;
+      // Discovery rejects redirects; tagged requests must stay on that endpoint too.
+      const taggedFetch = (...[input, init]: Parameters<typeof fetch>) => callFetch(input, { ...init, redirect: "error" });
+      configured = {
+        ...configured,
+        headers: { ...configured?.headers, "X-Ruta-Project": project },
+        fetch: Object.assign(taggedFetch, { preconnect: callFetch.preconnect }),
+      };
+    }
     if (!observe) return configured;
     const onResponse: NonNullable<StreamOptions["onResponse"]> = async (response, model) => {
       const windows = readRateLimits(response.headers);
@@ -118,9 +130,10 @@ function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-export async function createWorkerModels(config: { provider: string; model: string; base_url: string }, observe?: (windows: RateLimitWindow[]) => void) {
+export async function createWorkerModels(config: { provider: string; model: string; base_url: string; project_name?: string }, observe?: (windows: RateLimitWindow[]) => void) {
   const { provider: providerId, model: modelId, base_url: baseUrl } = config;
-  const metadata = await discoverModel(baseUrl, modelId);
+  const { metadata, projectTracking } = await discoverModel(baseUrl, modelId);
+  const project = projectTracking ? config.project_name : undefined;
   const extension = object(metadata["ext-ruta"]) ?? object(metadata["ext-pproxy"]);
   const endpoints = extension?.supported_endpoints;
   if (!Array.isArray(endpoints) || endpoints.length === 0 || endpoints.some((endpoint) => typeof endpoint !== "string")) {
@@ -160,8 +173,8 @@ export async function createWorkerModels(config: { provider: string; model: stri
       ...(api === "openai-completions" ? { compat: { supportsStore: false, supportsDeveloperRole: false } } : {}),
     }],
     api: {
-      "openai-completions": observedApi(openAICompletionsApi(), observe),
-      "openai-responses": observedApi(openAIResponsesApi(), observe, true),
+      "openai-completions": observedApi(openAICompletionsApi(), observe, false, project),
+      "openai-responses": observedApi(openAIResponsesApi(), observe, true, project),
     },
   }));
   return models;

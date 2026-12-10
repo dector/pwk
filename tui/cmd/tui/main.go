@@ -23,6 +23,7 @@ type huddleConfig struct {
 	Model         string   `json:"model"`
 	BaseURL       string   `json:"base_url"`
 	CWD           string   `json:"cwd"`
+	ProjectName   string   `json:"project_name"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
 	Mode          string   `json:"mode"`
@@ -44,6 +45,7 @@ type huddle struct {
 	Completed      bool           `json:"completed"`
 	NeedsAttention bool           `json:"needs_attention"`
 	Config         *huddleConfig  `json:"config"`
+	ProjectWarning string         `json:"project_warning"`
 	Notices        []systemNotice `json:"notices"`
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`

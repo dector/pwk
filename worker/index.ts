@@ -35,6 +35,7 @@ type Config = {
   model: string;
   base_url: string;
   cwd: string;
+  project_name?: string;
   tools: string[];
   skills: string[];
   mode: "mini" | "normal";
@@ -199,13 +200,17 @@ async function activate(command: Command): Promise<Huddle> {
 function parseConfig(input: unknown): Config {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
   const value = input as Record<string, unknown>;
-  const keys = ["provider", "model", "base_url", "cwd", "tools", "skills", "mode", "system_prompt", "thinking_level"];
+  const keys = ["provider", "model", "base_url", "cwd", "project_name", "tools", "skills", "mode", "system_prompt", "thinking_level"];
   if (Object.keys(value).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
   for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
     if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
   }
   if (value.provider !== providerId || !thinkingLevels.includes(value.thinking_level as ModelThinkingLevel)) throw new CommandError("configuration", "Unsupported provider or thinking level");
   if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
+  const project = value.project_name;
+  if (project !== undefined && (typeof project !== "string" || !project.length || project.length > 64 || /[^A-Za-z0-9._-]/.test(project))) {
+    throw new CommandError("configuration", "Invalid project_name");
+  }
   let url: URL;
   try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new CommandError("configuration", "base_url must be an HTTP(S) URL without credentials, query, or fragment");

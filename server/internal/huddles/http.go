@@ -88,11 +88,14 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	if input.Preset == "basic" {
 		config = withBasicPreset(config)
 	}
+	project, warning := huddleProject(cwd)
+	config.ProjectName = project
 	huddle, err := h.store.Create(r.Context(), title, cwd, config)
 	if err != nil {
 		internalError(w, err)
 		return
 	}
+	huddle.ProjectWarning = warning
 	w.Header().Set("Location", "/huddles/"+huddle.UID)
 	writeJSON(w, http.StatusCreated, huddle)
 }
