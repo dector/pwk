@@ -11,7 +11,6 @@ import (
 
 const (
 	sidebarMinimumWidth = 75
-	sidebarMetadataRows = 4
 	sidebarSkillsLabel  = "Skills"
 	sidebarValueWidth   = huddleSidebarWidth - 1 - len("Context") // Longest metadata label.
 	sidebarTitleGap     = 1
@@ -97,6 +96,13 @@ func (c *chatScreen) sidebarTitleLine(s *screen, title string, top, dim bool) st
 	return strings.Repeat(" ", sidebarTitleLeft) + band + right
 }
 
+func (c *chatScreen) sidebarMetadataHeight() int {
+	if c.visibleSessionUsage() != nil {
+		return 6
+	}
+	return 4
+}
+
 func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 	f := sidebarFooter{buttonRow: room - 1, modelRow: room - 1}
 	if room <= 0 {
@@ -108,7 +114,7 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 		f.buttonRow = -1
 		return f
 	}
-	topRows := headingRows + sidebarMetadataRows
+	topRows := headingRows + c.sidebarMetadataHeight()
 	// Reserve the button's row regardless of focus so the stats don't jump.
 	bottom := room
 	if room >= topRows+2 {
@@ -137,7 +143,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 		return sidebarFooter{}, perch
 	}
 	footer := m.chat.sidebarFooter(room)
-	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - sidebarMetadataRows
+	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - m.chat.sidebarMetadataHeight()
 	shift := 0
 	if perch {
 		// Clear enough room for the fantail below the footer.
@@ -158,15 +164,17 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 
 func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 	c := m.chat
-	metadata := c.huddleSidebar(s)
+	metadataTop := len(footer.title) + sidebarTitleGap
+	limitRoom := max(0, footer.buttonRow-metadataTop-c.sidebarMetadataHeight())
 	limits := c.sidebarRateLimitRows(s, time.Now())
+	metadata := c.huddleSidebar(s, limits[:min(limitRoom, len(limits))])
 	var git [sidebarGitHeight]string
 	if footer.hasGit {
 		git = c.git.stats.sidebarRows(s)
 	}
 	rows := make([]string, room)
 	for row := range rows {
-		metadataRow := row - len(footer.title) - sidebarTitleGap
+		metadataRow := row - metadataTop
 		switch {
 		case row < len(footer.title):
 			rows[row] = c.sidebarTitleLine(s, footer.title[row], row == 0, m.terminalBlurred)
@@ -185,8 +193,6 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 			rows[row] = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
 		case metadataRow < len(metadata):
 			rows[row] = metadata[metadataRow]
-		case row < footer.buttonRow && metadataRow-len(metadata) < len(limits):
-			rows[row] = limits[metadataRow-len(metadata)]
 		}
 	}
 	return rows

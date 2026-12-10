@@ -1,4 +1,4 @@
-import type { ConversationView, LiveState } from "@earendil-works/pi-durable";
+import { UsageDoc, type ConversationView, type LiveState, type UsageState } from "@earendil-works/pi-durable";
 
 export type ToolCall = {
   id: string;
@@ -10,9 +10,10 @@ export type ToolCall = {
 };
 export type Message = { id: string; role: "user" | "assistant" | "tool" | "shell"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
 export type ContextUsage = { tokens: number; contextWindow: number };
+export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
 export type RateLimits = { model: string; windows: RateLimitWindow[] };
-export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; rateLimits?: RateLimits; finishedReplyId?: number };
+export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; finishedReplyId?: number };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
@@ -72,6 +73,24 @@ function latestActivity(content: unknown): Message["latestActivity"] {
     if (part.type === "toolCall" && typeof part.id === "string" && typeof part.name === "string") return "tool";
   }
   return undefined;
+}
+
+function sessionUsage(view: ConversationView): SessionUsage | undefined {
+  // Use the durable ledger, not the bounded transcript window. It also counts
+  // tool rounds and compaction calls that aren't shown as chat replies.
+  const usage = view.docs[UsageDoc.definition.kind] as UsageState | undefined;
+  let input = 0;
+  let output = 0;
+  let cacheRead = 0;
+  for (const model of Object.values(usage?.models ?? {})) {
+    // Pi separates uncached input, cache reads and cache writes.
+    input += model.input + model.cacheRead + model.cacheWrite;
+    output += model.output;
+    cacheRead += model.cacheRead;
+  }
+  if (input === 0 && output === 0) return undefined;
+  // Pi's OpenAI adapters normalize missing cache counters to zero.
+  return { input, output, cacheRead: cacheRead > 0 ? cacheRead : undefined };
 }
 
 export function snapshot(view: ConversationView, contextUsage?: ContextUsage): State {
@@ -155,6 +174,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
     messages: messages.slice(-MAX_MESSAGES),
     status: live?.run ? "running" : failed ? "failed" : "idle",
     contextUsage,
+    sessionUsage: sessionUsage(view),
     finishedReplyId,
   };
   if (state.status === "failed" && failure) {

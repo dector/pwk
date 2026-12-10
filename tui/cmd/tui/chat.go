@@ -29,6 +29,11 @@ type contextUsage struct {
 	Tokens        int64 `json:"tokens"`
 	ContextWindow int64 `json:"contextWindow"`
 }
+type sessionUsage struct {
+	Input     int64  `json:"input"`
+	Output    int64  `json:"output"`
+	CacheRead *int64 `json:"cacheRead"`
+}
 type chatState struct {
 	FinishedReplyID       uint64        `json:"finishedReplyId"`
 	Messages              []chatMessage `json:"messages"`
@@ -36,6 +41,7 @@ type chatState struct {
 	Error                 string        `json:"error"`
 	UsageLimitResetAtUnix int64         `json:"usageLimitResetAtUnix"`
 	ContextUsage          *contextUsage `json:"contextUsage"`
+	SessionUsage          *sessionUsage `json:"sessionUsage"`
 	RateLimits            *rateLimits   `json:"rateLimits"`
 }
 type helpCommand struct {
@@ -922,9 +928,16 @@ func sidebarCWD(cwd string) string {
 	return "~/" + path
 }
 
-func (c *chatScreen) huddleSidebar(s *screen) [sidebarMetadataRows]string {
+func (c *chatScreen) visibleSessionUsage() *sessionUsage {
+	if c.huddle.Lifecycle == "created" || c.huddle.Lifecycle == "preview" {
+		return nil
+	}
+	return c.state.SessionUsage
+}
+
+func (c *chatScreen) huddleSidebar(s *screen, limits []string) []string {
 	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
-	field := func(label, value string) string {
+	field := func(label, value string, labelStyle func(string) string) string {
 		if value == "" {
 			value = "—"
 		}
@@ -933,7 +946,7 @@ func (c *chatScreen) huddleSidebar(s *screen) [sidebarMetadataRows]string {
 		if s.styled {
 			value = valueStyle.Styled(value)
 		}
-		return padding + value + " " + s.muted(label)
+		return padding + value + " " + labelStyle(label)
 	}
 	var skills string
 	if config := c.huddle.Config; config != nil {
@@ -946,12 +959,23 @@ func (c *chatScreen) huddleSidebar(s *screen) [sidebarMetadataRows]string {
 	if u := c.visibleContextUsage(); u != nil {
 		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), u.percent())
 	}
-	return [sidebarMetadataRows]string{
-		field("ID", c.huddle.UID),
-		field("Cwd", sidebarCWD(c.huddle.CWD)),
-		field("Context", usage),
-		field(sidebarSkillsLabel, skills),
+	rows := []string{
+		field("ID", c.huddle.UID, s.muted),
+		field("Cwd", sidebarCWD(c.huddle.CWD), s.muted),
+		field(sidebarSkillsLabel, skills, s.muted),
 	}
+	rows = append(rows, limits...)
+	rows = append(rows, field("Context", usage, s.bold))
+	if u := c.visibleSessionUsage(); u != nil {
+		tokens := fmt.Sprintf("↑ %s  ↓ %s", compactTokens(u.Input), compactTokens(u.Output))
+		var cache string
+		if u.CacheRead != nil && u.Input > 0 && *u.CacheRead >= 0 && *u.CacheRead <= u.Input {
+			miss := 100 * float64(u.Input-*u.CacheRead) / float64(u.Input)
+			cache = fmt.Sprintf("↺ %s · %.0f%% miss", compactTokens(*u.CacheRead), miss)
+		}
+		rows = append(rows, field("Tokens", tokens, s.bold), field("Cache", cache, s.bold))
+	}
+	return rows
 }
 
 func (m model) chatView() tea.View {

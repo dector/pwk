@@ -60,6 +60,12 @@ type ContextUsage struct {
 	ContextWindow int64 `json:"contextWindow"`
 }
 
+type SessionUsage struct {
+	Input     int64  `json:"input"`
+	Output    int64  `json:"output"`
+	CacheRead *int64 `json:"cacheRead,omitempty"`
+}
+
 type RateLimitWindow struct {
 	UsedPercent   float64 `json:"usedPercent"`
 	WindowMinutes int     `json:"windowMinutes"`
@@ -78,6 +84,7 @@ type State struct {
 	Error                 string        `json:"error,omitempty"`
 	UsageLimitResetAtUnix int64         `json:"usageLimitResetAtUnix,omitempty"`
 	ContextUsage          *ContextUsage `json:"contextUsage,omitempty"`
+	SessionUsage          *SessionUsage `json:"sessionUsage,omitempty"`
 	RateLimits            *RateLimits   `json:"rateLimits,omitempty"`
 }
 
