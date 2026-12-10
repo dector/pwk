@@ -445,9 +445,12 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.git.stop()
 				gitRefresh = m.loadSidebarGit()
 			}
-			for i := range m.huddles {
-				if m.huddles[i].UID == e.Huddle.UID {
-					m.huddles[i] = e.Huddle
+			for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
+				for i := range huddles {
+					if huddles[i].UID == e.Huddle.UID {
+						huddles[i] = e.Huddle
+						break
+					}
 				}
 			}
 		case "snapshot", "update":
@@ -834,8 +837,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.disconnect()
 		m.chat = nil
 		if m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty || m.inActiveView() {
-			// Chat can change the huddle's lifecycle, attention, or draft status.
 			return m.refreshHistory()
+		}
+		if m.inCurrentHistory() && m.err == nil && !m.loading {
+			m.applyHistoryFilter()
 		}
 		cmd := m.loadHistorySelection()
 		return m, cmd

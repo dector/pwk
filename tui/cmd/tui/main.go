@@ -64,10 +64,12 @@ type model struct {
 	serverURL          string
 	client             *http.Client
 	huddles            []huddle
-	activeCandidates   []huddle // Before the attention/draft filter.
+	historyCandidates  []huddle // After repo/headless filtering, before attention and drafts.
 	showArchived       bool
 	showCompleted      bool
 	showActiveOnly     bool
+	draftsOnly         bool
+	includeDraftOnly   bool
 	showHeadless       bool
 	headlessOnly       bool
 	repoRoot           string
@@ -179,7 +181,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if result, ok := msg.(draftSyncResult); ok {
 		m.finishDraftSync(result)
-		if m.chat == nil && m.err == nil && !m.loading && m.inActiveView() && m.applyActiveFilter() {
+		if m.chat == nil && m.err == nil && !m.loading && m.inCurrentHistory() && m.applyHistoryFilter() {
 			cmd := m.loadHistorySelection()
 			return m, cmd
 		}
@@ -340,15 +342,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				h := m.huddles[m.selected]
 				newReply = msg.attention[h.UID] && !h.NeedsAttention
 			}
-			huddles := m.huddles
-			if m.inActiveView() {
-				huddles = m.activeCandidates
-			}
-			for i := range huddles {
-				huddles[i].NeedsAttention = msg.attention[huddles[i].UID]
+			for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
+				for i := range huddles {
+					huddles[i].NeedsAttention = msg.attention[huddles[i].UID]
+				}
 			}
 			if m.err == nil && !m.loading && m.inActiveView() {
-				selectionChanged = m.applyActiveFilter()
+				selectionChanged = m.applyHistoryFilter()
 			}
 		}
 		var refresh tea.Cmd
@@ -480,10 +480,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form.err = msg.err
 		if msg.err == nil {
 			m.form, m.err = nil, nil
-			if !m.inActiveView() && m.includesHuddle(msg.huddle) {
-				m.huddles = slices.Insert(m.huddles, 0, msg.huddle)
-				m.selected = 0
-				m.keepSelectionVisible()
+			if m.includesHuddle(msg.huddle) {
+				if m.historyCandidates == nil {
+					m.historyCandidates = m.huddles
+				}
+				m.historyCandidates = slices.Insert(m.historyCandidates, 0, msg.huddle)
+				m.setHistoryList(m.visibleHistoryHuddles(), msg.huddle.UID)
 			}
 			return m.openHuddle(msg.huddle)
 		}
@@ -524,7 +526,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c := m.chat; c != nil && c.huddle.UID == msg.huddle.UID {
 			c.huddle.Title, c.huddle.UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
 		}
-		for _, huddles := range [][]huddle{m.huddles, m.activeCandidates} {
+		for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
 			for i := range huddles {
 				if huddles[i].UID == msg.huddle.UID {
 					huddles[i].Title, huddles[i].UpdatedAt = msg.huddle.Title, msg.huddle.UpdatedAt
@@ -583,7 +585,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.draftRecovery = len(msg.huddles) > 0
 		}
-		m.activeCandidates = nil
+		m.historyCandidates = nil
 		if msg.err == nil || m.draftRecovery {
 			uid := m.selectUID
 			if uid == "" {
@@ -593,9 +595,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.draftRecovery {
 				huddles = slices.DeleteFunc(huddles, func(h huddle) bool { return !m.includesHuddle(h) })
 			}
-			if m.inActiveView() {
-				m.activeCandidates = huddles
-				huddles = m.activeHuddles()
+			if m.inCurrentHistory() {
+				m.historyCandidates = huddles
+				huddles = m.visibleHistoryHuddles()
 			}
 			m.setHistoryList(huddles, uid)
 			m.selectUID = ""
@@ -652,6 +654,22 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch key {
 		case "v":
 			m.viewPrefix = !m.loading && !m.archiving && !m.showArchived && !m.showCompleted
+		case "d", "D":
+			if viewPrefix && !m.loading && !m.archiving {
+				if key == "d" {
+					m.draftsOnly = !m.draftsOnly
+				} else {
+					m.includeDraftOnly = m.draftsOnly || !m.includeDraftOnly
+					m.draftsOnly = false
+				}
+				if m.err != nil {
+					return m.refreshHistory()
+				}
+				if m.applyHistoryFilter() {
+					cmd := m.loadHistorySelection()
+					return m, cmd
+				}
+			}
 		case "a":
 			if viewPrefix && !m.loading && !m.archiving {
 				m.showActiveOnly = !m.showActiveOnly

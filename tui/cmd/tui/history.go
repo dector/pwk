@@ -264,8 +264,12 @@ func (m *model) setHistoryList(huddles []huddle, selectedUID string) {
 	m.keepSelectionVisible()
 }
 
+func (m model) inCurrentHistory() bool {
+	return !m.showArchived && !m.showCompleted && !m.draftRecovery
+}
+
 func (m model) inActiveView() bool {
-	return m.showActiveOnly && !m.showArchived && !m.showCompleted && !m.draftRecovery
+	return m.showActiveOnly && m.inCurrentHistory()
 }
 
 func (m model) includesHuddle(h huddle) bool {
@@ -282,10 +286,29 @@ func (m model) includesHuddle(h huddle) bool {
 	}
 }
 
-func (m model) activeHuddles() []huddle {
+func (m model) historyDraftText(uid string) string {
+	if c := m.drafts[uid]; c != nil {
+		return c.draft
+	}
+	return m.savedDrafts[uid]
+}
+
+func (h huddle) unstarted() bool {
+	return h.Lifecycle == "created" || h.Lifecycle == "preview"
+}
+
+func (m model) visibleHistoryHuddles() []huddle {
 	var visible []huddle
-	for _, h := range m.activeCandidates {
-		if h.NeedsAttention || m.savedDrafts[h.UID] != "" {
+	for _, h := range m.historyCandidates {
+		hasDraft := strings.TrimSpace(m.historyDraftText(h.UID)) != ""
+		if m.draftsOnly {
+			if !hasDraft {
+				continue
+			}
+		} else if hasDraft && h.unstarted() && !m.includeDraftOnly {
+			continue
+		}
+		if !m.inActiveView() || h.NeedsAttention || hasDraft {
 			visible = append(visible, h)
 		}
 	}
@@ -293,9 +316,9 @@ func (m model) activeHuddles() []huddle {
 }
 
 // Keep the same huddle selected when a poll adds or removes other rows.
-func (m *model) applyActiveFilter() bool {
+func (m *model) applyHistoryFilter() bool {
 	uid := m.selectedHuddleUID()
-	m.setHistoryList(m.activeHuddles(), uid)
+	m.setHistoryList(m.visibleHistoryHuddles(), uid)
 	if m.menuUID != "" && !m.archiving && m.selectedHuddleUID() != m.menuUID {
 		m.closeHuddleMenu()
 	}
@@ -311,7 +334,7 @@ func (m model) refreshHistory() (tea.Model, tea.Cmd) {
 
 func (m model) switchHistory(archived, completed bool) (tea.Model, tea.Cmd) {
 	m.showArchived, m.showCompleted = archived, completed
-	m.huddles, m.activeCandidates, m.selected, m.offset = nil, nil, 0, 0
+	m.huddles, m.historyCandidates, m.selected, m.offset = nil, nil, 0, 0
 	return m.refreshHistory()
 }
 
@@ -336,7 +359,19 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 	case m.showAllRepos:
 		detail = "All active huddles"
 	}
-	if !m.draftRecovery && !m.showArchived && !m.showCompleted {
+	if m.inCurrentHistory() {
+		var drafts string
+		if m.draftsOnly {
+			drafts = "Drafts only"
+		} else if m.includeDraftOnly {
+			drafts = "Including draft-only huddles"
+		}
+		if drafts != "" {
+			if detail != "" {
+				drafts += " · " + detail
+			}
+			detail = drafts
+		}
 		var scope string
 		if m.headlessOnly {
 			scope = "Headless only"
@@ -458,10 +493,17 @@ func (m model) historyView() tea.View {
 		s.line(line + previewLine)
 	}
 	views := ""
-	if !m.loading && !m.draftRecovery && !m.showArchived && !m.showCompleted {
-		views = "va view active"
+	if !m.loading && m.inCurrentHistory() {
+		views = "vd drafts only · vD show draft-only"
+		if m.draftsOnly {
+			views = "vd exit drafts · vD show mixed"
+		} else if m.includeDraftOnly {
+			views = "vd drafts only · vD hide draft-only"
+		}
 		if m.inActiveView() {
-			views = "va full list"
+			views += " · va full list"
+		} else {
+			views += " · va view active"
 		}
 		if m.inRepoView() {
 			views += " · vr view all"
@@ -471,7 +513,7 @@ func (m model) historyView() tea.View {
 		views += " · vh headless only · vH mixed"
 	}
 	if m.viewPrefix {
-		s.line(s.muted("vh headless only · vH mixed · va attention · vr repo · vc completed · vA archived"))
+		s.line(s.muted("vd drafts only · vD toggle draft-only · vh headless only · vH mixed · va attention · vr repo · vc completed · vA archived"))
 	} else if m.noRepoNotice {
 		s.line(s.muted("Not in a Git repository"))
 	} else if hasSelection && m.draftRecovery {
@@ -566,7 +608,9 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 	} else if m.inRepoView() {
 		lines[0] = s.bold("No huddles in this repository")
 	}
-	if !m.showArchived && !m.showCompleted && m.headlessOnly {
+	if m.inCurrentHistory() && m.draftsOnly {
+		lines = []string{s.bold("No drafts match this view"), hint("vd", "exit drafts"), hint("vD", "show mixed list")}
+	} else if m.inCurrentHistory() && m.headlessOnly {
 		lines[0] = s.bold("No headless huddles match this view")
 	}
 	lines = lines[:min(rows, len(lines))]
@@ -597,12 +641,16 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 		if item.Headless {
 			title = "[Headless] " + title
 		}
+		hasDraft := strings.TrimSpace(m.historyDraftText(item.UID)) != ""
+		if hasDraft && item.unstarted() {
+			title = "[Draft] " + title
+			hasDraft = false // The label replaces the draft marker for these rows.
+		}
 		date := ""
 		if l.listWidth >= 28 && !item.CreatedAt.IsZero() {
 			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
-		hasDraft := m.savedDrafts[item.UID] != ""
 		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft))
 		if l.entryRows > 1 {
 			clock := ""
@@ -709,12 +757,7 @@ const (
 )
 
 func (m model) historyPreviewLines(s *screen, width, rows int, wide bool) []string {
-	uid := m.selectedHuddleUID()
-	text := m.savedDrafts[uid]
-	if c := m.drafts[uid]; c != nil {
-		text = c.draft
-	}
-	draft := draftPreviewLines(text, width)
+	draft := draftPreviewLines(m.historyDraftText(m.selectedHuddleUID()), width)
 	if len(draft) == 0 {
 		if m.draftRecovery {
 			return nil
