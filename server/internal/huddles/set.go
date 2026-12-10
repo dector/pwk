@@ -32,8 +32,13 @@ const setUsage = "Usage: /set model <model>; /set default; /set reason <off|mini
 
 const invalidSettingsModel = "model must be 1–512 bytes without control characters"
 
+// The UI displays provider/model, but the provider expects just the model ID.
+func normalizeModelID(model string) string {
+	return strings.TrimPrefix(model, "pwk/")
+}
+
 func validSettingsModel(model string) bool {
-	return len(model) > 0 && len(model) <= 512 && strings.IndexFunc(model, unicode.IsControl) < 0
+	return strings.TrimSpace(model) != "" && len(model) <= 512 && strings.IndexFunc(model, unicode.IsControl) < 0
 }
 
 func validThinkingLevel(level string) bool {
@@ -63,11 +68,11 @@ func parseSettings(content string, old pidur.Config) (pidur.Config, bool, error)
 	next := old
 	switch {
 	case len(fields) == 3 && fields[1] == "model":
-		next.Model = fields[2]
+		next.Model = normalizeModelID(fields[2])
 	case len(fields) == 3 && fields[1] == "reason":
 		next.ThinkingLevel = fields[2]
 	case len(fields) == 4 && fields[1] == "mod":
-		next.Model, next.ThinkingLevel = fields[2], fields[3]
+		next.Model, next.ThinkingLevel = normalizeModelID(fields[2]), fields[3]
 	default:
 		return invalid()
 	}

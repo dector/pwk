@@ -72,9 +72,12 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "preset must be bare or basic")
 		return
 	}
-	if input.Model != "" && !validSettingsModel(input.Model) {
-		writeError(w, http.StatusBadRequest, invalidSettingsModel)
-		return
+	if input.Model != "" {
+		input.Model = normalizeModelID(input.Model)
+		if !validSettingsModel(input.Model) {
+			writeError(w, http.StatusBadRequest, invalidSettingsModel)
+			return
+		}
 	}
 	if input.ThinkingLevel != "" && !validThinkingLevel(input.ThinkingLevel) {
 		writeError(w, http.StatusBadRequest, "thinking_level must be off, minimal, low, medium, high, xhigh, or max")

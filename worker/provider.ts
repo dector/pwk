@@ -9,9 +9,11 @@ export const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", 
 export class ProviderConfigurationError extends Error {}
 
 export function defaultModelConfig() {
+  const model = process.env.PWK_MODEL?.trim() || "cheff";
+  const prefix = `${providerId}/`;
   return {
     provider: providerId,
-    model: process.env.PWK_MODEL?.trim() || "cheff",
+    model: model.startsWith(prefix) ? model.slice(prefix.length) : model,
     base_url: (process.env.PWK_PROVIDER_BASE_URL?.trim() || "http://127.0.0.1:23162/v1").replace(/\/+$/, ""),
   };
 }
