@@ -1,33 +1,90 @@
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/pi-durable/storage/sqlite";
 
+type QueueItem = { content: string; version: number; sending: number; submissionId: string | null };
+
 export class PromptQueue {
   constructor(private readonly database: SqliteDatabase) {}
 
   async initialize(): Promise<void> {
-    await this.database.exec(`
-      CREATE TABLE IF NOT EXISTS pwk_queued_prompts (
-        position INTEGER PRIMARY KEY,
-        huddle_id TEXT NOT NULL,
-        request_id TEXT NOT NULL,
-        parent_request_id TEXT,
-        content TEXT NOT NULL,
-        UNIQUE (huddle_id, request_id),
-        FOREIGN KEY (huddle_id, parent_request_id) REFERENCES pwk_queued_prompts (huddle_id, request_id)
-      );
-      CREATE INDEX IF NOT EXISTS pwk_queued_prompts_order ON pwk_queued_prompts (huddle_id, position);
-    `);
+    await this.database.transaction(async (tx) => {
+      await tx.exec(`
+        CREATE TABLE IF NOT EXISTS pwk_queued_prompts (
+          position INTEGER PRIMARY KEY,
+          huddle_id TEXT NOT NULL,
+          request_id TEXT NOT NULL,
+          parent_request_id TEXT,
+          content TEXT NOT NULL,
+          UNIQUE (huddle_id, request_id),
+          FOREIGN KEY (huddle_id, parent_request_id) REFERENCES pwk_queued_prompts (huddle_id, request_id)
+        );
+        CREATE INDEX IF NOT EXISTS pwk_queued_prompts_order ON pwk_queued_prompts (huddle_id, position);
+      `);
+      const columns = await tx.all<{ name: string }>("PRAGMA table_info(pwk_queued_prompts)");
+      if (!columns.some(({ name }) => name === "version")) {
+        await tx.exec(`
+          ALTER TABLE pwk_queued_prompts ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+          ALTER TABLE pwk_queued_prompts ADD COLUMN original_content TEXT;
+          ALTER TABLE pwk_queued_prompts ADD COLUMN sending INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE pwk_queued_prompts ADD COLUMN submission_id TEXT;
+        `);
+      }
+    });
   }
 
   async summary(huddleId: string, db: SqliteExecutor = this.database) {
-    const row = await db.get<{ count: number }>("SELECT count(*) AS count FROM pwk_queued_prompts WHERE huddle_id = ?", huddleId);
+    const row = await db.get<{ count: number }>(`
+      SELECT count(*) AS count FROM pwk_queued_prompts WHERE huddle_id = ? AND submission_id IS NULL
+    `, huddleId);
     return { count: row?.count ?? 0, autoAdvance: false };
   }
 
-  async previews(huddleId: string, offset: number): Promise<string[]> {
-    const rows = await this.database.all<{ content: string }>(`
-      SELECT content FROM pwk_queued_prompts WHERE huddle_id = ? ORDER BY position LIMIT 10 OFFSET ?
+  async previews(huddleId: string, offset: number) {
+    const rows = await this.database.all<{ id: string; content: string; version: number }>(`
+      SELECT request_id AS id, content, version FROM pwk_queued_prompts
+      WHERE huddle_id = ? AND submission_id IS NULL ORDER BY position LIMIT 10 OFFSET ?
     `, huddleId, offset);
-    return rows.map(({ content }) => Array.from(content.trim().replace(/\s+/gu, " ")).slice(0, 512).join(""));
+    return rows.map(({ id, version, content }) => ({
+      id, version, preview: Array.from(content.trim().replace(/\s+/gu, " ")).slice(0, 512).join(""),
+    }));
+  }
+
+  async item(huddleId: string, id: string, db: SqliteExecutor = this.database): Promise<QueueItem | undefined> {
+    return db.get<QueueItem>(`
+      SELECT content, version, sending, submission_id AS submissionId FROM pwk_queued_prompts WHERE huddle_id = ? AND request_id = ?
+    `, huddleId, id);
+  }
+
+  async edit(huddleId: string, id: string, version: number, content: string) {
+    return this.database.transaction(async (tx) => {
+      const item = await this.item(huddleId, id, tx);
+      if (!item || item.submissionId) return "not_found";
+      if (item.sending) return "busy";
+      if (item.version === version + 1 && item.content === content) return; // Retry after a lost reply.
+      if (item.version !== version) return "queue_conflict";
+      await tx.run(`
+        UPDATE pwk_queued_prompts SET original_content = coalesce(original_content, content), content = ?, version = version + 1
+        WHERE huddle_id = ? AND request_id = ?
+      `, content, huddleId, id);
+    });
+  }
+
+  async reserveSend(huddleId: string, id: string, version: number) {
+    return this.database.transaction(async (tx) => {
+      const item = await this.item(huddleId, id, tx);
+      if (!item) return "not_found";
+      if (item.submissionId) return item;
+      if (item.version !== version) return "queue_conflict";
+      // Keep the text frozen across a lost admission response. A retry uses the same durable submission key.
+      await tx.run("UPDATE pwk_queued_prompts SET sending = 1 WHERE huddle_id = ? AND request_id = ?", huddleId, id);
+      return item;
+    });
+  }
+
+  async finishSend(huddleId: string, id: string, submissionId: string | null) {
+    // Keep sent rows as idempotency records and to preserve the parent links.
+    await this.database.run(`
+      UPDATE pwk_queued_prompts SET sending = 0, submission_id = ? WHERE huddle_id = ? AND request_id = ?
+    `, submissionId, huddleId, id);
   }
 
   async append(huddleId: string, requestId: string, content: string) {
@@ -37,9 +94,9 @@ export class PromptQueue {
         VALUES (?, ?, (SELECT request_id FROM pwk_queued_prompts WHERE huddle_id = ? ORDER BY position DESC LIMIT 1), ?)
         ON CONFLICT (huddle_id, request_id) DO NOTHING
       `, huddleId, requestId, huddleId, content);
-      const saved = await tx.get<{ content: string }>(
-        "SELECT content FROM pwk_queued_prompts WHERE huddle_id = ? AND request_id = ?", huddleId, requestId,
-      );
+      const saved = await tx.get<{ content: string }>(`
+        SELECT coalesce(original_content, content) AS content FROM pwk_queued_prompts WHERE huddle_id = ? AND request_id = ?
+      `, huddleId, requestId);
       if (saved?.content !== content) return;
       return this.summary(huddleId, tx);
     });

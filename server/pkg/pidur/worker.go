@@ -31,6 +31,9 @@ type command struct {
 	Private         bool              `json:"private,omitempty"`
 	ProjectUUID     string            `json:"projectUuid,omitempty"`
 	QueueOffset     *int              `json:"queueOffset,omitempty"`
+	QueueItemID     string            `json:"queueItemId,omitempty"`
+	QueueVersion    int               `json:"queueVersion,omitempty"`
+	QueueSend       bool              `json:"queueSend,omitempty"`
 	RecoveryConfigs map[string]Config `json:"recoveryConfigs,omitempty"`
 }
 type reply struct {
@@ -46,7 +49,8 @@ type reply struct {
 	ToolResult      *ToolResult     `json:"toolResult"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
 	Queue           *QueueSummary   `json:"queue"`
-	QueuePreviews   []string        `json:"queuePreviews"`
+	QueuePreviews   []QueuePreview  `json:"queuePreviews"`
+	QueueItem       *QueueItem      `json:"queueItem"`
 	ShellResult     *string         `json:"shellResult"`
 	ForkDraft       *string         `json:"forkDraft"`
 	RecoveryHuddles []string        `json:"recoveryHuddles"`
@@ -703,6 +707,17 @@ type QueueSummary struct {
 	AutoAdvance bool `json:"autoAdvance"`
 }
 
+type QueuePreview struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	Preview string `json:"preview"`
+}
+
+type QueueItem struct {
+	Version int    `json:"version"`
+	Content string `json:"content"`
+}
+
 // PromptQueue reads the summary or appends a prompt without submitting it to the agent.
 func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, content string) (QueueSummary, error) {
 	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, RequestID: requestID, Content: content})
@@ -715,7 +730,7 @@ func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, co
 	return *r.Queue, nil
 }
 
-func (w *Worker) QueuePreviews(ctx context.Context, id, projectUUID string, offset int) ([]string, error) {
+func (w *Worker) QueuePreviews(ctx context.Context, id, projectUUID string, offset int) ([]QueuePreview, error) {
 	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, QueueOffset: &offset})
 	if err != nil {
 		return nil, err
@@ -724,6 +739,30 @@ func (w *Worker) QueuePreviews(ctx context.Context, id, projectUUID string, offs
 		return nil, &Error{"engine_error", "worker returned invalid queue previews"}
 	}
 	return r.QueuePreviews, nil
+}
+
+func (w *Worker) QueueItem(ctx context.Context, id, projectUUID, itemID string) (QueueItem, error) {
+	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, QueueItemID: itemID})
+	if err != nil {
+		return QueueItem{}, err
+	}
+	if r.QueueItem == nil || r.QueueItem.Version < 1 {
+		return QueueItem{}, &Error{"engine_error", "worker returned an invalid queued prompt"}
+	}
+	return *r.QueueItem, nil
+}
+
+func (w *Worker) ChangeQueueItem(ctx context.Context, id, projectUUID, itemID string, version int, content string, send bool) (QueueSummary, string, error) {
+	r, err := w.promptQueue(ctx, command{
+		HuddleID: id, ProjectUUID: projectUUID, QueueItemID: itemID, QueueVersion: version, Content: content, QueueSend: send,
+	})
+	if err != nil {
+		return QueueSummary{}, "", err
+	}
+	if r.Queue == nil || r.Queue.Count < 0 || send && r.SubmissionID == "" {
+		return QueueSummary{}, "", &Error{"engine_error", "worker returned an invalid queue result"}
+	}
+	return *r.Queue, r.SubmissionID, nil
 }
 
 func (w *Worker) promptQueue(ctx context.Context, cmd command) (reply, error) {

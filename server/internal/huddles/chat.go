@@ -112,13 +112,24 @@ func (h *Chat) setActivity(uid string, preparing bool) {
 }
 
 type chatCommand struct {
-	ReplyID   uint64 `json:"replyId,omitempty"`
-	Type      string `json:"type"`
-	RequestID string `json:"requestId"`
-	Content   string `json:"content"`
-	Tool      string `json:"tool,omitempty"`
-	Private   bool   `json:"private,omitempty"`
+	ReplyID      uint64 `json:"replyId,omitempty"`
+	Type         string `json:"type"`
+	RequestID    string `json:"requestId"`
+	Content      string `json:"content"`
+	Tool         string `json:"tool,omitempty"`
+	Private      bool   `json:"private,omitempty"`
+	QueueItemID  string `json:"queueItemId,omitempty"`
+	QueueVersion int    `json:"queueVersion,omitempty"`
 }
+
+func validQueueItemID(id string) bool {
+	return len(id) <= 256 && strings.TrimSpace(id) != ""
+}
+
+func (cmd chatCommand) queueMutation() bool {
+	return cmd.Type == "enqueue" || cmd.Type == "edit_queued" || cmd.Type == "send_queued"
+}
+
 type shellResultFrame struct {
 	Type      string `json:"type"`
 	RequestID string `json:"requestId"`
@@ -466,12 +477,16 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "steer requires a chat message, not a slash command or shell input"})
 			continue
 		}
-		if cmd.Type == "enqueue" && (peek || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "enqueue requires a plain prompt and a non-peek connection"})
-			continue
+		if cmd.queueMutation() {
+			plainPrompt := content != "" && !strings.HasPrefix(content, "/") && !strings.HasPrefix(content, "!")
+			if peek || cmd.Type != "send_queued" && !plainPrompt ||
+				cmd.Type != "enqueue" && (!validQueueItemID(cmd.QueueItemID) || cmd.QueueVersion < 1) {
+				send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "invalid prompt queue command"})
+				continue
+			}
 		}
-		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 ||
-			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && cmd.Type != "enqueue") ||
+		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || strings.HasPrefix(cmd.RequestID, "pwk:queue:") ||
+			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && !cmd.queueMutation()) ||
 			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && content == "") ||
 			(cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") ||
 			(cmd.Type == "shell" && (peek || strings.ContainsRune(cmd.Content, 0))) {
@@ -496,7 +511,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	if ctx.Err() != nil {
 		return
 	}
-	if cmd.Type == "shell" || cmd.Type == "enqueue" {
+	if cmd.Type == "shell" || cmd.queueMutation() {
 		// Keep admission reserved after disconnect until the worker replies or
 		// the operation times out. Enqueue can still update the other viewers.
 		ctx = context.WithoutCancel(ctx)
@@ -589,19 +604,37 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "huddle is in preview; use /start first"})
 		return
 	}
-	if cmd.Type == "enqueue" {
+	if cmd.queueMutation() {
 		queue, ok := h.engine.(promptQueueEngine)
 		if !ok || huddle.Config.ProjectUUID == "" {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Prompt queues require a V2 huddle"})
 			return
 		}
-		summary, err := queue.PromptQueue(callCtx, uid, huddle.Config.ProjectUUID, cmd.RequestID, cmd.Content)
+		var summary pidur.QueueSummary
+		var submissionID string
+		if cmd.Type == "enqueue" {
+			summary, err = queue.PromptQueue(callCtx, uid, huddle.Config.ProjectUUID, cmd.RequestID, cmd.Content)
+		} else {
+			sendItem := cmd.Type == "send_queued"
+			content := cmd.Content
+			if sendItem {
+				content = ""
+			}
+			summary, submissionID, err = queue.ChangeQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, content, sendItem)
+		}
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}
 		h.broadcastQueue(uid, summary)
-		send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
+		if submissionID != "" && (huddle.Archived || huddle.Completed) {
+			if err := h.store.Reactivate(callCtx, uid); err != nil {
+				send(engineError(cmd.RequestID, err))
+				return
+			}
+			h.notifyChanged(uid)
+		}
+		send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submissionID})
 		return
 	}
 	if cmd.Type == "shell" {

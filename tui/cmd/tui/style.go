@@ -269,7 +269,12 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 	}
 	y := v.y
 	if v.boxed {
-		s.composerTopBorder(config, glyphColor, working, modelInSidebar, paint)
+		if v.label != "" {
+			label := ansi.Truncate(v.label, max(0, s.width-3-composerLabelCapsWidth), "…")
+			s.composerBorder("╭", "╮", s.composerModelStyle(label), "", paint)
+		} else {
+			s.composerTopBorder(config, glyphColor, working, modelInSidebar, paint)
+		}
 		y++
 	}
 	var cursor *tea.Cursor
@@ -307,6 +312,9 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 	}
 	if v.boxed {
 		context := s.composerContextLabel(usage)
+		if v.edited && s.width >= 3+composerLabelCapsWidth+len("Edited") {
+			context = s.metadataValue("Edited")
+		}
 		// Reserve both corners and at least one stroke between the labels.
 		available := s.width - 3 - composerLabelCapsWidth
 		if context != "" {

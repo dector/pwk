@@ -376,10 +376,30 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
-	case queuePreviewsLoaded:
+	case queueLoaded[[]queuePreview]:
 		if c := m.chat; c != nil && c.queueView != nil && c.queueView.request == msg.request {
-			c.queueView.stop()
-			c.queueView.previews, c.queueView.err = msg.previews, msg.err
+			q := c.queueView
+			q.stop()
+			q.previews, q.err = msg.value, msg.err
+			_, v := m.chatLayout()
+			for i, item := range q.previews[:min(len(q.previews), v.rows)] {
+				if item.ID == msg.request.selectedID {
+					q.selection = q.offset + i
+					break
+				}
+			}
+		}
+	case queueLoaded[queueItem]:
+		if c := m.chat; c != nil && c.queueView != nil {
+			if e := c.queueView.edit; e != nil && e.request == msg.request {
+				e.stop()
+				e.err = msg.err
+				if msg.err == nil {
+					e.input = &chatScreen{}
+					e.input.insert(msg.value.Content)
+					e.saved, e.version = e.input.draft, msg.value.Version
+				}
+			}
 		}
 	case forkResult:
 		return m.finishFork(msg)
@@ -470,7 +490,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else if m.chat != nil {
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
-			if p := m.chat.palette; p != nil {
+			if q := m.chat.queueView; q != nil && q.edit != nil {
+				if !q.edit.discard && q.edit.input != nil {
+					q.edit.input.insert(msg.Content)
+				}
+			} else if p := m.chat.palette; p != nil {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
@@ -577,7 +601,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		if m.chat != nil && m.rename == nil {
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
-			m.clickSidebar(msg)
+			if q := m.chat.queueView; q == nil || q.edit == nil {
+				m.clickSidebar(msg)
+			}
 		}
 	case tea.MouseWheelMsg:
 		if m.chat != nil && !m.chat.timeline && m.rename == nil && m.chat.palette == nil && !m.chat.sidebarDialog {

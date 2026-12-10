@@ -69,6 +69,9 @@ type Command = {
   destinationId?: string;
   projectUuid?: string;
   queueOffset?: number;
+  queueItemId?: string;
+  queueVersion?: number;
+  queueSend?: boolean;
   recoveryConfigs?: Record<string, unknown>;
 };
 type Workspace = {
@@ -378,13 +381,20 @@ function parse(input: unknown): Command {
   if ((value.method === "submit" || value.method === "steer" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
   if (value.method === "shell" && value.private !== undefined && typeof value.private !== "boolean") throw new CommandError("invalid_request", "private must be a boolean");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
-  if (value.method === "prompt_queue" && (!value.projectUuid ||
-      (value.requestId === undefined ? value.content !== undefined : typeof value.content !== "string" || !value.content.trim() || /^[!/]/.test(value.content.trim())))) {
-    throw new CommandError("invalid_request", "A project UUID is required; enqueue requires a request ID and a plain prompt");
-  }
-  if (value.method === "prompt_queue" && value.queueOffset !== undefined &&
-      (typeof value.queueOffset !== "number" || !Number.isSafeInteger(value.queueOffset) || value.queueOffset < 0 || value.requestId !== undefined)) {
-    throw new CommandError("invalid_request", "Invalid queue offset");
+  if (value.method === "prompt_queue") {
+    const invalidPrompt = value.content !== undefined && (typeof value.content !== "string" || !value.content.trim() || /^[!/]/.test(value.content.trim()));
+    const invalidItem = value.queueItemId !== undefined && (typeof value.queueItemId !== "string" || !value.queueItemId.trim() || value.queueItemId.length > 256);
+    const change = value.queueItemId !== undefined && (value.queueSend === true || value.content !== undefined);
+    const invalidVersion = change && (typeof value.queueVersion !== "number" || !Number.isSafeInteger(value.queueVersion) || value.queueVersion < 1);
+    if (!value.projectUuid || invalidPrompt || invalidItem || invalidVersion ||
+        (value.queueItemId === undefined && ((value.requestId === undefined) !== (value.content === undefined))) ||
+        (value.queueSend === true && (value.queueItemId === undefined || value.content !== undefined))) {
+      throw new CommandError("invalid_request", "Invalid prompt queue request");
+    }
+    if (value.queueOffset !== undefined && (typeof value.queueOffset !== "number" || !Number.isSafeInteger(value.queueOffset) ||
+        value.queueOffset < 0 || value.requestId !== undefined || value.queueItemId !== undefined)) {
+      throw new CommandError("invalid_request", "Invalid queue offset");
+    }
   }
   return value as Command;
 }
@@ -526,6 +536,44 @@ async function sendToolResult(command: Command): Promise<void> {
   await emit(frame);
 }
 
+function queueItemError(code: "not_found" | "queue_conflict" | "busy"): CommandError {
+  return new CommandError(code, {
+    not_found: "Queued prompt is no longer available",
+    queue_conflict: "Queued prompt changed; reopen it to see the latest version",
+    busy: "A send is pending for this queued prompt",
+  }[code]);
+}
+
+async function useQueueItem(command: Command, huddle: Huddle, queue: PromptQueue, id: string): Promise<void> {
+  const uid = command.huddleId;
+  if (command.queueSend) {
+    const item = await queue.reserveSend(uid, id, command.queueVersion!);
+    if (typeof item === "string") throw queueItemError(item);
+    let submissionId = item.submissionId;
+    if (!submissionId) {
+      try {
+        const submission = await huddle.conversation.submit({
+          type: "input", content: item.content, requestId: `pwk:queue:${id}`, whenBusy: "reject",
+        }, context);
+        submissionId = String(submission.id);
+      } catch (error) {
+        if (error instanceof ConversationBusy) await queue.finishSend(uid, id, null);
+        throw error;
+      }
+      await queue.finishSend(uid, id, submissionId);
+    }
+    await emit({ id: command.id, ok: true, submissionId, queue: await queue.summary(uid) });
+  } else if (command.content !== undefined) {
+    const failure = await queue.edit(uid, id, command.queueVersion!, command.content);
+    if (failure) throw queueItemError(failure);
+    await emit({ id: command.id, ok: true, queue: await queue.summary(uid) });
+  } else {
+    const item = await queue.item(uid, id);
+    if (!item || item.submissionId) throw queueItemError("not_found");
+    await emit({ id: command.id, ok: true, queueItem: { content: item.content, version: item.version } });
+  }
+}
+
 async function execute(command: Command): Promise<void> {
   try {
     if (command.method === "preview") {
@@ -567,6 +615,10 @@ async function execute(command: Command): Promise<void> {
       if (command.queueOffset !== undefined) {
         const previews = await queue.previews(command.huddleId, command.queueOffset);
         await emit({ id: command.id, ok: true, queuePreviews: previews });
+        return;
+      }
+      if (command.queueItemId !== undefined) {
+        await useQueueItem(command, huddle, queue, command.queueItemId);
         return;
       }
       const summary = command.requestId === undefined

@@ -118,7 +118,7 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 		f.model = sidebarModelLabel(c.huddle.Config)
 		if f.model != "" {
 			bottom--
-			if c.huddle.Config.ProjectUUID != "" && bottom >= topRows+2 {
+			if c.huddle.Config.ProjectUUID != "" && c.queue.Count > 0 && bottom >= topRows+2 {
 				f.queue = sidebarQueueLabel(c.queue.Count, c.queue.AutoAdvance)
 				f.modelRow--
 				bottom--

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -151,6 +152,8 @@ type composerViewport struct {
 	top, rows               int
 	y, height               int // Screen coordinates, including borders.
 	boxed, actionFeedback   bool
+	label                   string
+	edited                  bool
 }
 
 func (m model) chatLayout() (room int, v composerViewport) {
@@ -176,6 +179,17 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		v.rows = min(queuePreviewRows, max(1, height-feedbackRows-1))
 		v.height = v.rows
 		v.y = height - v.height
+		if e := c.queueView.edit; e != nil && e.input != nil {
+			boxed := v.rows >= 3 && m.width >= 8
+			rows := v.rows
+			if boxed {
+				rows -= 2
+			}
+			editor := e.input.draftViewport(rows, rows)
+			editor.y, editor.height, editor.actionFeedback, editor.boxed = v.y, v.height, v.actionFeedback, boxed
+			editor.label, editor.edited = "\U000f03eb Queue ["+strconv.Itoa(e.number)+"]", e.dirty() // nf-md-pencil
+			v = editor
+		}
 		return v.y - feedbackRows, v
 	}
 	boxed := m.width >= 5 && height >= 7

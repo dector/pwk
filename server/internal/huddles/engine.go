@@ -26,7 +26,9 @@ type Engine interface {
 
 type promptQueueEngine interface {
 	PromptQueue(context.Context, string, string, string, string) (pidur.QueueSummary, error)
-	QueuePreviews(context.Context, string, string, int) ([]string, error)
+	QueuePreviews(context.Context, string, string, int) ([]pidur.QueuePreview, error)
+	QueueItem(context.Context, string, string, string) (pidur.QueueItem, error)
+	ChangeQueueItem(context.Context, string, string, string, int, string, bool) (pidur.QueueSummary, string, error)
 }
 
 // Project previews need only the saved route, not a model or runtime config.

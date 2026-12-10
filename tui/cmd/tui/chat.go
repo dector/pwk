@@ -72,12 +72,14 @@ type serverEvent struct {
 	Startup      *startupPreview `json:"startup"`
 }
 type command struct {
-	ReplyID   uint64 `json:"replyId,omitempty"`
-	Type      string `json:"type"`
-	RequestID string `json:"requestId"`
-	Content   string `json:"content,omitempty"`
-	Tool      string `json:"tool,omitempty"`
-	Private   bool   `json:"private,omitempty"`
+	ReplyID      uint64 `json:"replyId,omitempty"`
+	Type         string `json:"type"`
+	RequestID    string `json:"requestId"`
+	Content      string `json:"content,omitempty"`
+	Tool         string `json:"tool,omitempty"`
+	Private      bool   `json:"private,omitempty"`
+	QueueItemID  string `json:"queueItemId,omitempty"`
+	QueueVersion int    `json:"queueVersion,omitempty"`
 
 	shellDraft   string // Original composer text, including the prefix.
 	startsHuddle bool   // Client-only: distinguish /start from a no-op on an active huddle.
@@ -271,7 +273,14 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 }
 
 func (c *chatScreen) disconnect() {
-	c.queueView.stop()
+	if q := c.queueView; q != nil {
+		q.stop()
+		q.notice = ""
+		if q.edit != nil && q.edit.request != nil {
+			q.edit.stop()
+			q.edit.err = fmt.Errorf("disconnected")
+		}
+	}
 	c.git.stop()
 	if c.cancel != nil {
 		c.cancel()
@@ -429,9 +438,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "activity":
 			c.activity = e.Activity
 		case "queue":
-			changed := c.queue.Count != e.Count
 			c.queue = e.queueSummary
-			if changed && c.ready {
+			if c.ready {
 				queueRefresh = m.loadQueuePreviews()
 			}
 		case "huddle":
@@ -528,6 +536,19 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.notice = "Accepted"
 				if c.pending.Type == "enqueue" {
 					c.notice = "Prompt queued"
+				} else if c.pending.Type == "send_queued" {
+					c.notice, c.scroll = "Queued prompt sent", 0
+					if q := c.queueView; q != nil {
+						q.notice = c.notice
+					}
+				} else if c.pending.Type == "edit_queued" {
+					c.notice = "Queued prompt saved"
+					if q := c.queueView; q != nil {
+						q.notice = c.notice
+						if e := q.edit; e != nil && e.id == c.pending.QueueItemID && e.version == c.pending.QueueVersion {
+							e.saved, e.version = c.pending.Content, c.pending.QueueVersion+1
+						}
+					}
 				} else if c.pending.Type == "add_tool" {
 					c.notice = "Tool enabled: " + c.pending.Tool
 				} else if c.pending.Type == "add_basic" {
@@ -543,17 +564,27 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			c.notice = e.Code + ": " + e.Message
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
+				queueCommand := c.pending.Type == "send_queued" || c.pending.Type == "edit_queued"
+				if c.pending.Type == "send_queued" && e.Code == "busy" {
+					c.notice = "Agent is Busy"
+				}
+				if queueCommand && (e.Code == "queue_conflict" || e.Code == "not_found") {
+					queueRefresh = m.loadQueuePreviews()
+				}
 				if c.shellRunning() {
 					c.pending = nil
 					break
 				}
 				switch e.Code {
-				case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration":
+				case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration", "queue_conflict":
 					c.pending = nil
 				default:
 					// A timeout or worker failure can follow a durable admission.
 					// Retrying must retain the original id, even after reconnect.
 					c.notice += " · Ctrl+T retry original request"
+				}
+				if queueCommand && c.queueView != nil {
+					c.queueView.notice = c.notice
 				}
 			}
 		}
@@ -638,6 +669,13 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.completing {
 		return m, nil
 	}
+	if q := c.queueView; q != nil && q.edit != nil {
+		if pressed == "ctrl+r" && !q.edit.discard {
+			q.notice = ""
+			return m.connectChat()
+		}
+		return m, m.updateQueueEditor(key)
+	}
 	if c.sidebarDialog {
 		switch key.String() {
 		case "enter", "esc":
@@ -665,9 +703,21 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if c.queueView != nil {
-		switch pressed {
+		switch key.Keystroke() {
 		case "esc":
-			c.closeQueue()
+			if !key.IsRepeat {
+				c.closeQueue()
+			}
+			return m, nil
+		case "enter":
+			if !key.IsRepeat {
+				return m, m.openQueuedPrompt()
+			}
+			return m, nil
+		case "ctrl+enter":
+			if !key.IsRepeat {
+				return m, m.sendQueuedPrompt()
+			}
 			return m, nil
 		case "up":
 			return m, m.scrollQueue(-1)
@@ -1361,7 +1411,7 @@ func (m model) chatView() tea.View {
 			s.line("")
 		}
 	} else if c.queueView != nil {
-		c.renderQueue(s, composer.rows)
+		cursor = c.renderQueue(s, composer)
 	} else {
 		glyphColor := composerLabelColor
 		if m.composerAnimating() {
@@ -1393,7 +1443,9 @@ func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.
 	if m.rename != nil {
 		return m.renderRenameDialog(s, view)
 	}
-	if c.timelineFork != nil {
+	if q := c.queueView; q != nil && q.edit != nil && q.edit.discard {
+		view.Content = m.renderQueueDiscard(s, view.Content)
+	} else if c.timelineFork != nil {
 		view.Content = m.renderTimelineDialog(s, view.Content)
 	} else if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)
@@ -1401,7 +1453,7 @@ func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.
 		view.Content = m.renderShortcutDialog(s, view.Content)
 	} else if c.sidebarDialog {
 		view.Content = m.renderSidebarDialog(s, view.Content)
-	} else if !c.sidebarFocused {
+	} else if !c.sidebarFocused || c.queueView != nil {
 		view.Cursor = cursor
 	}
 	return view
@@ -1444,6 +1496,9 @@ func (m model) footerLines() (string, string) {
 	}
 	status = plain(strings.Join(statusParts, " · "))
 	notice := plain(c.notice)
+	if q := c.queueView; q != nil && q.notice != "" {
+		notice = plain(q.notice)
+	}
 	if warning := c.draftSync.warning(c.draft); warning != "" {
 		if notice == "" {
 			notice = warning
