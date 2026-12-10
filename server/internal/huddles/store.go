@@ -30,6 +30,7 @@ type Huddle struct {
 	Lifecycle      string        `json:"lifecycle"`
 	Archived       bool          `json:"archived"`
 	Completed      bool          `json:"completed"`
+	Headless       bool          `json:"headless"`
 	NeedsAttention bool          `json:"needs_attention"`
 	Config         *pidur.Config `json:"config"`
 	ProjectWarning string        `json:"project_warning,omitempty"` // Recomputed on open, not stored.
@@ -101,7 +102,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 8 {
+	if version > 9 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
@@ -182,7 +183,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	// Additive fork ledger: the version-8 huddle and draft layout is unchanged.
+	if version < 9 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE huddles ADD COLUMN headless INTEGER NOT NULL DEFAULT 0;
+			PRAGMA user_version = 9;
+		`); err != nil {
+			return err
+		}
+	}
+	// The fork ledger has its own additive layout.
 	if _, err := tx.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS huddle_forks (
 			source_uid TEXT NOT NULL,
@@ -206,12 +215,16 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) Create(ctx context.Context, title, cwd string, config pidur.Config) (Huddle, error) {
+	return s.create(ctx, title, cwd, config, false)
+}
+
+func (s *Store) create(ctx context.Context, title, cwd string, config pidur.Config, headless bool) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return Huddle{}, fmt.Errorf("encode huddle config: %w", err)
 	}
 	now := time.Now().UTC()
-	huddle := Huddle{Title: title, CWD: cwd, Lifecycle: "created", Config: &config, Notices: []Notice{}, CreatedAt: now, UpdatedAt: now}
+	huddle := Huddle{Title: title, CWD: cwd, Lifecycle: "created", Headless: headless, Config: &config, Notices: []Notice{}, CreatedAt: now, UpdatedAt: now}
 	for range 10 {
 		uid, err := gonanoid.Generate(uidAlphabet, uidLength)
 		if err != nil {
@@ -219,8 +232,8 @@ func (s *Store) Create(ctx context.Context, title, cwd string, config pidur.Conf
 		}
 		huddle.UID = uid
 		_, err = s.db.ExecContext(ctx,
-			`INSERT INTO huddles (uid, title, cwd, lifecycle, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			uid, title, cwd, huddle.Lifecycle, string(configJSON), now.Format(timestampLayout), now.Format(timestampLayout))
+			`INSERT INTO huddles (uid, title, cwd, lifecycle, config, created_at, updated_at, headless) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			uid, title, cwd, huddle.Lifecycle, string(configJSON), now.Format(timestampLayout), now.Format(timestampLayout), headless)
 		if err == nil {
 			return huddle, nil
 		}
@@ -235,7 +248,7 @@ func (s *Store) Create(ctx context.Context, title, cwd string, config pidur.Conf
 
 func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
 	huddle, err := scanHuddle(s.db.QueryRowContext(ctx,
-		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id FROM huddles WHERE uid = ? AND deleted_at IS NULL`, uid))
+		`SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless, finished_reply_id > seen_reply_id FROM huddles WHERE uid = ? AND deleted_at IS NULL`, uid))
 	if err != nil {
 		return Huddle{}, err
 	}
@@ -263,7 +276,7 @@ func (s *Store) ProjectRecoveryConfig(ctx context.Context, projectUUID, uid stri
 
 // List excludes archived huddles unless explicitly requested. A nil filter lists all.
 func (s *Store) List(ctx context.Context, archived *bool, completedOnly bool) ([]Huddle, error) {
-	query := `SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id FROM huddles WHERE deleted_at IS NULL`
+	query := `SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless, finished_reply_id > seen_reply_id FROM huddles WHERE deleted_at IS NULL`
 	var args []any
 	if archived != nil {
 		query += ` AND archived = ?`
@@ -306,7 +319,7 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Huddle, error) {
 	huddle, err := scanHuddle(s.db.QueryRowContext(ctx, `
 		UPDATE huddles SET title = ?, updated_at = ?
 		WHERE uid = ? AND deleted_at IS NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id`, title, now, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless, finished_reply_id > seen_reply_id`, title, now, uid))
 	if err != nil {
 		return Huddle{}, err
 	}
@@ -343,7 +356,7 @@ func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Hudd
 				WHERE NOT EXISTS (SELECT 1 FROM json_each(config, '$.tools') WHERE value = requested.value)
 			) THEN ?2 ELSE updated_at END
 		WHERE uid = ?3 AND deleted_at IS NULL AND lifecycle = 'created' AND config IS NOT NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id`, string(encoded), now, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless, finished_reply_id > seen_reply_id`, string(encoded), now, uid))
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, lookupErr := s.Get(ctx, uid); lookupErr != nil {
 			return Huddle{}, lookupErr
@@ -366,7 +379,7 @@ func (s *Store) Start(ctx context.Context, uid string, config pidur.Config) (Hud
 			config = CASE WHEN lifecycle = 'started' THEN config ELSE ? END,
 			lifecycle = 'started'
 		WHERE uid = ? AND deleted_at IS NULL AND config IS NOT NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id`, now, string(configJSON), uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless, finished_reply_id > seen_reply_id`, now, string(configJSON), uid))
 }
 
 // EnsureConfig freezes a legacy huddle's preview without overwriting an existing snapshot.
@@ -378,7 +391,7 @@ func (s *Store) EnsureConfig(ctx context.Context, uid string, config pidur.Confi
 	return scanHuddle(s.db.QueryRowContext(ctx, `
 		UPDATE huddles SET config = COALESCE(config, ?)
 		WHERE uid = ? AND deleted_at IS NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id`, string(configJSON), uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless, finished_reply_id > seen_reply_id`, string(configJSON), uid))
 }
 
 // SetArchived changes visibility without changing lifecycle or conversation history.
@@ -389,7 +402,7 @@ func (s *Store) SetArchived(ctx context.Context, uid string, archived bool) (Hud
 			updated_at = CASE WHEN archived = ? THEN updated_at ELSE ? END,
 			archived = ?
 		WHERE uid = ? AND deleted_at IS NULL
-		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id`, archived, now, archived, uid))
+		RETURNING uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless, finished_reply_id > seen_reply_id`, archived, now, archived, uid))
 	if err != nil {
 		return Huddle{}, err
 	}
@@ -478,7 +491,7 @@ func scanHuddle(row interface{ Scan(...any) error }) (Huddle, error) {
 	huddle := Huddle{Notices: []Notice{}}
 	var createdAt, updatedAt string
 	var configJSON sql.NullString
-	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.NeedsAttention); err != nil {
+	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.Headless, &huddle.NeedsAttention); err != nil {
 		return Huddle{}, err
 	}
 	if configJSON.Valid {

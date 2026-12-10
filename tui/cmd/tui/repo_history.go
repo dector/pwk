@@ -26,7 +26,7 @@ func (m model) inRepoView() bool {
 	return m.repoRoot != "" && !m.showAllRepos && !m.showCompleted
 }
 
-func (m model) includesHuddle(h huddle) bool {
+func (m model) includesRepoHuddle(h huddle) bool {
 	if !m.inRepoView() {
 		return true
 	}

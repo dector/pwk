@@ -45,15 +45,16 @@ func Register(mux *http.ServeMux, store *Store, e Engine) {
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Title  string `json:"title"`
-		CWD    string `json:"cwd"`
-		Preset string `json:"preset"`
+		Title    string `json:"title"`
+		CWD      string `json:"cwd"`
+		Preset   string `json:"preset"`
+		Headless bool   `json:"headless"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title and preset")
+		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title, preset, and headless")
 		return
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
@@ -100,7 +101,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	project, warning := huddleProject(cwd)
 	config.ProjectName = project
 	config.ProjectUUID = projectUUID
-	huddle, err := h.store.Create(r.Context(), title, cwd, config)
+	huddle, err := h.store.create(r.Context(), title, cwd, config, input.Headless)
 	if err != nil {
 		internalError(w, err)
 		return

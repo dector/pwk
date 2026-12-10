@@ -44,6 +44,7 @@ type huddle struct {
 	CWD            string         `json:"cwd"`
 	Lifecycle      string         `json:"lifecycle"`
 	Completed      bool           `json:"completed"`
+	Headless       bool           `json:"headless"`
 	NeedsAttention bool           `json:"needs_attention"`
 	Config         *huddleConfig  `json:"config"`
 	ProjectWarning string         `json:"project_warning"`
@@ -66,6 +67,8 @@ type model struct {
 	showArchived       bool
 	showCompleted      bool
 	showActiveOnly     bool
+	showHeadless       bool
+	headlessOnly       bool
 	repoRoot           string
 	showAllRepos       bool
 	noRepoNotice       bool
@@ -586,7 +589,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				uid = m.selectedHuddleUID()
 			}
 			huddles := msg.huddles
-			if m.inRepoView() && !m.draftRecovery {
+			if !m.draftRecovery {
 				huddles = slices.DeleteFunc(huddles, func(h huddle) bool { return !m.includesHuddle(h) })
 			}
 			if m.inActiveView() {
@@ -651,6 +654,17 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "a":
 			if viewPrefix && !m.loading && !m.archiving {
 				m.showActiveOnly = !m.showActiveOnly
+				return m.refreshHistory()
+			}
+		case "h":
+			if viewPrefix && !m.loading && !m.archiving {
+				m.headlessOnly = !m.headlessOnly
+				return m.refreshHistory()
+			}
+		case "H":
+			if viewPrefix && !m.loading && !m.archiving {
+				m.showHeadless = m.headlessOnly || !m.showHeadless
+				m.headlessOnly = false
 				return m.refreshHistory()
 			}
 		case "A":

@@ -268,6 +268,20 @@ func (m model) inActiveView() bool {
 	return m.showActiveOnly && !m.showArchived && !m.showCompleted && !m.draftRecovery
 }
 
+func (m model) includesHuddle(h huddle) bool {
+	if !m.includesRepoHuddle(h) {
+		return false
+	}
+	switch {
+	case m.showArchived || m.showCompleted:
+		return true
+	case m.headlessOnly:
+		return h.Headless
+	default:
+		return m.showHeadless || !h.Headless
+	}
+}
+
 func (m model) activeHuddles() []huddle {
 	var visible []huddle
 	for _, h := range m.activeCandidates {
@@ -321,6 +335,21 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 		detail = "Repository huddles"
 	case m.showAllRepos:
 		detail = "All active huddles"
+	}
+	if !m.draftRecovery && !m.showArchived && !m.showCompleted {
+		var scope string
+		if m.headlessOnly {
+			scope = "Headless only"
+		} else if m.showHeadless {
+			scope = "Including headless"
+		}
+		if scope != "" {
+			if detail != "" {
+				detail = scope + " · " + detail
+			} else {
+				detail = scope
+			}
+		}
 	}
 	center := func(line string) string {
 		if line == "" {
@@ -439,8 +468,11 @@ func (m model) historyView() tea.View {
 		} else if m.repoRoot != "" {
 			views += " · vr view in repository"
 		}
+		views += " · vh headless only · vH mixed"
 	}
-	if m.noRepoNotice {
+	if m.viewPrefix {
+		s.line(s.muted("vh headless only · vH mixed · va attention · vr repo · vc completed · vA archived"))
+	} else if m.noRepoNotice {
 		s.line(s.muted("Not in a Git repository"))
 	} else if hasSelection && m.draftRecovery {
 		s.line(s.muted(fmt.Sprintf("Server unavailable · %d of %d local drafts", m.selected+1, len(m.huddles))))
@@ -534,6 +566,9 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 	} else if m.inRepoView() {
 		lines[0] = s.bold("No huddles in this repository")
 	}
+	if !m.showArchived && !m.showCompleted && m.headlessOnly {
+		lines[0] = s.bold("No headless huddles match this view")
+	}
 	lines = lines[:min(rows, len(lines))]
 	centered := make([]string, (rows-len(lines))/2)
 	for _, line := range lines {
@@ -558,6 +593,9 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 		}
 		if item.Completed {
 			title += " [done]"
+		}
+		if item.Headless {
+			title = "[Headless] " + title
 		}
 		date := ""
 		if l.listWidth >= 28 && !item.CreatedAt.IsZero() {
