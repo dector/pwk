@@ -121,10 +121,10 @@ function positiveInteger(value: unknown, fallback: number): number {
 export async function createWorkerModels(config: { provider: string; model: string; base_url: string }, observe?: (windows: RateLimitWindow[]) => void) {
   const { provider: providerId, model: modelId, base_url: baseUrl } = config;
   const metadata = await discoverModel(baseUrl, modelId);
-  const extension = object(metadata["ext-pproxy"]);
+  const extension = object(metadata["ext-ruta"]) ?? object(metadata["ext-pproxy"]);
   const endpoints = extension?.supported_endpoints;
   if (!Array.isArray(endpoints) || endpoints.length === 0 || endpoints.some((endpoint) => typeof endpoint !== "string")) {
-    throw new ProviderConfigurationError("Selected model requires a nonempty ext-pproxy.supported_endpoints array");
+    throw new ProviderConfigurationError("Selected model requires a nonempty supported_endpoints array in ext-ruta or legacy ext-pproxy metadata");
   }
   const api = endpoints.includes("/v1/chat/completions") ? "openai-completions"
     : endpoints.includes("/v1/responses") ? "openai-responses" : undefined;
