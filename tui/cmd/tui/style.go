@@ -75,6 +75,18 @@ func (s *screen) line(text string) {
 	s.WriteByte('\n')
 }
 
+var scrollBadgeStyle = ansi.NewStyle().
+	BackgroundColor(composerLabelColor).
+	ForegroundColor(ansi.RGBColor{R: 28, G: 25, B: 21})
+
+func (s *screen) scrollBadge(lines int) string {
+	label := fmt.Sprintf("↓ %d", lines)
+	if !s.styled {
+		return label
+	}
+	return scrollBadgeStyle.Styled(" " + label + " ")
+}
+
 var messageNumberStyle = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 112, G: 112, B: 112})
 
 // Use a muted background with a matching foreground for contrast on both terminal themes.

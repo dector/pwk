@@ -383,12 +383,28 @@ func (m model) chatView() tea.View {
 		}
 		end = min(len(lines), start+transcriptRoom)
 	}
+	badge, badgeCol := "", 0
+	if showTranscript && !fullPanel && !c.timeline && transcriptRoom > 0 && end < len(lines) {
+		badge = s.scrollBadge(len(lines) - end)
+		badgeCol = mainWidth - ansi.StringWidth(badge)
+		if badgeCol < 0 {
+			badge = ""
+		}
+	}
 	for row := 0; row < room; row++ {
 		var line string
 		if row >= transcriptRoom {
 			line = feedback[row-transcriptRoom]
 		} else if start+row < end {
 			line = lines[start+row]
+		}
+		if badge != "" && row == transcriptRoom-1 {
+			line = ansi.Truncate(line, badgeCol, "")
+			padding := badgeCol - ansi.StringWidth(line)
+			if s.styled && strings.IndexByte(line, ansi.ESC) >= 0 && !strings.HasSuffix(line, ansi.ResetStyle) {
+				line += ansi.ResetStyle
+			}
+			line += strings.Repeat(" ", padding) + badge
 		}
 		if sidebarVisible {
 			line = ansi.Truncate(line, mainWidth, "…")
