@@ -100,7 +100,7 @@ type chatScreen struct {
 	jumpToLatest      bool
 	timeline          bool
 	timelineSelection int // One-based message number; zero follows the latest.
-	timelineTop       int // First row of the viewport; -1 starts at the bottom.
+	timelineDialog    bool
 	showInfo          bool
 	showHelp          bool
 	showTools         bool
@@ -620,6 +620,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "enter", "esc":
 			c.sidebarDialog = false
 		}
+		return m, nil
+	}
+	if c.timelineDialog {
+		m.updateTimelineKey(key)
 		return m, nil
 	}
 	if c.palette != nil || key.String() == menuKey {
@@ -1237,18 +1241,13 @@ func (m model) chatView() tea.View {
 		end = min(len(lines), start+room)
 	} else if c.timeline {
 		maxTop := max(0, len(lines)-transcriptRoom)
-		start = c.timelineTop
-		if start < 0 {
-			start = maxTop
-		}
+		start = maxTop
 		if selectedFirst >= 0 {
-			// Scroll just enough to show the selected message, without cutting
-			// off any messages after it. Prefer its number in a short viewport.
-			minTop := min(selectedFirst, selectedEnd-transcriptRoom)
-			start = clamp(start, max(0, minTop), selectedFirst)
+			// Center the message within the transcript. If it doesn't fit,
+			// keep its number visible instead of centering the clipped block.
+			messageRows := selectedEnd - selectedFirst
+			start = clamp(selectedFirst-max(0, (transcriptRoom-messageRows)/2), 0, maxTop)
 		}
-		start = min(start, maxTop)
-		c.timelineTop = start
 		end = min(len(lines), start+transcriptRoom)
 	}
 	for row := 0; row < room; row++ {
@@ -1327,7 +1326,9 @@ func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.
 	if m.rename != nil {
 		return m.renderRenameDialog(s, view)
 	}
-	if c.palette != nil {
+	if c.timelineDialog {
+		view.Content = m.renderTimelineDialog(s, view.Content)
+	} else if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)
 	} else if c.showShortcuts {
 		view.Content = m.renderShortcutDialog(s, view.Content)
