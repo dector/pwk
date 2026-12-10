@@ -1,0 +1,267 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}        // #D9A441
+var composerMutedGold = ansi.RGBColor{R: 138, G: 108, B: 57}   // #8A6C39
+var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
+var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
+
+var composerRainbow = [...]ansi.RGBColor{
+	{R: 255, G: 92, B: 92},   // Red
+	{R: 255, G: 153, B: 72},  // Orange
+	{R: 247, G: 220, B: 83},  // Yellow
+	{R: 106, G: 214, B: 104}, // Green
+	{R: 73, G: 211, B: 227},  // Cyan
+	{R: 107, G: 152, B: 255}, // Blue
+	{R: 201, G: 112, B: 255}, // Violet
+}
+
+func composerCursorLine(before, after string, width int) (content string, column int) {
+	// Keep the cursor inside the input, even at the end of a full line.
+	before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-(width-1)), "")
+	if ansi.StringWidth(before) > width-1 {
+		// The cut landed inside a wide grapheme. Drop it to make room for the cursor.
+		first, _ := ansi.FirstGraphemeCluster(before, ansi.GraphemeWidth)
+		before = before[len(first):]
+	}
+	column = ansi.StringWidth(before)
+	return before + ansi.Truncate(after, width-column, ""), column
+}
+
+func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, working bool, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
+	borderColor := composerGold
+	if v.boxed && dimBorder {
+		borderColor = composerMutedGold
+	}
+	borderStyle := ansi.NewStyle().ForegroundColor(borderColor)
+	paint := func(text string) string {
+		if !s.styled {
+			return text
+		}
+		return borderStyle.Styled(text)
+	}
+	prefix, suffix := "> ", ""
+	available := s.width
+	scrollbar := len(v.lines) > v.rows && s.width > 1
+	if v.boxed {
+		prefix, suffix = paint("┃ "), paint(" ")
+		available -= 4 // Two borders and one space on each side.
+	} else {
+		if scrollbar {
+			available--
+		}
+		if available <= 2 {
+			prefix = ""
+		}
+		available -= len(prefix)
+	}
+
+	thumbStart, thumbSize := 0, 0
+	if scrollbar {
+		thumbSize = max(1, v.rows*v.rows/len(v.lines))
+		thumbStart = v.top * (v.rows - thumbSize) / (len(v.lines) - v.rows)
+	}
+	y := v.y
+	if v.boxed {
+		if v.label != "" {
+			label := ansi.Truncate(v.label, max(0, s.width-3-composerLabelCapsWidth), "…")
+			s.composerBorder("╭", "╮", s.composerModelStyle(label), "", paint)
+		} else {
+			s.composerTopBorder(config, glyphColor, working, modelInSidebar, paint)
+		}
+		y++
+	}
+	var cursor *tea.Cursor
+	for row := 0; row < v.rows; row++ {
+		index := v.top + row
+		var line string
+		if index < len(v.lines) {
+			line = v.lines[index]
+		}
+		var content string
+		if index == v.cursorRow {
+			var column int
+			content, column = composerCursorLine(line[:v.cursorColumn], line[v.cursorColumn:], available)
+			cursor = tea.NewCursor(ansi.StringWidth(prefix)+column, y+row)
+			cursor.Shape, cursor.Blink = tea.CursorBar, false
+			if s.styled && v.boxed {
+				cursor.Color = composerGold
+			}
+		} else {
+			content = ansi.Truncate(line, available, "")
+		}
+		edge := ""
+		if scrollbar {
+			edge = "░"
+			if row >= thumbStart && row < thumbStart+thumbSize {
+				edge = "▓"
+			}
+		} else if v.boxed {
+			edge = "┃"
+		}
+		if edge != "" {
+			content += strings.Repeat(" ", available-ansi.StringWidth(content))
+		}
+		s.line(prefix + content + suffix + paint(edge))
+	}
+	if v.boxed {
+		context := s.composerContextLabel(usage)
+		if v.edited && s.width >= 3+composerLabelCapsWidth+len("Edited") {
+			context = s.metadataValue("Edited")
+		}
+		// Reserve both corners and at least one stroke between the labels.
+		available := s.width - 3 - composerLabelCapsWidth
+		if context != "" {
+			available -= composerLabelCapsWidth + ansi.StringWidth(context)
+		}
+		if ansi.StringWidth(usageLabel) > available {
+			usageLabel = ""
+		}
+		s.composerBorder("╰", "╯", context, s.metadataValue(usageLabel), paint)
+	}
+	return cursor
+}
+
+const composerLabelCapsWidth = 5
+
+func (s *screen) composerBorder(start, end, left, right string, paint func(string) string) {
+	gap := s.width - 2
+	if left != "" {
+		start = paint(start+"━╾ ") + left + paint(" ╼")
+		gap -= composerLabelCapsWidth + ansi.StringWidth(left)
+	} else {
+		start = paint(start)
+	}
+	if right != "" {
+		end = paint("╾ ") + right + paint(" ╼━"+end)
+		gap -= composerLabelCapsWidth + ansi.StringWidth(right)
+	} else {
+		end = paint(end)
+	}
+	s.line(start + paint(strings.Repeat("━", gap)) + end)
+}
+
+const composerModelIcon = " "
+
+func (s *screen) composerModelStyle(text string) string {
+	if !s.styled || text == "" {
+		return text
+	}
+	return ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(text)
+}
+
+func (s *screen) composerTopBorder(config *huddleConfig, glyphColor ansi.RGBColor, working, modelInSidebar bool, paint func(string) string) {
+	const sparkle = "󰙴" // Nerd Font glyph from reference.txt.
+	const workingLabel = sparkle + " [working]"
+	// Reserve two corners and at least one stroke between the labels.
+	labelWidth := s.width - 3 - composerLabelCapsWidth
+	modelWidth := labelWidth
+	model := composerModelLabel(config, modelWidth)
+	var indicator string
+	if working {
+		glyphColor = composerAlertColor
+		if ansi.StringWidth(workingLabel) <= labelWidth {
+			indicator = workingLabel
+		} else if ansi.StringWidth(sparkle) <= labelWidth {
+			indicator = sparkle
+		}
+	} else if modelInSidebar || model != "" {
+		idleWidth := ansi.StringWidth(sparkle)
+		if !modelInSidebar {
+			idleWidth += composerLabelCapsWidth + 2
+		}
+		if idleWidth <= labelWidth {
+			indicator = sparkle
+		}
+	}
+	if modelInSidebar {
+		model = ""
+	} else if indicator != "" {
+		modelWidth -= composerLabelCapsWidth + ansi.StringWidth(indicator)
+		model = composerModelLabel(config, modelWidth)
+	}
+	if model != "" && ansi.StringWidth(composerModelIcon+model) <= modelWidth {
+		model = composerModelIcon + model
+	}
+	if s.styled && indicator != "" {
+		indicator = ansi.NewStyle().ForegroundColor(glyphColor).Styled(indicator)
+	}
+	s.composerBorder("╭", "╮", indicator, s.composerModelStyle(model), paint)
+}
+
+func (s *screen) composerContextLabel(usage *contextUsage) string {
+	if usage == nil {
+		return ""
+	}
+	const minTrackCells, maxTrackCells = 8, 12
+	percent := usage.percent()
+	shown := math.Round(percent)
+	// Don't round up into the next color band.
+	if (shown == 20 || shown == 30 || shown == 40) && percent < shown {
+		shown--
+	}
+	value, marker := fmt.Sprintf("%.0f%%", shown), "◉"
+	paintTrack := s.muted
+	if s.styled {
+		style := ansi.NewStyle()
+		switch {
+		case percent < 20:
+			style = style.ForegroundColor(composerLabelColor)
+			paintTrack = style.Styled
+		case percent < 30:
+			style = style.ForegroundColor(ansi.RGBColor{R: 255, G: 174, B: 66})
+		case percent < 40:
+			style = style.ForegroundColor(ansi.RGBColor{R: 217, G: 74, B: 72})
+		default:
+			style = style.ForegroundColor(composerAlertColor).Bold()
+		}
+		value, marker = style.Styled(value), style.Styled(marker)
+	}
+	width := s.width - 3 - composerLabelCapsWidth
+	trackCells := min(maxTrackCells, width-ansi.StringWidth(value)-1)
+	if trackCells < minTrackCells {
+		label := s.muted("Ctx") + " " + value
+		if ansi.StringWidth(label) > width {
+			return ""
+		}
+		return label
+	}
+	position := int(math.Round(min(100, percent) * float64(trackCells-1) / 100))
+	before := strings.Repeat("━", position)
+	after := strings.Repeat("━", trackCells-1-position)
+	return paintTrack(before) + marker + paintTrack(after) + " " + value
+}
+
+func composerModelLabel(config *huddleConfig, width int) string {
+	if config == nil || width < 2 {
+		return ""
+	}
+	model := strings.TrimSpace(plain(config.Model))
+	if model == "" {
+		return ""
+	}
+	name := model
+	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" {
+		name = provider + "/" + model
+	}
+	reasoning := strings.TrimSpace(plain(config.ThinkingLevel))
+	if reasoning != "" {
+		reasoning = " · " + reasoning
+	}
+	// Keep the model visible: drop reasoning, then provider as space shrinks.
+	if ansi.StringWidth(name+reasoning) <= width {
+		return name + reasoning
+	}
+	if ansi.StringWidth(name) <= width {
+		return name
+	}
+	return ansi.Truncate(model, width, "…")
+}
