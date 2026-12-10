@@ -158,7 +158,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 		for _, line := range m.startupBanner(s, mainWidth, room-1) {
 			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
 		}
-		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "" || c.huddle.ProjectWarning != "")) {
+		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || len(c.workers) > 0 || c.ghost != "" || c.huddle.ProjectWarning != "")) {
 			lines = append(lines, "")
 		}
 		if !c.timeline && c.huddle.Lifecycle == "created" {
@@ -203,24 +203,38 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 		appendEntry([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))})
 		lines = append(lines, toolTextLines(content, mainWidth)...)
 	}
-	privateIndex := 0
+	privateIndex, workerIndex := 0, 0
 	appendLocalEntries := func(until int64) {
-		for noticeIndex < len(c.huddle.Notices) || privateIndex < len(c.privateShell) {
-			if noticeIndex < len(c.huddle.Notices) && (privateIndex == len(c.privateShell) ||
-				c.huddle.Notices[noticeIndex].CreatedAt.UnixMilli() <= c.privateShell[privateIndex].Timestamp) {
-				notice := c.huddle.Notices[noticeIndex]
-				if notice.CreatedAt.UnixMilli() > until {
-					return
-				}
-				appendLabeledEntry("[system notice]", notice.Content)
+		for {
+			const end = 1<<63 - 1
+			noticeTime, privateTime, workerTime := int64(end), int64(end), int64(end)
+			if noticeIndex < len(c.huddle.Notices) {
+				noticeTime = c.huddle.Notices[noticeIndex].CreatedAt.UnixMilli()
+			}
+			if privateIndex < len(c.privateShell) {
+				privateTime = c.privateShell[privateIndex].Timestamp
+			}
+			if workerIndex < len(c.workers) {
+				workerTime = c.workers[workerIndex].Timestamp
+			}
+			next := min(noticeTime, privateTime, workerTime)
+			if next == end || next > until {
+				return
+			}
+			switch next {
+			case noticeTime:
+				appendLabeledEntry("[system notice]", c.huddle.Notices[noticeIndex].Content)
 				noticeIndex++
-			} else {
-				result := c.privateShell[privateIndex]
-				if result.Timestamp > until {
-					return
-				}
-				appendLabeledEntry("[shell · private]", result.Content)
+			case privateTime:
+				appendLabeledEntry("[shell · private]", c.privateShell[privateIndex].Content)
 				privateIndex++
+			case workerTime:
+				worker := c.workers[workerIndex]
+				appendEntry([]string{s.muted(ansi.Truncate(worker.label(), mainWidth, "…"))})
+				if worker.Output != "" {
+					lines = append(lines, toolTextLines(worker.Output, mainWidth)...)
+				}
+				workerIndex++
 			}
 		}
 	}
@@ -514,6 +528,9 @@ func (m model) footerLines() (string, string) {
 		} else {
 			statusParts = append(statusParts, "unacknowledged request (Ctrl+T retry)")
 		}
+	}
+	if c.activeWorker() != "" {
+		statusParts = append(statusParts, "worker running · Ctrl+X to cancel")
 	}
 	if resetAt := c.state.UsageLimitResetAtUnix; resetAt > 0 {
 		statusParts = append(statusParts, usageLimitStatus(resetAt, time.Now(), m.config.displayLocation()))

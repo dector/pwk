@@ -220,6 +220,22 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	`); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS huddle_workers (
+			parent_uid TEXT NOT NULL REFERENCES huddles(uid),
+			request_id TEXT NOT NULL,
+			prompt TEXT NOT NULL,
+			started_at INTEGER NOT NULL,
+			child_uid TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'running',
+			output TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (parent_uid, request_id)
+		);
+		UPDATE huddle_workers SET status = 'interrupted', output = 'The server restarted before the result was recorded. Check the sub-huddle.'
+		WHERE status = 'running';
+	`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

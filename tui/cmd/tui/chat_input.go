@@ -13,6 +13,9 @@ func (cmd command) matchesDraft(draft string) bool {
 	if cmd.Type == "shell" {
 		return !cmd.keepDraft && cmd.shellDraft == draft
 	}
+	if cmd.Type == "worker" {
+		return !cmd.keepDraft && cmd.workerDraft == draft
+	}
 	return !cmd.keepDraft && cmd.Type != "toggle_preset" && cmd.Content == draft
 }
 
@@ -316,6 +319,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		c.notice = "Switching preset…"
 		return writeSocket(c, *c.pending)
 	}
+	if c.activeWorker() != "" {
+		c.notice = "Worker is running; press Ctrl+X for interrupt options. Input kept."
+		return nil
+	}
 	text := strings.TrimSpace(input)
 	if text == "" {
 		return nil
@@ -360,6 +367,16 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 			return nil
 		}
 		kind = "shell"
+	} else if parts[0] == "/worker" {
+		if len(parts) == 1 {
+			c.notice = "Usage: /worker <prompt>"
+			return nil
+		}
+		if c.huddle.Lifecycle != "started" {
+			c.notice = "Use /start before launching a worker"
+			return nil
+		}
+		kind = "worker"
 	} else if parts[0] == "/set" {
 		kind = "set"
 	} else if text == "/help" {
@@ -389,6 +406,8 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	}
 	if kind == "shell" {
 		cmd.Content, cmd.Private, cmd.shellDraft = script, private, input
+	} else if kind == "worker" {
+		cmd.Content, cmd.workerDraft = strings.TrimSpace(strings.TrimPrefix(text, "/worker")), input
 	}
 	encoded, err := json.Marshal(cmd)
 	if err != nil || len(encoded) > 64<<10 {

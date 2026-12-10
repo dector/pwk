@@ -36,7 +36,7 @@ func (c *chatScreen) interruptFeedbackLine(s *screen) string {
 }
 
 func (c *chatScreen) canInterrupt() bool {
-	return c.composerBusy() && c.conn != nil && c.huddle.Lifecycle != "created" &&
+	return (c.composerBusy() || c.activeWorker() != "") && c.conn != nil && c.huddle.Lifecycle != "created" &&
 		c.activity != "preparing" && c.interruptRequestID == ""
 }
 
@@ -63,6 +63,9 @@ func (c *chatScreen) interrupt() tea.Cmd {
 	}
 	c.interruptNoticeUntil = time.Time{}
 	c.interruptRequestID = newRequestID()
+	if worker := c.activeWorker(); worker != "" {
+		return writeSocket(c, command{Type: "cancel_worker", RequestID: c.interruptRequestID, Content: worker})
+	}
 	return writeSocket(c, command{Type: "interrupt", RequestID: c.interruptRequestID})
 }
 

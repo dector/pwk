@@ -96,6 +96,7 @@ type chatScreen struct {
 	queue             queueSummary
 	queueView         *queueView
 	subs              *chatSubHuddles
+	workers           []workerEntry
 	privateShell      []chatMessage // Never part of the server transcript or persisted by the TUI.
 	activity          string
 	startup           *startupPreview

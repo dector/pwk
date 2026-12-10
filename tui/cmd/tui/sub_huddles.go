@@ -354,6 +354,10 @@ func updateSubHuddlePeek(peek *chatScreen, msg tea.Msg) tea.Cmd {
 			if e.Type == "snapshot" || peek.ready && e.Revision > peek.revision {
 				peek.state, peek.revision, peek.ready, peek.notice = e.State, e.Revision, true, ""
 			}
+		case "worker_history":
+			peek.workers = e.Workers
+		case "worker":
+			peek.updateWorker(e.Worker)
 		case "error":
 			peek.notice = e.Message
 		}

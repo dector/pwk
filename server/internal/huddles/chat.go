@@ -24,12 +24,13 @@ type Chat struct {
 	watchers       map[string]map[chan struct{}]bool
 	viewers        map[string]map[uint64]func(any)
 	preparing      map[string]bool
+	workers        map[string]*workerRun
 	nextConnection uint64
 	closed         bool
 }
 
 func RegisterChat(mux *http.ServeMux, store *Store, e Engine) *Chat {
-	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool), viewers: make(map[string]map[uint64]func(any)), preparing: make(map[string]bool)}
+	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool), viewers: make(map[string]map[uint64]func(any)), preparing: make(map[string]bool), workers: make(map[string]*workerRun)}
 	mux.HandleFunc("GET /huddles/{uid}/connect", h.connect)
 	return h
 }
@@ -37,6 +38,9 @@ func (h *Chat) Close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
+	for _, worker := range h.workers {
+		worker.cancel()
+	}
 	for _, cancel := range h.connections {
 		cancel()
 	}
@@ -176,6 +180,9 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 			helpCommand{Command: "/+tool <read|bash|edit|write>", Description: "Enable one basic tool"},
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
 	}
+	if huddle.Lifecycle == "started" {
+		commands = append(commands, helpCommand{Command: "/worker <prompt>", Description: "Run a task in a sub-huddle and wait for its answer"})
+	}
 	if huddle.Lifecycle == "started" && huddle.Config != nil && slices.Contains(huddle.Config.Tools, "bash") {
 		commands = append(commands,
 			helpCommand{Command: "! <command>", Description: "Run Bash in the huddle; include the result in agent context"},
@@ -307,6 +314,14 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	if h.viewers[uid] == nil {
 		h.viewers[uid] = make(map[uint64]func(any))
+	}
+	// Load tool history before registering, so updates cannot overtake it.
+	history, historyErr := h.store.workerHistory(ctx, uid)
+	if historyErr != nil && ctx.Err() == nil {
+		slog.Error("load worker history", "error", historyErr)
+	}
+	if len(history) > 0 {
+		send(workerHistoryFrame{Type: "worker_history", Workers: history})
 	}
 	h.viewers[uid][connectionID] = send
 	activity := "idle"
@@ -487,16 +502,31 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			}
 		}
 		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || strings.HasPrefix(cmd.RequestID, "pwk:queue:") ||
-			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && !cmd.queueMutation()) ||
+			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && cmd.Type != "worker" && cmd.Type != "cancel_worker" && !cmd.queueMutation()) ||
 			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && content == "") ||
 			(cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") ||
 			(cmd.Type == "shell" && (peek || strings.ContainsRune(cmd.Content, 0))) {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit, set and shell require content; add_tool requires tool; shell requires a non-peek connection and no NUL bytes"})
 			continue
 		}
+		if cmd.Type == "worker" || cmd.Type == "cancel_worker" {
+			if peek || content == "" || strings.ContainsRune(content, 0) || cmd.Type == "cancel_worker" && len(cmd.Content) > 256 {
+				send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "worker requires a prompt, or an active request ID to cancel, and a non-peek connection"})
+			} else if cmd.Type == "cancel_worker" {
+				h.cancelWorker(uid, cmd, send)
+			} else {
+				h.admitWorker(ctx, uid, cmd, send)
+			}
+			continue
+		}
 		unlock, err := h.store.tryLockHuddle(uid)
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
+			continue
+		}
+		if h.workerActive(uid) && cmd.Type != "help" {
+			unlock()
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "busy", Message: "A worker is running in this huddle"})
 			continue
 		}
 		// Reserve admission before another draft can be queued.
@@ -564,40 +594,17 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			return
 		}
 		config, err := resolveStartConfig(*huddle.Config)
+		if err == nil {
+			var sub *pidur.Subscription
+			sub, err = h.startHuddle(callCtx, uid, config)
+			if err == nil {
+				sub.Cancel()
+			}
+		}
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}
-		if err := h.engine.Prepare(callCtx, uid, config); err != nil {
-			send(engineError(cmd.RequestID, err))
-			return
-		}
-		committed := false
-		defer func() {
-			if committed {
-				return
-			}
-			// Activation can outlive a disconnected caller. Release the idle
-			// worker so a failed start cannot freeze the preview's old settings.
-			releaseCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			if err := h.engine.Release(releaseCtx, uid, config); err != nil {
-				slog.Error("release failed huddle preparation", "uid", uid, "error", err)
-			}
-		}()
-		// Activate before committing lifecycle. No work is submitted by Subscribe.
-		sub, err := h.engine.Subscribe(callCtx, uid, config)
-		if err != nil {
-			send(engineError(cmd.RequestID, err))
-			return
-		}
-		sub.Cancel()
-		if _, err := h.store.Start(callCtx, uid, config); err != nil {
-			send(engineError(cmd.RequestID, err))
-			return
-		}
-		committed = true
-		h.notifyChanged(uid)
 		send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
 		return
 	}
@@ -678,4 +685,34 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		h.notifyChanged(uid)
 	}
 	send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submissionID})
+}
+
+// The caller holds admission for uid and owns the returned subscription.
+func (h *Chat) startHuddle(ctx context.Context, uid string, config pidur.Config) (*pidur.Subscription, error) {
+	if err := h.engine.Prepare(ctx, uid, config); err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		// Activation can outlive a disconnected caller; release the old config.
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if err := h.engine.Release(ctx, uid, config); err != nil {
+			slog.Error("release failed huddle preparation", "uid", uid, "error", err)
+		}
+	}()
+	sub, err := h.engine.Subscribe(ctx, uid, config)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := h.store.Start(ctx, uid, config); err != nil {
+		sub.Cancel()
+		return nil, err
+	}
+	committed = true
+	h.notifyChanged(uid)
+	return sub, nil
 }

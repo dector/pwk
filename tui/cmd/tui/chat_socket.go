@@ -28,6 +28,8 @@ type serverEvent struct {
 	Timestamp    int64           `json:"timestamp"`
 	Activity     string          `json:"activity"`
 	Startup      *startupPreview `json:"startup"`
+	Worker       workerEntry     `json:"worker"`
+	Workers      []workerEntry   `json:"workers"`
 }
 type command struct {
 	ReplyID      uint64 `json:"replyId,omitempty"`
@@ -41,6 +43,7 @@ type command struct {
 
 	recalledDraft string // Client-only: edited queue text to restore after acknowledgement.
 	shellDraft    string // Original composer text, including the prefix.
+	workerDraft   string // Original /worker input.
 	startsHuddle  bool   // Client-only: distinguish /start from a no-op on an active huddle.
 	keepDraft     bool   // Client-only: the command did not come from the composer.
 }
@@ -85,6 +88,7 @@ func (c *chatScreen) disconnect() {
 	}
 	c.ready, c.connecting, c.writing = false, false, false
 	c.activity = ""
+	c.workers = nil
 	c.startup = nil
 	c.seenReplyID = 0
 	c.animationFrame, c.animationPending = 0, false
@@ -219,7 +223,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
-		var busyTimer, interruptTimer, gitRefresh, queueRefresh tea.Cmd
+		var busyTimer, interruptTimer, gitRefresh, queueRefresh, childRefresh tea.Cmd
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
@@ -273,6 +277,30 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				busyTimer = c.syncComposerBusyTimer()
 				c.notice = ""
+			}
+		case "worker_history":
+			c.workers = e.Workers
+			for _, entry := range c.workers {
+				c.acknowledgeWorker(entry)
+			}
+		case "worker":
+			c.updateWorker(e.Worker)
+			c.acknowledgeWorker(e.Worker)
+			if e.Worker.Status != "running" {
+				gitRefresh = m.loadSidebarGit()
+				if c.notice == "Cancelling worker…" {
+					c.notice = ""
+				}
+			}
+			if e.Worker.ChildUID != "" && c.subs != nil {
+				childRefresh = m.loadChatSubHuddles()
+			}
+		case "worker_cancel_requested":
+			if c.interruptRequestID != "" && e.RequestID == c.interruptRequestID {
+				c.interruptRequestID = ""
+				if c.activeWorker() != "" {
+					c.notice = "Cancelling worker…"
+				}
 			}
 		case "shell_result":
 			if c.shellRunning() && e.RequestID == c.pending.RequestID {
@@ -393,7 +421,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !c.canInterrupt() {
 			c.interruptDisarmed = true
 		}
-		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh, queueRefresh)
+		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh, queueRefresh, childRefresh)
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -401,7 +429,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.writing = false
 		if msg.err != nil {
 			c.disconnect()
-			if msg.command.Type == "interrupt" {
+			if msg.command.Type == "interrupt" || msg.command.Type == "cancel_worker" {
 				c.notice = "Interrupt uncertain: " + msg.err.Error() + " · Ctrl+R reconnect"
 			} else if msg.command.Type == "shell" {
 				c.notice = "Shell result unknown; check before running again · Ctrl+R reconnect"
