@@ -1132,7 +1132,7 @@ func (c *chatScreen) sessionUsageLabel() string {
 func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueWidth int) []string {
 	hidden := sidebarMetadataHideOrder[:max(0, len(sidebarMetadataHideOrder)-fieldRoom)]
 	var rows []string
-	appendField := func(label, value string, labelStyle func(string) string) {
+	appendField := func(label, value string) {
 		if slices.Contains(hidden, label) {
 			return
 		}
@@ -1141,7 +1141,7 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueW
 		}
 		value = ansi.Truncate(plain(value), valueWidth, "…")
 		padding := strings.Repeat(" ", valueWidth-ansi.StringWidth(value))
-		rows = append(rows, padding+s.metadataValue(value)+" "+labelStyle(label))
+		rows = append(rows, padding+s.metadataValue(value)+" "+s.muted(label))
 	}
 	var skills string
 	if config := c.huddle.Config; config != nil {
@@ -1152,13 +1152,17 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueW
 	}
 	var usage string
 	if u := c.visibleContextUsage(); u != nil {
-		usage = fmt.Sprintf("~%s / %s (%.0f%%)", compactTokens(u.Tokens), compactTokens(u.ContextWindow), u.percent())
+		usage = fmt.Sprintf("~%s / %s", compactTokens(u.Tokens), compactTokens(u.ContextWindow))
+		withPercent := fmt.Sprintf("%s (%.0f%%)", usage, u.percent())
+		if ansi.StringWidth(withPercent) <= valueWidth {
+			usage = withPercent
+		}
 	}
-	appendField("ID", c.huddle.UID, s.muted)
-	appendField("Cwd", sidebarCWD(c.huddle.CWD), s.muted)
-	appendField(sidebarSkillsLabel, skills, s.muted)
+	appendField("ID", c.huddle.UID)
+	appendField("Cwd", sidebarCWD(c.huddle.CWD))
+	appendField(sidebarSkillsLabel, skills)
 	rows = append(rows, limits...)
-	appendField("Context", usage, s.bold)
+	appendField("Context", usage)
 	return rows
 }
 

@@ -88,12 +88,22 @@ func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time, valueWidth i
 	barWidth := clamp(barRoom-1, 0, 10)
 	var rows []string
 	for i, window := range windows {
-		filled := int(math.Round(window.UsedPercent * float64(barWidth) / 100))
-		bar := paint(strings.Repeat("▒", filled), 148) + paint(strings.Repeat("░", barWidth-filled), 96)
-		percent := paint(fmt.Sprintf("%3.0f%%", window.UsedPercent), 148)
-		value := percent
+		value := paint(fmt.Sprintf("%3.0f%%", window.UsedPercent), 148)
 		if barWidth > 0 {
-			value = bar + " " + value
+			const steps = 8
+			units := int(math.Round(window.UsedPercent * float64(barWidth*steps) / 100))
+			full, partial := units/steps, units%steps
+			filled := strings.Repeat("█", full)
+			empty := barWidth - full
+			if partial > 0 {
+				if barWidth == 1 {
+					filled += [...]string{"", "▁", "▂", "▃", "▄", "▅", "▆", "▇"}[partial]
+				} else {
+					filled += [...]string{"", "▏", "▎", "▍", "▌", "▋", "▊", "▉"}[partial]
+				}
+				empty--
+			}
+			value = paint(filled, 148) + paint(strings.Repeat("░", empty), 96) + " " + value
 		}
 		if countdownWidth > 0 {
 			value += " " + paint(fmt.Sprintf("%*s", countdownWidth, countdowns[i]), 148)
