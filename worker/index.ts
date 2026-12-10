@@ -2,7 +2,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { OutputBuffer } from "@earendil-works/chord/output";
-import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, type Conversation, type ConversationWatch, type EntryId } from "@earendil-works/pi-durable";
+import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, ConversationIdle, type Conversation, type ConversationWatch, type EntryId } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -43,7 +43,7 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "interrupt" | "tool_result" | "history_preview" | "shell";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell";
   private?: boolean;
   huddleId: string;
   cwd?: string;
@@ -237,7 +237,7 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.huddleId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.huddleId))) {
     throw new CommandError("invalid_request", "Invalid huddleId");
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
@@ -248,7 +248,7 @@ function parse(input: unknown): Command {
     value.config = parseConfig(value.config);
   }
   if (value.method === "tool_result" && typeof value.entryId !== "string") throw new CommandError("invalid_request", "entryId is required");
-  if ((value.method === "submit" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
+  if ((value.method === "submit" || value.method === "steer" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
   if (value.method === "shell" && value.private !== undefined && typeof value.private !== "boolean") throw new CommandError("invalid_request", "private must be a boolean");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
   return value as Command;
@@ -410,17 +410,18 @@ async function execute(command: Command): Promise<void> {
       await emit({ id: command.id, ok: true });
       return;
     }
-    // Durable checks submissionByRequest BEFORE its busy rejection, including settled receipts.
-    // Never pre-check pi.live: that would reject a retry of the currently running request.
+    // Durable deduplicates before checking whether the conversation is busy or idle.
+    // A replay of an admitted steer must still succeed after the run has ended.
     const submission = await huddle.root.submit({
-      type: "input", content: command.content!, requestId: command.requestId, whenBusy: "reject",
+      type: "input", content: command.content!, requestId: command.requestId,
+      ...(command.method === "steer" ? { whenBusy: "steer", whenIdle: "reject" } : { whenBusy: "reject" }),
     }, context);
     await emit({ id: command.id, ok: true, submissionId: String(submission.id) });
   } catch (error) {
     await emit({
       id: command.id, ok: false,
-      code: error instanceof ConversationBusy ? "busy" : error instanceof ProviderConfigurationError ? "configuration" : error instanceof CommandError ? error.code : "engine_error",
-      error: safeError(error),
+      code: error instanceof ConversationBusy ? "busy" : error instanceof ConversationIdle ? "idle" : error instanceof ProviderConfigurationError ? "configuration" : error instanceof CommandError ? error.code : "engine_error",
+      error: error instanceof ConversationIdle ? "Run ended; input kept." : safeError(error),
     });
   }
 }

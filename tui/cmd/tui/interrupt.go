@@ -24,9 +24,13 @@ func (c *chatScreen) confirmInterrupt() tea.Cmd {
 	return expireInterruptFeedback(c.interruptNoticeUntil)
 }
 
+func (c *chatScreen) showInterruptPrompt() bool {
+	return !c.interruptUntil.IsZero() && !c.interruptDisarmed
+}
+
 func (c *chatScreen) interruptFeedbackLine(s *screen) string {
-	if !c.interruptUntil.IsZero() {
-		return s.paint("Press Ctrl+X to interrupt", ansi.AttrBrightBlueForegroundColor)
+	if c.showInterruptPrompt() {
+		return s.paint("Press Ctrl+X or Ctrl+Enter to interrupt", ansi.AttrBrightBlueForegroundColor)
 	}
 	return s.paint("Agent interrupted.", ansi.AttrBrightRedForegroundColor)
 }
@@ -41,10 +45,10 @@ func (c *chatScreen) tapInterrupt() tea.Cmd {
 		return nil
 	}
 	now := time.Now()
-	if now.Before(c.interruptUntil) {
+	if !c.interruptDisarmed && now.Before(c.interruptUntil) {
 		return c.interrupt()
 	}
-	c.interruptUntil = now.Add(interruptWindow)
+	c.interruptUntil, c.interruptDisarmed = now.Add(interruptWindow), false
 	return expireInterruptFeedback(c.interruptUntil)
 }
 

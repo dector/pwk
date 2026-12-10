@@ -146,18 +146,18 @@ const (
 )
 
 type composerViewport struct {
-	lines                    []string
-	cursorRow, cursorColumn  int // Column is a byte offset within the cursor row.
-	top, rows                int
-	y, height                int // Screen coordinates, including borders.
-	boxed, interruptFeedback bool
+	lines                   []string
+	cursorRow, cursorColumn int // Column is a byte offset within the cursor row.
+	top, rows               int
+	y, height               int // Screen coordinates, including borders.
+	boxed, actionFeedback   bool
 }
 
 func (m model) chatLayout() (room int, v composerViewport) {
 	c := m.chat
 	height := max(1, m.height)
-	v.interruptFeedback = height > 1 && (!c.interruptUntil.IsZero() || !c.interruptNoticeUntil.IsZero())
-	if v.interruptFeedback {
+	v.actionFeedback = height > 1 && (c.showSteerWarning() || c.showInterruptPrompt() || !c.interruptNoticeUntil.IsZero())
+	if v.actionFeedback {
 		height--
 	}
 	feedbackRows := min(2, height-1) // Status and notice, if visible.
@@ -188,9 +188,9 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		// Reserve a transcript row whenever the footer leaves room.
 		maxRows = min(maxComposerRows, max(1, available-1))
 	}
-	interruptFeedback := v.interruptFeedback
+	actionFeedback := v.actionFeedback
 	v = c.draftViewport(minRows, maxRows)
-	v.interruptFeedback, v.boxed = interruptFeedback, boxed
+	v.actionFeedback, v.boxed = actionFeedback, boxed
 	v.height = v.rows + borderRows
 	room = height - feedbackRows - v.height
 	v.y = room + feedbackRows

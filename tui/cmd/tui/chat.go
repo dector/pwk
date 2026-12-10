@@ -139,6 +139,9 @@ type chatScreen struct {
 	interruptUntil       time.Time
 	interruptNoticeUntil time.Time
 	interruptRequestID   string
+	interruptDisarmed    bool
+	steerUntil           time.Time
+	steerRunEnded        bool
 
 	fantailHatch      fantailHatchState
 	animationFrame    int
@@ -171,6 +174,12 @@ type composerAnimationTick struct{ generation uint64 }
 type composerWorkingTimeout struct {
 	generation uint64
 	busySince  time.Time
+}
+
+type steerExpired struct{ deadline time.Time }
+
+func (c *chatScreen) showSteerWarning() bool {
+	return !c.steerUntil.IsZero() && !c.steerRunEnded
 }
 
 func (c *chatScreen) composerBusy() bool {
@@ -268,6 +277,7 @@ func (c *chatScreen) disconnect() {
 	c.animationFrame, c.animationPending = 0, false
 	c.interruptUntil, c.interruptNoticeUntil = time.Time{}, time.Time{}
 	c.interruptRequestID = ""
+	c.steerUntil = time.Time{}
 	c.stopComposerBusyTimer()
 }
 func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
@@ -426,8 +436,13 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					m.fantail.bashFailures(c.state, e.State)
 				}
+				if !c.steerUntil.IsZero() && (turnEnded || e.State.Status != "running") {
+					// Suppress the second tap even if another run starts before it.
+					c.steerRunEnded = true
+				}
 				c.state, c.revision, c.ready = e.State, e.Revision, true
 				if turnEnded {
+					c.interruptDisarmed = true
 					gitRefresh = m.loadSidebarGit()
 				}
 				if e.Type == "snapshot" {
@@ -489,7 +504,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				c.notice = "Accepted"
-				if c.pending.Type == "add_tool" {
+				if c.pending.Type == "steer" {
+					c.notice = "Waiting for steering"
+				} else if c.pending.Type == "add_tool" {
 					c.notice = "Tool enabled: " + c.pending.Tool
 				} else if c.pending.Type == "add_basic" {
 					c.notice = "Basic tools enabled: read, bash, edit, write"
@@ -509,7 +526,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					break
 				}
 				switch e.Code {
-				case "busy", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration":
+				case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration":
 					c.pending = nil
 				default:
 					// A timeout or worker failure can follow a durable admission.
@@ -519,7 +536,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if !c.canInterrupt() {
-			c.interruptUntil = time.Time{}
+			// Keep the window so a late confirmation won't send the draft.
+			c.interruptDisarmed = true
 		}
 		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh)
 	case writeResult:
@@ -582,9 +600,18 @@ func (m model) completeHuddle(uid string) tea.Cmd {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
-	if key.String() != "ctrl+x" {
+	pressed := key.String()
+	if pressed == "ctrl+enter" && key.IsRepeat {
+		return m, nil
+	}
+	interruptWithEnter := pressed == "ctrl+enter" && time.Now().Before(c.interruptUntil)
+	if pressed != "ctrl+x" {
 		c.interruptUntil = time.Time{}
 	}
+	if pressed != "ctrl+enter" {
+		c.steerUntil = time.Time{}
+	}
+	send := pressed == "enter" || pressed == "ctrl+enter"
 	if c.completing {
 		return m, nil
 	}
@@ -607,6 +634,12 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.handleShortcutKey(key) {
 		return m, nil
+	}
+	if interruptWithEnter {
+		if c.interruptDisarmed {
+			return m, nil
+		}
+		return m, c.interrupt()
 	}
 	switch key.Keystroke() {
 	case "alt+e":
@@ -637,7 +670,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.showInfo, c.showHelp, c.showTools = false, false, false
 		return m, nil
 	}
-	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/new" {
+	if send && strings.TrimSpace(c.draft) == "/new" {
 		if c.pending != nil || c.writing {
 			c.notice = "Wait for the current request before using /new"
 			return m, nil
@@ -646,14 +679,14 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.notice = "Completing huddle…"
 		return m, m.completeHuddle(c.huddle.UID)
 	}
-	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/info" {
+	if send && strings.TrimSpace(c.draft) == "/info" {
 		c.showInfo = !c.showInfo
 		c.showHelp, c.showTools = false, false
 		c.infoScroll = 0
 		c.draft, c.cursor = "", 0
 		return m, nil
 	}
-	if key.String() == "enter" && strings.TrimSpace(c.draft) == "/tools" {
+	if send && strings.TrimSpace(c.draft) == "/tools" {
 		c.showTools = !c.showTools
 		c.showHelp, c.showInfo, c.infoScroll = false, false, 0
 		c.tools.follow = true
@@ -665,7 +698,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "up", "down":
 			c.moveToolSelection(key.String() == "down")
 			return m, nil
-		case "enter":
+		case "enter", "ctrl+enter":
 			if strings.TrimSpace(c.draft) == "" {
 				return m, m.expandTool()
 			}
@@ -723,7 +756,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				c.scroll = 0
 			}
 		}
-	case "enter", "ctrl+t", "ctrl+p":
+	case "enter", "ctrl+enter", "ctrl+t", "ctrl+p":
 		return m, c.sendChatInput(key.String(), c.draft, false)
 	default:
 		c.editDraftKey(key)
@@ -746,6 +779,15 @@ func parseShellInput(input string) (script string, shell, private bool) {
 }
 
 func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
+	steerConfirmed := false
+	if key == "ctrl+enter" {
+		steerConfirmed = time.Now().Before(c.steerUntil)
+		c.steerUntil = time.Time{}
+		if steerConfirmed && (c.steerRunEnded || !c.composerBusy()) {
+			c.notice = "Run ended; input kept."
+			return nil
+		}
+	}
 	if key == "ctrl+p" && c.huddle.Lifecycle != "created" {
 		c.notice = "Presets can only be switched before /start"
 		return nil
@@ -788,12 +830,21 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	if text == "" {
 		return nil
 	}
-	if c.state.Status == "running" {
-		c.notice = "Huddle is running; press Ctrl+X twice to interrupt. Input kept."
-		return nil
-	}
 	kind, tool := "submit", ""
 	script, shell, private := parseShellInput(input)
+	if key == "ctrl+enter" && !shell && !strings.HasPrefix(text, "/") {
+		if steerConfirmed {
+			kind = "steer"
+		} else if c.composerBusy() {
+			deadline := time.Now().Add(interruptWindow)
+			c.steerUntil, c.steerRunEnded = deadline, false
+			return tea.Tick(time.Until(deadline), func(time.Time) tea.Msg { return steerExpired{deadline} })
+		}
+	}
+	if c.state.Status == "running" && kind != "steer" {
+		c.notice = "Huddle is running; press Ctrl+X for interrupt options. Input kept."
+		return nil
+	}
 	parts := strings.Fields(text)
 	if shell {
 		if script == "" {
@@ -1195,8 +1246,12 @@ func (m model) chatView() tea.View {
 		usageLabel = c.sessionUsageLabel()
 	}
 	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
-	if composer.interruptFeedback {
-		s.line(c.interruptFeedbackLine(s))
+	if composer.actionFeedback {
+		if c.showSteerWarning() {
+			s.line(s.paint("⚠ Ctrl+Enter to steer", ansi.AttrBrightYellowForegroundColor))
+		} else {
+			s.line(c.interruptFeedbackLine(s))
+		}
 	}
 	view := s.view()
 	if perch {

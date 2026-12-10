@@ -515,11 +515,19 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 	return &Subscription{Snapshot: initial, Frames: l.frames, Done: l.done, Cancel: cancel}, nil
 }
 func (w *Worker) Submit(ctx context.Context, id string, config Config, requestID, content string) (string, error) {
+	return w.submit(ctx, id, config, requestID, content, "submit")
+}
+
+func (w *Worker) Steer(ctx context.Context, id string, config Config, requestID, content string) (string, error) {
+	return w.submit(ctx, id, config, requestID, content, "steer")
+}
+
+func (w *Worker) submit(ctx context.Context, id string, config Config, requestID, content, method string) (string, error) {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {
 		return "", err
 	}
-	r, err := w.call(ctx, p, command{Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content})
+	r, err := w.call(ctx, p, command{Method: method, HuddleID: id, Config: &config, RequestID: requestID, Content: content})
 	return r.SubmissionID, err
 }
 func (w *Worker) RunShell(ctx context.Context, id string, config Config, script string, private bool) (string, error) {

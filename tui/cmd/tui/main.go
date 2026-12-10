@@ -387,6 +387,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if c := m.chat; c != nil && c.generation == msg.generation && c.composerBusySince == msg.busySince {
 			return m, m.syncComposerAnimation()
 		}
+	case steerExpired:
+		if c := m.chat; c != nil && c.steerUntil == msg.deadline {
+			c.steerUntil = time.Time{}
+		}
 	case interruptExpired:
 		if c := m.chat; c != nil {
 			if c.interruptUntil == msg.deadline {
@@ -402,6 +406,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.fantail.finishedWhileBlurred = false
 		} else if m.chat != nil {
 			m.chat.interruptUntil = time.Time{}
+			m.chat.steerUntil = time.Time{}
 		}
 		var blackout tea.Cmd
 		if m.blackout.active {
@@ -451,6 +456,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.rename.insertText(msg.Content)
 			}
 		} else if m.chat != nil {
+			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
 			if p := m.chat.palette; p != nil {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
@@ -557,6 +563,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseClickMsg:
 		if m.chat != nil && m.rename == nil {
+			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
 			m.clickSidebar(msg)
 		}
 	case tea.MouseWheelMsg:

@@ -438,9 +438,14 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			}
 			continue
 		}
+		content := strings.TrimSpace(cmd.Content)
+		if cmd.Type == "steer" && (content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "steer requires a chat message, not a slash command or shell input"})
+			continue
+		}
 		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 ||
-			(cmd.Type != "submit" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell") ||
-			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && strings.TrimSpace(cmd.Content) == "") ||
+			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell") ||
+			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && content == "") ||
 			(cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") ||
 			(cmd.Type == "shell" && (peek || strings.ContainsRune(cmd.Content, 0))) {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit, set and shell require content; add_tool requires tool; shell requires a non-peek connection and no NUL bytes"})
@@ -575,9 +580,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		return
 	}
 	var submissionID string
-	if cmd.Type == "submit" {
+	switch cmd.Type {
+	case "submit":
 		submissionID, err = h.engine.Submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
-	} else {
+	case "steer":
+		submissionID, err = h.engine.Steer(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
+	case "interrupt":
 		err = h.engine.Interrupt(callCtx, uid, *huddle.Config, cmd.RequestID)
 	}
 	if err != nil {
