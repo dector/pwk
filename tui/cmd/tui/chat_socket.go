@@ -315,55 +315,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				c.notice = ""
 			}
 		case "ack":
-			if c.interruptRequestID != "" && e.RequestID == c.interruptRequestID {
-				interruptTimer = c.confirmInterrupt()
-			}
-			if c.pending != nil && e.RequestID == c.pending.RequestID {
-				if c.pending.matchesDraft(c.draft) {
-					c.draft, c.cursor = "", 0
-				}
-				if m.fantailEnabled {
-					if c.pending.startsHuddle {
-						c.fantailHatch = fantail.HatchPending
-					} else if c.pending.Type == "submit" {
-						m.fantail.AcknowledgeSubmission(c.huddle.UID, e.SubmissionID, c.pending.Content)
-					}
-				}
-				c.notice = "Accepted"
-				if c.pending.Type == "enqueue" {
-					c.notice = "Prompt queued"
-				} else if c.pending.Type == "send_queued" {
-					c.notice = "Queued prompt sent"
-					mode := autoScroll
-					if c.scrollMode == follow && c.state.Status == "running" {
-						mode = follow
-					}
-					c.scrollToBottom(mode)
-					if q := c.queueView; q != nil {
-						q.notice = c.notice
-					}
-				} else if c.recallingQueuedPrompt() {
-					c.replaceDraft(c.pending.recalledDraft)
-					c.closeQueue()
-					c.blurSidebar()
-					c.notice = "Prompt moved to input · Not sent"
-				} else if c.pending.Type == "edit_queued" {
-					c.notice = "Queued prompt saved"
-					if q := c.queueView; q != nil {
-						q.notice = c.notice
-						if e := q.edit; e != nil && e.id == c.pending.QueueItemID && e.version == c.pending.QueueVersion {
-							e.saved, e.version = c.pending.Content, c.pending.QueueVersion+1
-						}
-					}
-				} else if c.pending.Type == "add_tool" {
-					c.notice = "Tool enabled: " + c.pending.Tool
-				} else if c.pending.Type == "add_basic" {
-					c.notice = "Basic tools enabled: read, bash, edit, write"
-				} else if c.pending.Type == "toggle_preset" {
-					c.notice = ""
-				}
-				c.pending = nil
-			}
+			interruptTimer = m.applySocketAck(e)
 		case "error":
 			if e.RequestID == c.interruptRequestID {
 				c.interruptRequestID = ""
@@ -449,6 +401,63 @@ func (m model) applySocketState(e serverEvent) (busyTimer, gitRefresh, queueRefr
 	busyTimer = c.syncComposerBusyTimer()
 	c.notice = ""
 	return busyTimer, gitRefresh, queueRefresh
+}
+
+func (m model) applySocketAck(e serverEvent) tea.Cmd {
+	c := m.chat
+	var interruptTimer tea.Cmd
+	if c.interruptRequestID != "" && e.RequestID == c.interruptRequestID {
+		interruptTimer = c.confirmInterrupt()
+	}
+	if c.pending == nil || e.RequestID != c.pending.RequestID {
+		return interruptTimer
+	}
+
+	if c.pending.matchesDraft(c.draft) {
+		c.draft, c.cursor = "", 0
+	}
+	if m.fantailEnabled {
+		if c.pending.startsHuddle {
+			c.fantailHatch = fantail.HatchPending
+		} else if c.pending.Type == "submit" {
+			m.fantail.AcknowledgeSubmission(c.huddle.UID, e.SubmissionID, c.pending.Content)
+		}
+	}
+	c.notice = "Accepted"
+	if c.pending.Type == "enqueue" {
+		c.notice = "Prompt queued"
+	} else if c.pending.Type == "send_queued" {
+		c.notice = "Queued prompt sent"
+		mode := autoScroll
+		if c.scrollMode == follow && c.state.Status == "running" {
+			mode = follow
+		}
+		c.scrollToBottom(mode)
+		if q := c.queueView; q != nil {
+			q.notice = c.notice
+		}
+	} else if c.recallingQueuedPrompt() {
+		c.replaceDraft(c.pending.recalledDraft)
+		c.closeQueue()
+		c.blurSidebar()
+		c.notice = "Prompt moved to input · Not sent"
+	} else if c.pending.Type == "edit_queued" {
+		c.notice = "Queued prompt saved"
+		if q := c.queueView; q != nil {
+			q.notice = c.notice
+			if e := q.edit; e != nil && e.id == c.pending.QueueItemID && e.version == c.pending.QueueVersion {
+				e.saved, e.version = c.pending.Content, c.pending.QueueVersion+1
+			}
+		}
+	} else if c.pending.Type == "add_tool" {
+		c.notice = "Tool enabled: " + c.pending.Tool
+	} else if c.pending.Type == "add_basic" {
+		c.notice = "Basic tools enabled: read, bash, edit, write"
+	} else if c.pending.Type == "toggle_preset" {
+		c.notice = ""
+	}
+	c.pending = nil
+	return interruptTimer
 }
 
 func newRequestID() string {

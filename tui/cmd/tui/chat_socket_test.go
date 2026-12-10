@@ -80,3 +80,35 @@ func TestSocketSnapshotAndReplyCompletion(t *testing.T) {
 		t.Fatalf("reply completion: steer ended=%v git requests=%d busy since=%v", c.steerRunEnded, c.git.request, c.composerBusySince)
 	}
 }
+
+func TestSocketAckPreservesUnrelatedAndEditedDrafts(t *testing.T) {
+	const submitted = "original prompt"
+	const edited = "edited prompt"
+	const requestID = "submit-1"
+	for _, tc := range []struct {
+		name, ackID, draft, wantDraft string
+		wantPending                   bool
+	}{
+		{"unrelated ack", "other", submitted, submitted, true},
+		{"matching ack with edited draft", requestID, edited, edited, false},
+		{"matching ack with unchanged draft", requestID, submitted, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pending := &command{Type: "submit", RequestID: requestID, Content: submitted}
+			c := &chatScreen{conn: &websocket.Conn{}, pending: pending, draft: tc.draft, cursor: len(tc.draft), notice: "Sending"}
+			m := model{chat: c}
+			m.updateSocket(socketEvent{event: serverEvent{Type: "ack", RequestID: tc.ackID}})
+
+			wantPending, wantNotice := pending, "Sending"
+			if !tc.wantPending {
+				wantPending, wantNotice = nil, "Accepted"
+			}
+			if c.pending != wantPending || c.notice != wantNotice {
+				t.Errorf("pending=%+v notice=%q; want pending=%+v notice=%q", c.pending, c.notice, wantPending, wantNotice)
+			}
+			if c.draft != tc.wantDraft || c.cursor != len(tc.wantDraft) {
+				t.Errorf("draft=%q cursor=%d; want draft=%q cursor=%d", c.draft, c.cursor, tc.wantDraft, len(tc.wantDraft))
+			}
+		})
+	}
+}
