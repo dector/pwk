@@ -163,6 +163,10 @@ func (m *model) finishDraftSync(result draftSyncResult) {
 		m.saveDraft(c)
 		return
 	}
+	if c.recallingQueuedPrompt() {
+		// The composer must stay empty until the queued prompt arrives.
+		return
+	}
 	if !result.job.put && c.pending != nil && c.pending.matchesDraft(c.draft) && s.revision != remote.Revision {
 		// An acknowledgement can clear the composer. Don't change its
 		// base to a newer remote revision while that send is outstanding.

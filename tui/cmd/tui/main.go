@@ -495,7 +495,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else if m.chat != nil {
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
 			if q := m.chat.queueView; q != nil && q.edit != nil {
-				if !q.edit.discard && q.edit.input != nil {
+				if !m.chat.recallingQueuedPrompt() && !q.edit.discard && q.edit.input != nil {
 					q.edit.input.insert(msg.Content)
 				}
 			} else if p := m.chat.palette; p != nil {

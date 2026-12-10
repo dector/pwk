@@ -232,6 +232,24 @@ func (m model) sendQueuedPrompt() tea.Cmd {
 	return nil
 }
 
+func (c *chatScreen) recallingQueuedPrompt() bool {
+	return c.pending != nil && c.pending.Type == "recall_queued"
+}
+
+func (c *chatScreen) recallQueuedPrompt(e *queueEdit) tea.Cmd {
+	switch {
+	case c.draft != "":
+		c.queueView.notice = "Empty the chat input before moving a queued prompt"
+	case e.input != nil && strings.TrimSpace(e.input.draft) != "":
+		return c.queueCommand(command{
+			Type: "recall_queued", QueueItemID: e.id, QueueVersion: e.version, recalledDraft: e.input.draft,
+		}, "Moving prompt to input…")
+	case e.input != nil:
+		c.queueView.notice = "The queued prompt is empty"
+	}
+	return nil
+}
+
 func (m model) updateQueueEditor(key tea.KeyPressMsg) tea.Cmd {
 	c := m.chat
 	q, pressed := c.queueView, key.Keystroke()
@@ -263,7 +281,15 @@ func (m model) updateQueueEditor(key tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	// Keep both inputs unchanged until the queue removal is acknowledged.
+	if c.recallingQueuedPrompt() && pressed != "ctrl+t" {
+		return nil
+	}
 	switch pressed {
+	case "ctrl+enter":
+		if !key.IsRepeat {
+			return c.recallQueuedPrompt(e)
+		}
 	case "esc":
 		if key.IsRepeat {
 			return nil

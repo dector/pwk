@@ -17,6 +17,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Alt+Enter", "Queue prompt (V2)"},
 	{"Shift+Enter", "Insert a newline"},
 	{"Ctrl+Enter", "Send / press twice to steer"},
+	{"Ctrl+Enter", "Queue editor: move to input"},
 	{"↑ / ↓", "Move in draft / select a tool"},
 	{"Ctrl+← / Ctrl+→", "Move by word"},
 	{"Ctrl+C / Ctrl+U", "Clear draft"},

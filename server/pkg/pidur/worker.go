@@ -33,6 +33,7 @@ type command struct {
 	QueueOffset     *int              `json:"queueOffset,omitempty"`
 	QueueItemID     string            `json:"queueItemId,omitempty"`
 	QueueVersion    int               `json:"queueVersion,omitempty"`
+	QueueRecall     bool              `json:"queueRecall,omitempty"`
 	QueueSend       bool              `json:"queueSend,omitempty"`
 	RecoveryConfigs map[string]Config `json:"recoveryConfigs,omitempty"`
 }
@@ -763,6 +764,19 @@ func (w *Worker) ChangeQueueItem(ctx context.Context, id, projectUUID, itemID st
 		return QueueSummary{}, "", &Error{"engine_error", "worker returned an invalid queue result"}
 	}
 	return *r.Queue, r.SubmissionID, nil
+}
+
+func (w *Worker) RecallQueueItem(ctx context.Context, id, projectUUID, itemID string, version int, requestID string) (QueueSummary, error) {
+	r, err := w.promptQueue(ctx, command{
+		HuddleID: id, ProjectUUID: projectUUID, QueueItemID: itemID, QueueVersion: version, QueueRecall: true, RequestID: requestID,
+	})
+	if err != nil {
+		return QueueSummary{}, err
+	}
+	if r.Queue == nil || r.Queue.Count < 0 {
+		return QueueSummary{}, &Error{"engine_error", "worker returned an invalid queue result"}
+	}
+	return *r.Queue, nil
 }
 
 func (w *Worker) promptQueue(ctx context.Context, cmd command) (reply, error) {

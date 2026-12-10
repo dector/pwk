@@ -81,9 +81,10 @@ type command struct {
 	QueueItemID  string `json:"queueItemId,omitempty"`
 	QueueVersion int    `json:"queueVersion,omitempty"`
 
-	shellDraft   string // Original composer text, including the prefix.
-	startsHuddle bool   // Client-only: distinguish /start from a no-op on an active huddle.
-	keepDraft    bool   // Client-only: the command did not come from the composer.
+	recalledDraft string // Client-only: edited queue text to restore after acknowledgement.
+	shellDraft    string // Original composer text, including the prefix.
+	startsHuddle  bool   // Client-only: distinguish /start from a no-op on an active huddle.
+	keepDraft     bool   // Client-only: the command did not come from the composer.
 }
 
 func (cmd command) matchesDraft(draft string) bool {
@@ -535,6 +536,11 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if q := c.queueView; q != nil {
 						q.notice = c.notice
 					}
+				} else if c.recallingQueuedPrompt() {
+					c.replaceDraft(c.pending.recalledDraft)
+					c.closeQueue()
+					c.blurSidebar()
+					c.notice = "Prompt moved to input · Not sent"
 				} else if c.pending.Type == "edit_queued" {
 					c.notice = "Queued prompt saved"
 					if q := c.queueView; q != nil {
@@ -558,7 +564,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			c.notice = e.Code + ": " + e.Message
 			if c.pending != nil && e.RequestID == c.pending.RequestID {
-				queueCommand := c.pending.Type == "send_queued" || c.pending.Type == "edit_queued"
+				queueCommand := c.pending.Type == "send_queued" || c.pending.Type == "edit_queued" || c.recallingQueuedPrompt()
 				if c.pending.Type == "send_queued" && e.Code == "busy" {
 					c.notice = "Agent is Busy"
 				}

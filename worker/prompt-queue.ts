@@ -1,6 +1,6 @@
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/pi-durable/storage/sqlite";
 
-type QueueItem = { content: string; version: number; sending: number; submissionId: string | null };
+type QueueItem = { content: string; version: number; sending: number; submissionId: string | null; recallRequestId: string | null };
 
 export class PromptQueue {
   constructor(private readonly database: SqliteDatabase) {}
@@ -28,12 +28,15 @@ export class PromptQueue {
           ALTER TABLE pwk_queued_prompts ADD COLUMN submission_id TEXT;
         `);
       }
+      if (!columns.some(({ name }) => name === "recall_request_id")) {
+        await tx.exec("ALTER TABLE pwk_queued_prompts ADD COLUMN recall_request_id TEXT");
+      }
     });
   }
 
   async summary(huddleId: string, db: SqliteExecutor = this.database) {
     const row = await db.get<{ count: number }>(`
-      SELECT count(*) AS count FROM pwk_queued_prompts WHERE huddle_id = ? AND submission_id IS NULL
+      SELECT count(*) AS count FROM pwk_queued_prompts WHERE huddle_id = ? AND submission_id IS NULL AND recall_request_id IS NULL
     `, huddleId);
     return { count: row?.count ?? 0, autoAdvance: false };
   }
@@ -41,7 +44,7 @@ export class PromptQueue {
   async previews(huddleId: string, offset: number) {
     const rows = await this.database.all<{ id: string; content: string; version: number }>(`
       SELECT request_id AS id, content, version FROM pwk_queued_prompts
-      WHERE huddle_id = ? AND submission_id IS NULL ORDER BY position LIMIT 10 OFFSET ?
+      WHERE huddle_id = ? AND submission_id IS NULL AND recall_request_id IS NULL ORDER BY position LIMIT 10 OFFSET ?
     `, huddleId, offset);
     return rows.map(({ id, version, content }) => ({
       id, version, preview: Array.from(content.trim().replace(/\s+/gu, " ")).slice(0, 512).join(""),
@@ -50,14 +53,15 @@ export class PromptQueue {
 
   async item(huddleId: string, id: string, db: SqliteExecutor = this.database): Promise<QueueItem | undefined> {
     return db.get<QueueItem>(`
-      SELECT content, version, sending, submission_id AS submissionId FROM pwk_queued_prompts WHERE huddle_id = ? AND request_id = ?
+      SELECT content, version, sending, submission_id AS submissionId, recall_request_id AS recallRequestId
+      FROM pwk_queued_prompts WHERE huddle_id = ? AND request_id = ?
     `, huddleId, id);
   }
 
   async edit(huddleId: string, id: string, version: number, content: string) {
     return this.database.transaction(async (tx) => {
       const item = await this.item(huddleId, id, tx);
-      if (!item || item.submissionId) return "not_found";
+      if (!item || item.submissionId || item.recallRequestId) return "not_found";
       if (item.sending) return "busy";
       if (item.version === version + 1 && item.content === content) return; // Retry after a lost reply.
       if (item.version !== version) return "queue_conflict";
@@ -68,10 +72,25 @@ export class PromptQueue {
     });
   }
 
+  async recall(huddleId: string, id: string, version: number, requestId: string) {
+    return this.database.transaction(async (tx) => {
+      const item = await this.item(huddleId, id, tx);
+      if (!item || item.submissionId) return "not_found";
+      if (item.recallRequestId !== null) {
+        return item.recallRequestId === requestId && item.version === version ? this.summary(huddleId, tx) : "not_found";
+      }
+      if (item.sending) return "busy";
+      if (item.version !== version) return "queue_conflict";
+      // Retain the row for retry deduplication and to preserve its parent links.
+      await tx.run("UPDATE pwk_queued_prompts SET recall_request_id = ? WHERE huddle_id = ? AND request_id = ?", requestId, huddleId, id);
+      return this.summary(huddleId, tx);
+    });
+  }
+
   async reserveSend(huddleId: string, id: string, version: number) {
     return this.database.transaction(async (tx) => {
       const item = await this.item(huddleId, id, tx);
-      if (!item) return "not_found";
+      if (!item || item.recallRequestId) return "not_found";
       if (item.submissionId) return item;
       if (item.version !== version) return "queue_conflict";
       // Keep the text frozen across a lost admission response. A retry uses the same durable submission key.

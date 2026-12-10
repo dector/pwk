@@ -25,6 +25,7 @@ type Engine interface {
 }
 
 type promptQueueEngine interface {
+	RecallQueueItem(context.Context, string, string, string, int, string) (pidur.QueueSummary, error)
 	PromptQueue(context.Context, string, string, string, string) (pidur.QueueSummary, error)
 	QueuePreviews(context.Context, string, string, int) ([]pidur.QueuePreview, error)
 	QueueItem(context.Context, string, string, string) (pidur.QueueItem, error)

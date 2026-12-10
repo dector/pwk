@@ -127,7 +127,7 @@ func validQueueItemID(id string) bool {
 }
 
 func (cmd chatCommand) queueMutation() bool {
-	return cmd.Type == "enqueue" || cmd.Type == "edit_queued" || cmd.Type == "send_queued"
+	return cmd.Type == "enqueue" || cmd.Type == "edit_queued" || cmd.Type == "send_queued" || cmd.Type == "recall_queued"
 }
 
 type shellResultFrame struct {
@@ -479,7 +479,8 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 		}
 		if cmd.queueMutation() {
 			plainPrompt := content != "" && !strings.HasPrefix(content, "/") && !strings.HasPrefix(content, "!")
-			if peek || cmd.Type != "send_queued" && !plainPrompt ||
+			if peek || (cmd.Type == "enqueue" || cmd.Type == "edit_queued") && !plainPrompt ||
+				cmd.Type == "recall_queued" && cmd.Content != "" ||
 				cmd.Type != "enqueue" && (!validQueueItemID(cmd.QueueItemID) || cmd.QueueVersion < 1) {
 				send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "invalid prompt queue command"})
 				continue
@@ -614,6 +615,8 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		var submissionID string
 		if cmd.Type == "enqueue" {
 			summary, err = queue.PromptQueue(callCtx, uid, huddle.Config.ProjectUUID, cmd.RequestID, cmd.Content)
+		} else if cmd.Type == "recall_queued" {
+			summary, err = queue.RecallQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, cmd.RequestID)
 		} else {
 			sendItem := cmd.Type == "send_queued"
 			content := cmd.Content
