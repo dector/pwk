@@ -1,11 +1,11 @@
-package main
+package fantail
 
 import (
 	"math/rand/v2"
 	"time"
 )
 
-type fantailFrame [fantailRows * 2]string
+type fantailFrame [Rows * 2]string
 
 type fantailTrack uint8
 
@@ -230,7 +230,7 @@ func (activity fantailActivity) behavior() fantailBehavior {
 
 var fantailBridge = []fantailStep{{fantailWorkingHold.frame(), 120 * time.Millisecond}}
 
-func (a *fantailAnimation) canSwitchPose() bool {
+func (a *Animation) canSwitchPose() bool {
 	switch a.current.(type) {
 	case fantailIdle, fantailHold:
 		// These poses can wait for seconds, so don't hold up a switch.

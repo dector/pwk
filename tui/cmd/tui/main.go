@@ -17,6 +17,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"pwk/tui/internal/fantail"
 )
 
 type huddleConfig struct {
@@ -103,7 +105,7 @@ type model struct {
 	kittyLogoEpoch     uint64
 	kittyLogoFailed    bool
 	fantailEnabled     bool
-	fantail            fantailAnimation
+	fantail            fantail.Animation
 	drafts             map[string]*chatScreen
 	draftStore         draftStore
 	savedDrafts        map[string]string
@@ -321,12 +323,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case blackoutTick:
 		if m.blackout.active && !m.terminalBlurred && msg == blackoutTick(m.blackout.epoch) {
-			m.blackout.frame = (m.blackout.frame + 1) % len(fantailSleepingSteps)
+			m.blackout.frame = m.blackout.frame.Next()
 			return m, m.nextBlackoutFrame()
 		}
 		return m, nil
-	case fantailTick:
-		m.fantail.advance(msg)
+	case fantail.Tick:
+		m.fantail.Advance(msg)
 		return m, nil
 	case tea.KeyboardEnhancementsMsg:
 		// The renderer queries this in its first frame, after entering the
@@ -532,7 +534,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg, tea.BlurMsg:
 		_, m.terminalBlurred = msg.(tea.BlurMsg)
 		if !m.terminalBlurred {
-			m.fantail.finishedWhileBlurred = false
+			m.fantail.SetFinishedWhileBlurred(false)
 		} else if m.chat != nil {
 			m.chat.interruptUntil = time.Time{}
 			m.chat.steerUntil = time.Time{}

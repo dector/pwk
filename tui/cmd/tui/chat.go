@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/coder/websocket"
+
+	"pwk/tui/internal/fantail"
 )
 
 type chatMessage struct {
@@ -135,7 +137,7 @@ type chatScreen struct {
 	steerUntil           time.Time
 	steerRunEnded        bool
 
-	fantailHatch      fantailHatchState
+	fantailHatch      fantail.HatchState
 	animationFrame    int
 	animationPending  bool
 	composerBusySince time.Time

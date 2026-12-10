@@ -10,6 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/coder/websocket"
+
+	"pwk/tui/internal/fantail"
 )
 
 type serverEvent struct {
@@ -256,9 +258,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				turnEnded := c.ready && (c.composerBusy() && e.State.Status != "running" || newReply)
 				if m.fantailEnabled && e.Type == "update" {
 					if newReply && m.terminalBlurred {
-						m.fantail.finishedWhileBlurred = true
+						m.fantail.SetFinishedWhileBlurred(true)
 					}
-					m.fantail.bashFailures(c.state, e.State)
+					m.fantail.ObserveFailures(fantailTools(c.state, false), fantailTools(e.State, false))
 				}
 				if !c.steerUntil.IsZero() && (turnEnded || e.State.Status != "running") {
 					// Suppress the second tap even if another run starts before it.
@@ -348,9 +350,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				if m.fantailEnabled {
 					if c.pending.startsHuddle {
-						c.fantailHatch = fantailHatchPending
-					} else {
-						m.fantail.acknowledge(c.huddle.UID, e.SubmissionID, *c.pending)
+						c.fantailHatch = fantail.HatchPending
+					} else if c.pending.Type == "submit" {
+						m.fantail.AcknowledgeSubmission(c.huddle.UID, e.SubmissionID, c.pending.Content)
 					}
 				}
 				c.notice = "Accepted"

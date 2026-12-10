@@ -8,6 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"pwk/tui/internal/fantail"
 )
 
 const (
@@ -156,7 +158,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 	shift := 0
 	if perch {
 		// Clear enough room for the fantail below the footer.
-		shift = max(0, room-(composer.y-fantailRows))
+		shift = max(0, room-(composer.y-fantail.Rows))
 		if shift > available {
 			perch, shift = false, 0
 		}

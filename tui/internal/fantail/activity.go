@@ -1,7 +1,8 @@
-package main
+package fantail
 
 import (
 	"encoding/json"
+	"iter"
 	"math/rand/v2"
 	"regexp"
 	"strings"
@@ -29,47 +30,50 @@ type fantailTool struct {
 	since    time.Time
 }
 
-func (a *fantailAnimation) syncTool(state chatState, now time.Time) {
-	var first *toolCall
+// ToolCall is the subset of a tool event the animation reacts to.
+type ToolCall struct {
+	ID, Name, Status string
+	Arguments        map[string]json.RawMessage
+}
+
+func (a *Animation) syncTool(tools iter.Seq[ToolCall], now time.Time) {
+	var first ToolCall
 	currentActive := false
-	for i := len(state.Messages) - 1; i >= 0; i-- {
-		for j := range state.Messages[i].ToolCalls {
-			call := &state.Messages[i].ToolCalls[j]
-			switch call.Status {
-			case "running", "waiting", "sleeping":
-			default:
-				continue
-			}
-			if call.ID == "" {
-				continue
-			}
-			if call.ID == a.tool.id {
-				currentActive = true
-				if a.tool.activity == fantailMagic {
-					return
-				}
-			}
-			if call.Name == "bash" && fantailActivityFor(*call) == fantailMagic {
-				// A commit takes precedence over ordinary parallel tools.
-				a.tool = fantailTool{id: call.ID, activity: fantailMagic, since: now}
+	for call := range tools {
+		switch call.Status {
+		case "running", "waiting", "sleeping":
+		default:
+			continue
+		}
+		if call.ID == "" {
+			continue
+		}
+		if call.ID == a.tool.id {
+			currentActive = true
+			if a.tool.activity == fantailMagic {
 				return
 			}
-			if first == nil {
-				first = call
-			}
+		}
+		if call.Name == "bash" && fantailActivityFor(call) == fantailMagic {
+			// A commit takes precedence over ordinary parallel tools.
+			a.tool = fantailTool{id: call.ID, activity: fantailMagic, since: now}
+			return
+		}
+		if first.ID == "" {
+			first = call
 		}
 	}
 	switch {
 	case currentActive:
 		// Keep the same tool during ordinary parallel execution.
-	case first != nil:
-		a.tool = fantailTool{id: first.ID, activity: fantailActivityFor(*first), since: now}
+	case first.ID != "":
+		a.tool = fantailTool{id: first.ID, activity: fantailActivityFor(first), since: now}
 	default:
 		a.tool = fantailTool{}
 	}
 }
 
-func fantailActivityFor(call toolCall) fantailActivity {
+func fantailActivityFor(call ToolCall) fantailActivity {
 	switch call.Name {
 	case "read":
 		return fantailReading
@@ -119,28 +123,24 @@ func fantailGitCommit(command string) bool {
 	return found
 }
 
-func (a *fantailAnimation) enqueue(steps []fantailStep) {
+func (a *Animation) enqueue(steps []fantailStep) {
 	if len(steps) != 0 && len(a.reactions) < 4 {
 		a.reactions = append(a.reactions, steps)
 	}
 }
 
-func (a *fantailAnimation) bashFailures(before, after chatState) {
+func (a *Animation) ObserveFailures(before, after iter.Seq[ToolCall]) {
 	failed := make(map[string]bool)
-	for _, msg := range before.Messages {
-		for _, call := range msg.ToolCalls {
-			if call.Name == "bash" && call.Status == "failed" {
-				failed[call.ID] = true
-			}
+	for call := range before {
+		if call.Name == "bash" && call.Status == "failed" {
+			failed[call.ID] = true
 		}
 	}
-	for _, msg := range after.Messages {
-		for _, call := range msg.ToolCalls {
-			if call.Name == "bash" && call.Status == "failed" && !failed[call.ID] {
-				failed[call.ID] = true
-				if rand.IntN(4) == 0 {
-					a.enqueue(fantailAngrySteps)
-				}
+	for call := range after {
+		if call.Name == "bash" && call.Status == "failed" && !failed[call.ID] {
+			failed[call.ID] = true
+			if rand.IntN(4) == 0 {
+				a.enqueue(fantailAngrySteps)
 			}
 		}
 	}
@@ -151,8 +151,8 @@ var (
 	fantailProfanity = regexp.MustCompile(`(?i)\b(fuck|wtf)\b`)
 )
 
-func (a *fantailAnimation) acknowledge(uid, submissionID string, cmd command) {
-	if cmd.Type != "submit" || submissionID == "" {
+func (a *Animation) AcknowledgeSubmission(uid, submissionID, content string) {
+	if submissionID == "" {
 		return
 	}
 	if a.greeted == nil {
@@ -165,13 +165,13 @@ func (a *fantailAnimation) acknowledge(uid, submissionID string, cmd command) {
 	}
 	roll := rand.IntN(100)
 	switch {
-	case fantailProfanity.MatchString(cmd.Content):
+	case fantailProfanity.MatchString(content):
 		if roll < 75 {
 			a.enqueue(fantailSurprisedSteps)
 		} else if roll < 90 {
 			a.enqueue(fantailSadSteps)
 		}
-	case fantailAwesome.MatchString(cmd.Content):
+	case fantailAwesome.MatchString(content):
 		switch {
 		case roll < 25:
 			a.enqueue(fantailProudSteps)
