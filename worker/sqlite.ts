@@ -66,8 +66,12 @@ class BunSqliteDatabase implements SqliteDatabase {
 }
 
 // 1.8.0 exposes the portable opener as SqliteStorage.open, not a named factory.
-export async function openSqliteStorage(path: string, create = true): Promise<SqliteStorage> {
+export async function openSqliteWorkspace(path: string, create = true): Promise<{ storage: SqliteStorage; database: SqliteDatabase }> {
   const database = new BunSqliteDatabase(path, create);
-  try { return await SqliteStorage.open(database); }
+  try { return { storage: await SqliteStorage.open(database), database }; }
   catch (error) { await database.close(); throw error; }
+}
+
+export async function openSqliteStorage(path: string, create = true): Promise<SqliteStorage> {
+  return (await openSqliteWorkspace(path, create)).storage;
 }

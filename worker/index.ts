@@ -8,7 +8,8 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { openSqliteStorage } from "./sqlite.ts";
+import { openSqliteStorage, openSqliteWorkspace } from "./sqlite.ts";
+import { PromptQueue } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
 import { historyPreview } from "./history.ts";
 import { forkPoint } from "./fork.ts";
@@ -56,7 +57,7 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork" | "prompt_queue";
   private?: boolean;
   huddleId: string;
   cwd?: string;
@@ -72,6 +73,7 @@ type Command = {
 type Workspace = {
   harness: Harness;
   storage: Storage;
+  promptQueue?: PromptQueue;
   models: ReturnType<typeof createModels>;
   resumed: boolean;
 };
@@ -155,11 +157,13 @@ function workspaceDirectory(huddleId: string, projectUuid?: string): string {
 async function openWorkspace(huddleId: string, config: Config): Promise<Workspace> {
   const directory = workspaceDirectory(huddleId, config.project_uuid);
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const storage = await openSqliteStorage(join(directory, "agent.sqlite"));
+  const { storage, database } = await openSqliteWorkspace(join(directory, "agent.sqlite"));
+  const promptQueue = config.project_uuid ? new PromptQueue(database) : undefined;
   const registry = createRegistry();
   registry.install(workerTools);
   const models = createModels();
   try {
+    await promptQueue?.initialize();
     const harness = await Harness.open(storage, {
       models,
       registry,
@@ -170,7 +174,7 @@ async function openWorkspace(huddleId: string, config: Config): Promise<Workspac
         console.error(`Durable report: ${report.kind}`);
       },
     }, context);
-    return { harness, storage, models, resumed: false };
+    return { harness, storage, promptQueue, models, resumed: false };
   } catch (error) {
     await storage.close(context).catch(() => {});
     throw error;
@@ -352,14 +356,14 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.huddleId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.huddleId))) {
     throw new CommandError("invalid_request", "Invalid huddleId");
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell" && value.method !== "fork") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
   if (value.method === "preview") {
     if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
-  } else if (value.method === "history_preview") {
+  } else if (value.method === "history_preview" || value.method === "prompt_queue") {
     validateProjectUUID(value.projectUuid);
   } else {
     value.config = parseConfig(value.config);
@@ -373,6 +377,10 @@ function parse(input: unknown): Command {
   if ((value.method === "submit" || value.method === "steer" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
   if (value.method === "shell" && value.private !== undefined && typeof value.private !== "boolean") throw new CommandError("invalid_request", "private must be a boolean");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
+  if (value.method === "prompt_queue" && (!value.projectUuid ||
+      (value.requestId === undefined ? value.content !== undefined : typeof value.content !== "string" || !value.content.trim() || /^[!/]/.test(value.content.trim())))) {
+    throw new CommandError("invalid_request", "A project UUID is required; enqueue requires a request ID and a plain prompt");
+  }
   return value as Command;
 }
 
@@ -544,6 +552,18 @@ async function execute(command: Command): Promise<void> {
     }
     if (command.method === "tool_result") {
       await sendToolResult(command);
+      return;
+    }
+    if (command.method === "prompt_queue") {
+      const queue = huddle?.workspace.promptQueue;
+      if (!queue || huddle.config.project_uuid !== command.projectUuid) {
+        throw new CommandError("not_active", "Activate the project huddle first");
+      }
+      const summary = command.requestId === undefined
+        ? await queue.summary(command.huddleId)
+        : await queue.append(command.huddleId, command.requestId, command.content!);
+      if (!summary) throw new CommandError("invalid_request", "Request ID was already used for a different queued prompt");
+      await emit({ id: command.id, ok: true, queue: summary });
       return;
     }
     if (command.method === "release") {

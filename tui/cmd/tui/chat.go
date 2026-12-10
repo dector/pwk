@@ -50,7 +50,12 @@ type helpCommand struct {
 	Command     string `json:"command"`
 	Description string `json:"description"`
 }
+type queueSummary struct {
+	Count       int  `json:"count"`
+	AutoAdvance bool `json:"autoAdvance"`
+}
 type serverEvent struct {
+	queueSummary
 	Lifecycle    string          `json:"lifecycle"`
 	Commands     []helpCommand   `json:"commands"`
 	Type         string          `json:"type"`
@@ -112,6 +117,7 @@ type chatScreen struct {
 	help              []helpCommand
 	infoScroll        int
 	state             chatState
+	queue             queueSummary
 	privateShell      []chatMessage // Never part of the server transcript or persisted by the TUI.
 	activity          string
 	startup           *startupPreview
@@ -420,6 +426,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
+		case "queue":
+			c.queue = e.queueSummary
 		case "huddle":
 			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
 			cwdChanged := c.huddle.CWD != e.Huddle.CWD
@@ -511,7 +519,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				c.notice = "Accepted"
-				if c.pending.Type == "add_tool" {
+				if c.pending.Type == "enqueue" {
+					c.notice = "Prompt queued"
+				} else if c.pending.Type == "add_tool" {
 					c.notice = "Tool enabled: " + c.pending.Tool
 				} else if c.pending.Type == "add_basic" {
 					c.notice = "Basic tools enabled: read, bash, edit, write"
@@ -605,7 +615,10 @@ func (m model) completeHuddle(uid string) tea.Cmd {
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
 	pressed := key.String()
-	if pressed == "ctrl+enter" && key.IsRepeat {
+	if key.Keystroke() == "alt+enter" {
+		pressed = "alt+enter"
+	}
+	if (pressed == "ctrl+enter" || pressed == "alt+enter") && key.IsRepeat {
 		return m, nil
 	}
 	if pressed != "ctrl+x" {
@@ -709,7 +722,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	switch key.String() {
+	switch pressed {
 	case "ctrl+d":
 		if c.draftDirty {
 			m.saveDraft(c)
@@ -761,8 +774,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				c.scroll = 0
 			}
 		}
-	case "enter", "ctrl+enter", "ctrl+t", "ctrl+p":
-		return m, c.sendChatInput(key.String(), c.draft, false)
+	case "enter", "ctrl+enter", "alt+enter", "ctrl+t", "ctrl+p":
+		return m, c.sendChatInput(pressed, c.draft, false)
 	default:
 		c.editDraftKey(key)
 	}
@@ -835,6 +848,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	enqueue := key == "alt+enter"
 	kind, tool := "submit", ""
 	script, shell, private := parseShellInput(input)
 	if key == "ctrl+enter" && !shell && !strings.HasPrefix(text, "/") {
@@ -846,12 +860,25 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 			return tea.Tick(time.Until(deadline), func(time.Time) tea.Msg { return steerExpired{deadline} })
 		}
 	}
-	if c.state.Status == "running" && kind != "steer" {
+	if c.state.Status == "running" && kind != "steer" && !enqueue {
 		c.notice = "Huddle is running; press Ctrl+X for interrupt options. Input kept."
 		return nil
 	}
 	parts := strings.Fields(text)
-	if shell {
+	if enqueue {
+		switch {
+		case c.huddle.Config == nil || c.huddle.Config.ProjectUUID == "":
+			c.notice = "Prompt queues require a V2 huddle"
+			return nil
+		case c.huddle.Lifecycle != "started":
+			c.notice = "Use /start before queueing prompts"
+			return nil
+		case shell || strings.HasPrefix(text, "/"):
+			c.notice = "Only plain prompts can be queued"
+			return nil
+		}
+		kind = "enqueue"
+	} else if shell {
 		if script == "" {
 			c.notice = "Usage: ! <command> or !! <command>"
 			return nil
@@ -888,7 +915,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		keepDraft:    keepDraft,
 		startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
 	}
-	if shell {
+	if kind == "shell" {
 		cmd.Content, cmd.Private, cmd.shellDraft = script, private, input
 	}
 	encoded, err := json.Marshal(cmd)
@@ -897,6 +924,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		return nil
 	}
 	c.pending = &cmd
+	if enqueue {
+		c.notice = "Queueing prompt…"
+		return writeSocket(c, cmd)
+	}
 	c.showInfo, c.showHelp, c.showTools = false, false, false
 	c.ghost = ""
 	c.notice, c.scroll = "Sending…", 0

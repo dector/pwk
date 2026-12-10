@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ const (
 type sidebarFooter struct {
 	buttonRow, gitTop, modelRow int
 	hasGit                      bool
-	model, usage                string
+	model, usage, queue         string
 	title                       []string
 }
 
@@ -115,6 +116,11 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 		f.model = sidebarModelLabel(c.huddle.Config)
 		if f.model != "" {
 			bottom--
+			if c.huddle.Config.ProjectUUID != "" && bottom >= topRows+2 {
+				f.queue = sidebarQueueLabel(c.queue.Count, c.queue.AutoAdvance)
+				f.modelRow--
+				bottom--
+			}
 			if bottom >= topRows+2 {
 				if usage := c.sessionUsageLabel(); usage != "" && ansi.StringWidth(usage) <= huddleSidebarWidth {
 					f.usage = usage
@@ -195,6 +201,9 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 		case footer.model != "" && row == footer.modelRow:
 			padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
 			rows[row] = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
+		case footer.queue != "" && row == footer.modelRow+1:
+			padding := huddleSidebarWidth - ansi.StringWidth(footer.queue)
+			rows[row] = strings.Repeat(" ", padding) + s.metadataValue(footer.queue)
 		case metadataRow < len(metadata):
 			rows[row] = metadata[metadataRow]
 		}
@@ -230,6 +239,14 @@ func (m model) renderExclusiveSidebar(s *screen) tea.View {
 	}
 	s.line(s.muted("Tab: Back to chat"))
 	return m.finishChatView(s, s.view(), nil)
+}
+
+func sidebarQueueLabel(count int, autoAdvance bool) string {
+	icon := "\U000f03e4" // nf-md-pause
+	if autoAdvance {
+		icon = "\U000f040a" // nf-md-play
+	}
+	return icon + " Queue (" + strconv.Itoa(count) + ")"
 }
 
 func sidebarModelLabel(config *huddleConfig) string {

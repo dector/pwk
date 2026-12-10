@@ -24,6 +24,10 @@ type Engine interface {
 	Close() error
 }
 
+type promptQueueEngine interface {
+	PromptQueue(context.Context, string, string, string, string) (pidur.QueueSummary, error)
+}
+
 // Project previews need only the saved route, not a model or runtime config.
 type projectHistoryEngine interface {
 	HistoryPreviewForProject(context.Context, string, string) (pidur.HistoryPreview, error)

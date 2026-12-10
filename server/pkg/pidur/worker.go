@@ -44,6 +44,7 @@ type reply struct {
 	Config          *Config         `json:"config"`
 	ToolResult      *ToolResult     `json:"toolResult"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
+	Queue           *QueueSummary   `json:"queue"`
 	ShellResult     *string         `json:"shellResult"`
 	ForkDraft       *string         `json:"forkDraft"`
 	RecoveryHuddles []string        `json:"recoveryHuddles"`
@@ -693,6 +694,29 @@ func (w *Worker) ToolResult(ctx context.Context, id string, config Config, entry
 		}
 	}
 	return *r.ToolResult, nil
+}
+
+type QueueSummary struct {
+	Count       int  `json:"count"`
+	AutoAdvance bool `json:"autoAdvance"`
+}
+
+// PromptQueue reads the summary or appends a prompt without submitting it to the agent.
+func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, content string) (QueueSummary, error) {
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return QueueSummary{}, err
+	}
+	r, err := w.call(ctx, p, command{Method: "prompt_queue", HuddleID: id, ProjectUUID: projectUUID, RequestID: requestID, Content: content})
+	if err != nil {
+		return QueueSummary{}, err
+	}
+	if r.Queue == nil || r.Queue.Count < 0 {
+		return QueueSummary{}, &Error{"engine_error", "worker returned an invalid queue summary"}
+	}
+	return *r.Queue, nil
 }
 
 // Fork works against committed project history without activating either huddle.
