@@ -194,6 +194,11 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	v.height = v.rows + borderRows
 	room = height - feedbackRows - v.height
 	v.y = room + feedbackRows
+	if c.timeline && room == 0 {
+		// A maximized composer can leave no chat area to reuse.
+		room = max(1, m.height)
+		return room, composerViewport{y: room}
+	}
 	return room, v
 }
 

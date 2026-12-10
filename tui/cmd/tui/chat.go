@@ -86,44 +86,47 @@ func (cmd command) matchesDraft(draft string) bool {
 }
 
 type chatScreen struct {
-	huddle       huddle
-	motto        string
-	draft        string
-	draftErr     error
-	draftDirty   bool // The most recent edit has not been backed up.
-	draftSync    draftSyncState
-	draftReview  *draftReview
-	recoveryCopy *string
-	cursor       int
-	scroll       int
-	jumpToTop    bool
-	jumpToLatest bool
-	showInfo     bool
-	showHelp     bool
-	showTools    bool
-	tools        toolPanel
-	helpState    string
-	help         []helpCommand
-	infoScroll   int
-	state        chatState
-	privateShell []chatMessage // Never part of the server transcript or persisted by the TUI.
-	activity     string
-	startup      *startupPreview
-	revision     uint64
-	ready        bool
-	seenReplyID  uint64 // Highest reply acknowledged on this connection.
-	connecting   bool
-	conn         *websocket.Conn
-	ctx          context.Context
-	cancel       context.CancelFunc
-	generation   uint64
-	writing      bool
-	completing   bool
-	pending      *command
-	notice       string
-	ghost        string
-	markdown     markdownCache
-	startHint    markdownCache
+	huddle            huddle
+	motto             string
+	draft             string
+	draftErr          error
+	draftDirty        bool // The most recent edit has not been backed up.
+	draftSync         draftSyncState
+	draftReview       *draftReview
+	recoveryCopy      *string
+	cursor            int
+	scroll            int
+	jumpToTop         bool
+	jumpToLatest      bool
+	timeline          bool
+	timelineSelection int // One-based message number; zero follows the latest.
+	timelineTop       int // First row of the viewport; -1 starts at the bottom.
+	showInfo          bool
+	showHelp          bool
+	showTools         bool
+	tools             toolPanel
+	helpState         string
+	help              []helpCommand
+	infoScroll        int
+	state             chatState
+	privateShell      []chatMessage // Never part of the server transcript or persisted by the TUI.
+	activity          string
+	startup           *startupPreview
+	revision          uint64
+	ready             bool
+	seenReplyID       uint64 // Highest reply acknowledged on this connection.
+	connecting        bool
+	conn              *websocket.Conn
+	ctx               context.Context
+	cancel            context.CancelFunc
+	generation        uint64
+	writing           bool
+	completing        bool
+	pending           *command
+	notice            string
+	ghost             string
+	markdown          markdownCache
+	startHint         markdownCache
 
 	composerSize         composerSize
 	composerTop          int
@@ -364,7 +367,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax ||
-		m.blackout.active || m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
+		m.blackout.active || m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.timeline || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -623,6 +626,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		cmd := m.updateChatPalette(key)
 		return m, cmd
 	}
+	if c.timeline {
+		m.updateTimelineKey(key)
+		return m, nil
+	}
 	if key.String() == "ctrl+x" && !c.showShortcuts {
 		if key.IsRepeat {
 			return m, nil
@@ -633,6 +640,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key.Keystroke() {
+	case "alt+t":
+		return m, openTimeline(&m)
 	case "alt+e":
 		if !key.IsRepeat {
 			c.composerSize = (c.composerSize + 1) % (composerMax + 1)
@@ -1019,9 +1028,11 @@ func (m model) chatView() tea.View {
 		return m.renderExclusiveSidebar(s)
 	}
 	room, composer := m.chatLayout()
-	c.composerTop = composer.top
-	showTranscript := c.composerSize != composerMax
-	fullPanel := c.showInfo || c.showHelp || c.showTools
+	if !c.timeline {
+		c.composerTop = composer.top
+	}
+	showTranscript := c.timeline || c.composerSize != composerMax
+	fullPanel := !c.timeline && (c.showInfo || c.showHelp || c.showTools)
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
 	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
@@ -1032,6 +1043,7 @@ func (m model) chatView() tea.View {
 	}
 
 	var lines []string
+	selectedFirst, selectedEnd := -1, -1
 	latestEntry := -1
 	appendEntry := func(entry []string) {
 		if len(entry) > 0 {
@@ -1044,10 +1056,10 @@ func (m model) chatView() tea.View {
 		for _, line := range m.startupBanner(s, mainWidth, room-1) {
 			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
 		}
-		if c.huddle.Lifecycle == "created" || len(c.state.Messages) > 0 || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "" {
+		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "")) {
 			lines = append(lines, "")
 		}
-		if c.huddle.Lifecycle == "created" {
+		if !c.timeline && c.huddle.Lifecycle == "created" {
 			lines = append(lines, m.startupLines(s, mainWidth)...)
 		}
 		c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
@@ -1065,7 +1077,25 @@ func (m model) chatView() tea.View {
 			appendEntry(block)
 			appendGap()
 		}
+		selected, previewRows := 0, 0
+		if c.timeline {
+			selected, previewRows = c.timelineSelected(c.timelineMessageCount()), timelinePreviewRows
+		}
 		noticeIndex, messageNumber := 0, 0
+		numberStyle := func() ansi.Style {
+			if messageNumber == selected {
+				return timelineNumberStyle
+			}
+			return messageNumberStyle
+		}
+		appendMessage := func(block []string, padding int) {
+			appendBlock(block)
+			latestEntry += padding
+			if messageNumber == selected {
+				selectedFirst = latestEntry
+				selectedEnd = latestEntry + len(block) - 2*padding
+			}
+		}
 		appendLabeledEntry := func(label, content string) {
 			appendEntry([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))})
 			lines = append(lines, toolTextLines(content, mainWidth)...)
@@ -1093,39 +1123,50 @@ func (m model) chatView() tea.View {
 		}
 		for index, message := range c.state.Messages {
 			// Merge by time without changing durable message order or cache indexes.
-			if message.Timestamp > 0 {
+			if !c.timeline && message.Timestamp > 0 {
 				appendLocalEntries(message.Timestamp)
 			}
 			if message.Role == "assistant" {
-				appendEntry(s.thinkingLines(message.Thinking, mainWidth, false))
+				if !c.timeline {
+					appendEntry(s.thinkingLines(message.Thinking, mainWidth, false))
+				}
 				if strings.TrimSpace(message.Content) == "" {
 					delete(c.markdown.entries, index)
 				} else if reply := c.markdown.render(index, message.Content); len(reply) > 0 {
 					messageNumber++
-					appendBlock(s.numberReply(reply, messageNumber, mainWidth))
+					block := s.numberMessage(reply, messageNumber, mainWidth, numberStyle())
+					if previewRows > 0 && len(block) > previewRows {
+						block = append(slices.Clone(block[:previewRows]), timelineEllipsis(mainWidth))
+					}
+					appendMessage(block, 0)
 				}
 			} else {
 				delete(c.markdown.entries, index)
 				if message.Role == "user" {
 					messageNumber++
-					appendBlock(s.userMessageLines(message.Content, messageNumber, mainWidth))
+					topPadding := 0
 					if s.styled {
-						latestEntry++ // Skip the block's top padding.
+						topPadding = 1
 					}
-				} else {
+					appendMessage(s.userMessageLines(message.Content, messageNumber, mainWidth, numberStyle(), previewRows), topPadding)
+				} else if !c.timeline {
 					appendLabeledEntry("["+plain(message.Role)+"]", message.Content)
 				}
 			}
-			for _, call := range message.ToolCalls {
-				appendEntry(s.toolSummaryLines(call, mainWidth))
+			if !c.timeline {
+				for _, call := range message.ToolCalls {
+					appendEntry(s.toolSummaryLines(call, mainWidth))
+				}
 			}
 		}
-		appendLocalEntries(1<<63 - 1)
-		if c.ghost != "" {
-			appendLabeledEntry("[system notice · ghost]", c.ghost)
+		if !c.timeline {
+			appendLocalEntries(1<<63 - 1)
+			if c.ghost != "" {
+				appendLabeledEntry("[system notice · ghost]", c.ghost)
+			}
 		}
 	}
-	if showTranscript && (c.showInfo || c.showHelp) {
+	if showTranscript && fullPanel && (c.showInfo || c.showHelp) {
 		lines = nil
 		info := append([]string{"Huddle info — Esc closes", "", "ID: " + c.huddle.UID}, c.configLines()...)
 		if c.showHelp {
@@ -1140,7 +1181,7 @@ func (m model) chatView() tea.View {
 			}
 		}
 	}
-	if showTranscript && c.showTools {
+	if showTranscript && fullPanel && c.showTools {
 		lines = c.toolPanelLines(m.width)
 		if c.tools.follow {
 			c.infoScroll = max(0, c.tools.selectedLine-min(2, max(0, room-1)))
@@ -1156,7 +1197,7 @@ func (m model) chatView() tea.View {
 	}
 	transcriptRoom := room
 	var feedback []string
-	if showTranscript && c.huddle.Lifecycle == "created" && !fullPanel && m.height >= 3 {
+	if !c.timeline && showTranscript && c.huddle.Lifecycle == "created" && !fullPanel && m.height >= 3 {
 		for _, line := range []string{status, notice} {
 			if line != "" {
 				feedback = append(feedback, line)
@@ -1173,7 +1214,7 @@ func (m model) chatView() tea.View {
 	}
 	if showTranscript && fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
-	} else if showTranscript {
+	} else if showTranscript && !c.timeline {
 		maxScroll := max(0, len(lines)-transcriptRoom)
 		if c.jumpToTop {
 			c.scroll = maxScroll
@@ -1191,6 +1232,21 @@ func (m model) chatView() tea.View {
 		// Panels start at the top; chat keeps its bottom-anchored scroll position.
 		start = min(c.infoScroll, max(0, len(lines)-room))
 		end = min(len(lines), start+room)
+	} else if c.timeline {
+		maxTop := max(0, len(lines)-transcriptRoom)
+		start = c.timelineTop
+		if start < 0 {
+			start = maxTop
+		}
+		if selectedFirst >= 0 {
+			// Scroll just enough to show the selected message, without cutting
+			// off any messages after it. Prefer its number in a short viewport.
+			minTop := min(selectedFirst, selectedEnd-transcriptRoom)
+			start = clamp(start, max(0, minTop), selectedFirst)
+		}
+		start = min(start, maxTop)
+		c.timelineTop = start
+		end = min(len(lines), start+transcriptRoom)
 	}
 	for row := 0; row < room; row++ {
 		var line string
@@ -1228,20 +1284,31 @@ func (m model) chatView() tea.View {
 			s.line(notice)
 		}
 	}
-	glyphColor := composerLabelColor
-	if m.composerAnimating() {
-		glyphColor = composerRainbow[c.animationFrame]
-	}
-	var usageLabel string
-	if footer.usage == "" {
-		usageLabel = c.sessionUsageLabel()
-	}
-	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
-	if composer.actionFeedback {
-		if c.showSteerWarning() {
-			s.line(s.paint("⚠ Ctrl+Enter to steer", ansi.AttrBrightYellowForegroundColor))
-		} else {
-			s.line(c.interruptFeedbackLine(s))
+	var cursor *tea.Cursor
+	if c.timeline {
+		// Keep the same chat and sidebar geometry; only the composer is hidden.
+		for range composer.height {
+			s.line("")
+		}
+		if composer.actionFeedback {
+			s.line("")
+		}
+	} else {
+		glyphColor := composerLabelColor
+		if m.composerAnimating() {
+			glyphColor = composerRainbow[c.animationFrame]
+		}
+		var usageLabel string
+		if footer.usage == "" {
+			usageLabel = c.sessionUsageLabel()
+		}
+		cursor = s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
+		if composer.actionFeedback {
+			if c.showSteerWarning() {
+				s.line(s.paint("⚠ Ctrl+Enter to steer", ansi.AttrBrightYellowForegroundColor))
+			} else {
+				s.line(c.interruptFeedbackLine(s))
+			}
 		}
 	}
 	view := s.view()

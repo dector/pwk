@@ -51,6 +51,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 			},
 		}},
 		{label: "Interrupt", hotkey: "x", run: interruptFromPalette, available: (*chatScreen).canInterrupt},
+		{label: "Timeline", hotkey: "t", run: openTimeline},
 	}}},
 }}
 

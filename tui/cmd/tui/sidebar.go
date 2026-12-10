@@ -203,7 +203,7 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 }
 
 func (m model) sidebarExclusive() bool {
-	return m.width < sidebarMinimumWidth && m.chat.sidebarFocused
+	return !m.chat.timeline && m.width < sidebarMinimumWidth && m.chat.sidebarFocused
 }
 
 func (m model) exclusiveSidebarLayout() (room, left, clip int) {

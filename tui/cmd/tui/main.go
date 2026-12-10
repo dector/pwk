@@ -461,7 +461,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
-			} else if !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
+			} else if !m.chat.timeline && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
 				m.chat.insert(msg.Content)
 			}
 		} else if m.form != nil && !m.form.submitting {
@@ -567,7 +567,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clickSidebar(msg)
 		}
 	case tea.MouseWheelMsg:
-		if m.chat != nil && m.rename == nil && m.chat.palette == nil && !m.chat.sidebarDialog {
+		if m.chat != nil && !m.chat.timeline && m.rename == nil && m.chat.palette == nil && !m.chat.sidebarDialog {
 			delta := 0
 			switch msg.Button {
 			case tea.MouseWheelUp:

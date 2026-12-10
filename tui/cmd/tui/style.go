@@ -104,13 +104,13 @@ func isolateStyledLines(text string) string {
 	return rows.String()
 }
 
-func (s *screen) numberReply(lines []string, number, width int) []string {
+func (s *screen) numberMessage(lines []string, number, width int, numberStyle ansi.Style) []string {
 	prefix := messageNumberPrefix(number, width)
 	if prefix == "" {
 		return lines
 	}
 	if s.styled {
-		prefix = messageNumberStyle.Styled(prefix)
+		prefix = numberStyle.Styled(prefix)
 	}
 	// Glamour pads some lines. Don't wrap that padding onto a new row.
 	first := prefix + lines[0]
@@ -123,7 +123,7 @@ func (s *screen) numberReply(lines []string, number, width int) []string {
 	return append(strings.Split(first, "\n"), lines[1:]...)
 }
 
-func (s *screen) userMessageLines(text string, number, width int) []string {
+func (s *screen) userMessageLines(text string, number, width int, numberStyle ansi.Style, maxLines int) []string {
 	inner := width
 	var prefix, blankRow string
 	var lines []string
@@ -138,6 +138,14 @@ func (s *screen) userMessageLines(text string, number, width int) []string {
 		prefix = "> "
 		inner -= len(prefix)
 	}
+	appendRow := func(text string) {
+		row := prefix + text
+		if s.styled {
+			row += strings.Repeat(" ", width-ansi.StringWidth(row))
+			row = userMessageStyle.Styled(row)
+		}
+		lines = append(lines, row)
+	}
 	const wrapMarker = "↪ "
 	markerWidth := ansi.StringWidth(wrapMarker)
 	showMarker := inner-markerWidth >= 2
@@ -147,7 +155,10 @@ func (s *screen) userMessageLines(text string, number, width int) []string {
 		marker = ansi.NewStyle(2).String() + marker + ansi.NewStyle(22).String()
 	}
 	numberPrefix := messageNumberPrefix(number, inner)
-	for i, line := range strings.Split(text, "\n") {
+	parts := strings.Split(text, "\n")
+	bodyLines := 0
+body:
+	for i, line := range parts {
 		line = plain(line)
 		if i == 0 {
 			line = numberPrefix + line
@@ -168,17 +179,19 @@ func (s *screen) userMessageLines(text string, number, width int) []string {
 				wrapped = marker + wrapped
 			}
 			wrapped = ansi.Truncate(wrapped, inner, "…")
+			bodyLines++
 			if i == 0 && j == 0 && s.styled && numberPrefix != "" {
 				// Restore only the foreground so the block keeps its background.
-				wrapped = messageNumberStyle.String() + numberPrefix +
+				wrapped = numberStyle.String() + numberPrefix +
 					ansi.NewStyle().ForegroundColor(userMessageForeground).String() + strings.TrimPrefix(wrapped, numberPrefix)
 			}
-			row := prefix + wrapped
-			if s.styled {
-				row += strings.Repeat(" ", width-ansi.StringWidth(row))
-				row = userMessageStyle.Styled(row)
+			appendRow(wrapped)
+			if maxLines > 0 && bodyLines == maxLines {
+				if j+1 < len(rows) || i+1 < len(parts) {
+					appendRow(timelineEllipsis(inner))
+				}
+				break body
 			}
-			lines = append(lines, row)
 		}
 	}
 	if s.styled {
