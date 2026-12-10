@@ -74,11 +74,12 @@ func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time, valueWidth i
 			countdownWidth = max(5, countdownWidth, len(countdowns[i]))
 		}
 	}
-	paint := func(text string, gray uint8) string {
-		if !s.styled {
-			return text
-		}
-		return ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: gray, G: gray, B: gray}).Styled(text)
+	var fillStyle, trackStyle, partialStyle ansi.Style
+	if s.styled {
+		trackColor := ansi.RGBColor{R: 55, G: 55, B: 55}
+		fillStyle = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
+		trackStyle = ansi.NewStyle().BackgroundColor(trackColor)
+		partialStyle = fillStyle.BackgroundColor(trackColor)
 	}
 	const percentWidth = len("100%")
 	barRoom := valueWidth - percentWidth
@@ -88,25 +89,30 @@ func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time, valueWidth i
 	barWidth := clamp(barRoom-1, 0, 10)
 	var rows []string
 	for i, window := range windows {
-		value := paint(fmt.Sprintf("%3.0f%%", window.UsedPercent), 148)
+		value := fillStyle.Styled(fmt.Sprintf("%3.0f%%", window.UsedPercent))
 		if barWidth > 0 {
 			const steps = 8
 			units := int(math.Round(window.UsedPercent * float64(barWidth*steps) / 100))
 			full, partial := units/steps, units%steps
-			filled := strings.Repeat("█", full)
+			bar := fillStyle.Styled(strings.Repeat("█", full))
 			empty := barWidth - full
 			if partial > 0 {
+				glyph := [...]string{"", "▏", "▎", "▍", "▌", "▋", "▊", "▉"}[partial]
 				if barWidth == 1 {
-					filled += [...]string{"", "▁", "▂", "▃", "▄", "▅", "▆", "▇"}[partial]
-				} else {
-					filled += [...]string{"", "▏", "▎", "▍", "▌", "▋", "▊", "▉"}[partial]
+					glyph = [...]string{"", "▁", "▂", "▃", "▄", "▅", "▆", "▇"}[partial]
 				}
+				bar += partialStyle.Styled(glyph)
 				empty--
 			}
-			value = paint(filled, 148) + paint(strings.Repeat("░", empty), 96) + " " + value
+			if s.styled {
+				bar += trackStyle.Styled(strings.Repeat(" ", empty))
+			} else {
+				bar += strings.Repeat("░", empty)
+			}
+			value = bar + " " + value
 		}
 		if countdownWidth > 0 {
-			value += " " + paint(fmt.Sprintf("%*s", countdownWidth, countdowns[i]), 148)
+			value += " " + fillStyle.Styled(fmt.Sprintf("%*s", countdownWidth, countdowns[i]))
 		}
 		label := s.muted(rateLimitWindowLabel(window.WindowMinutes))
 		rows = append(rows, strings.Repeat(" ", valueWidth-ansi.StringWidth(value))+value+" "+label)
