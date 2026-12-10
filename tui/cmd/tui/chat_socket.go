@@ -328,7 +328,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if c.pending.Type == "enqueue" {
 					c.notice = "Prompt queued"
 				} else if c.pending.Type == "send_queued" {
-					c.notice, c.scroll = "Queued prompt sent", 0
+					c.notice = "Queued prompt sent"
+					c.setTranscriptScroll(0)
 					if q := c.queueView; q != nil {
 						q.notice = c.notice
 					}

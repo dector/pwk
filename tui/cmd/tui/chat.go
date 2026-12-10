@@ -60,7 +60,7 @@ type scrollMode uint8
 const (
 	autoScroll scrollMode = iota // The zero value keeps the existing transcript behavior.
 	follow                       // Reserved.
-	fixed                        // Reserved.
+	fixed
 )
 
 type chatScreen struct {
@@ -74,6 +74,7 @@ type chatScreen struct {
 	recoveryCopy      *string
 	cursor            int
 	scroll            int // Offset from the bottom of the transcript.
+	scrollMax         int // Scroll range of the last rendered transcript.
 	scrollMode        scrollMode
 	jumpToTop         bool
 	jumpToLatest      bool

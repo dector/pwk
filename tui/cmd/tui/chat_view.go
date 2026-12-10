@@ -347,17 +347,24 @@ func (m model) chatView() tea.View {
 	}
 	if showTranscript && fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
-	} else if showTranscript && !c.timeline && c.scrollMode == autoScroll {
+	} else if showTranscript && !c.timeline {
 		maxScroll := max(0, len(lines)-transcriptRoom)
-		if c.jumpToTop {
-			c.scroll = maxScroll
-		} else if c.jumpToLatest && latestEntry >= 0 && transcriptRoom > 0 {
-			// Offsets are measured from the bottom. Put the entry as close
-			// to the top as possible without scrolling past the transcript.
-			c.scroll = max(0, maxScroll-latestEntry)
+		offset := c.scroll
+		switch {
+		case c.jumpToTop:
+			offset = maxScroll
+		case c.jumpToLatest && latestEntry >= 0 && transcriptRoom > 0:
+			// Bring the entry as close to the top as the transcript allows.
+			offset = maxScroll - latestEntry
+		case c.scrollMode == fixed:
+			// Convert the previous bottom-relative offset to a top row,
+			// then measure from the new bottom without moving that row.
+			top := max(0, c.scrollMax-c.scroll)
+			offset = maxScroll - top
 		}
 		c.jumpToTop, c.jumpToLatest = false, false
-		c.scroll = min(c.scroll, maxScroll)
+		c.scrollMax = maxScroll
+		c.setTranscriptScroll(clamp(offset, 0, maxScroll))
 	}
 	end := max(0, len(lines)-c.scroll)
 	start := max(0, end-transcriptRoom)
