@@ -1,5 +1,5 @@
 import { mkdir, stat } from "node:fs/promises";
-import { resolve, join, isAbsolute } from "node:path";
+import { resolve, join } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { OutputBuffer } from "@earendil-works/chord/output";
 import { Harness, createRegistry, configure as configureAgent, defineDoc, LiveDoc, InboxDoc, ROOT_CONVERSATION_ID, ConversationBusy, ConversationIdle, type Conversation, type ConversationCreateOptions, type ConversationId, type ConversationWatch, type EntryId, type Storage } from "@earendil-works/pi-durable";
@@ -10,11 +10,12 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage, openSqliteWorkspace } from "./sqlite.ts";
 import { PromptQueue, readQueueCounts } from "./prompt-queue.ts";
-import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError, thinkingLevels } from "./provider.ts";
+import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { forkPoint } from "./fork.ts";
 import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
 import { DelegationBridge } from "./delegation.ts";
+import { CommandError, parse, parseConfig, parseEntryId, type Command, type Config } from "./protocol.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
 console.log = console.info = console.debug = (...args: unknown[]) => console.error(...args);
@@ -39,45 +40,6 @@ let outputBytes = 0;
 let outputTail: Promise<void> = Promise.resolve();
 let shutdownPromise: Promise<void> | undefined;
 
-class CommandError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
-}
-
-type Config = {
-  provider: string;
-  model: string;
-  base_url: string;
-  cwd: string;
-  project_name?: string;
-  project_uuid?: string;
-  tools: string[];
-  skills: string[];
-  mode: "mini" | "normal";
-  system_prompt: string;
-  thinking_level: ModelThinkingLevel;
-};
-type Command = {
-  id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
-  private?: boolean;
-  huddleId: string;
-  cwd?: string;
-  config?: Config;
-  content?: string;
-  requestId?: string;
-  entryId?: string;
-  role?: "user" | "assistant";
-  destinationId?: string;
-  projectUuid?: string;
-  queueProjects?: Record<string, string[]>;
-  queueOffset?: number;
-  queueItemId?: string;
-  queueVersion?: number;
-  queueSend?: boolean;
-  queueRecall?: boolean;
-  recoveryConfigs?: Record<string, unknown>;
-  delegation?: { output: string; isError: boolean; childUid?: string };
-};
 type Workspace = {
   harness: Harness;
   storage: Storage;
@@ -326,116 +288,8 @@ async function activate(command: Command): Promise<string[]> {
   }
 }
 
-function parseConfig(input: unknown): Config {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
-  const value = input as Record<string, unknown>;
-  const keys = ["provider", "model", "base_url", "cwd", "project_name", "project_uuid", "tools", "skills", "mode", "system_prompt", "thinking_level"];
-  if (Object.keys(value).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
-  for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
-    if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
-  }
-  if (value.provider !== providerId || !thinkingLevels.includes(value.thinking_level as ModelThinkingLevel)) throw new CommandError("configuration", "Unsupported provider or thinking level");
-  if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
-  validateProjectUUID(value.project_uuid);
-  const project = value.project_name;
-  if (project !== undefined && (typeof project !== "string" || !project.length || project.length > 64 || /[^A-Za-z0-9._-]/.test(project))) {
-    throw new CommandError("configuration", "Invalid project_name");
-  }
-  let url: URL;
-  try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new CommandError("configuration", "base_url must be an HTTP(S) URL without credentials, query, or fragment");
-  if (!Array.isArray(value.tools) || value.tools.some((tool) => !["read", "bash", "edit", "write", "worker"].includes(tool))) {
-    throw new CommandError("configuration", "tools must be an array containing only read, bash, edit, write, worker");
-  }
-  if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
-  const mode = value.mode === undefined ? "mini" : value.mode;
-  if (mode !== "mini" && mode !== "normal") throw new CommandError("configuration", "Invalid mode");
-  // The server resolves the skills at start and includes their catalog in system_prompt.
-  if (!Array.isArray(value.skills) || value.skills.some((name) => typeof name !== "string" || name.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name))) {
-    throw new CommandError("configuration", "skills must be an array of valid skill names");
-  }
-  if (new Set(value.skills).size !== value.skills.length) throw new CommandError("configuration", "Duplicate skills are not supported");
-  if (value.skills.length && (mode !== "normal" || !value.tools.includes("read"))) {
-    throw new CommandError("configuration", "Skills require normal mode and the read tool");
-  }
-  return Object.fromEntries(keys.map((key) => [key, key === "mode" ? mode : value[key]])) as Config;
-}
-
-function validateProjectUUID(value: unknown): void {
-  if (value !== undefined && (typeof value !== "string" || value.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))) {
-    throw new CommandError("configuration", "Invalid project UUID; expected a canonical lowercase UUIDv4");
-  }
-}
-
 function requireSameConfig(huddle: Huddle, config: Config): void {
   if (JSON.stringify(huddle.config) !== JSON.stringify(config)) throw new CommandError("configuration", "Huddle config differs from active config");
-}
-
-function validHuddleId(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
-}
-
-function parse(input: unknown): Command {
-  if (!input || typeof input !== "object") throw new CommandError("invalid_request", "Expected a command object");
-  const value = input as Record<string, unknown>;
-  if (typeof value.id !== "string" || !value.id || value.id.length > 1024) throw new CommandError("invalid_request", "A bounded string id is required");
-  if (value.method === "queue_counts") {
-    const projects = value.queueProjects;
-    if (!projects || typeof projects !== "object" || Array.isArray(projects)) throw new CommandError("invalid_request", "Expected queue projects");
-    for (const [uuid, ids] of Object.entries(projects)) {
-      validateProjectUUID(uuid);
-      if (!Array.isArray(ids) || ids.some((id) => !validHuddleId(id))) throw new CommandError("invalid_request", "Invalid queue project huddles");
-    }
-    return value as Command;
-  }
-  if (value.method !== "preview" && !validHuddleId(value.huddleId)) {
-    throw new CommandError("invalid_request", "Invalid huddleId");
-  }
-  if (value.method === "delegation_result") {
-    const result = value.delegation as Command["delegation"];
-    if (typeof value.requestId !== "string" || !result || typeof result.output !== "string" || typeof result.isError !== "boolean" ||
-        (result.childUid !== undefined && !validHuddleId(result.childUid))) throw new CommandError("invalid_request", "Invalid delegation result");
-    return value as Command;
-  }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
-  for (const key of ["cwd", "content", "requestId", "entryId"]) {
-    if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
-  }
-  if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
-  if (value.method === "preview") {
-    if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
-  } else if (value.method === "history_preview" || value.method === "prompt_queue") {
-    validateProjectUUID(value.projectUuid);
-  } else {
-    value.config = parseConfig(value.config);
-  }
-  if (value.method === "tool_result" && typeof value.entryId !== "string") throw new CommandError("invalid_request", "entryId is required");
-  if (value.method === "fork" && (typeof value.entryId !== "string" || parseEntryId(value.entryId) === undefined ||
-      (value.role !== "user" && value.role !== "assistant") || typeof value.destinationId !== "string" ||
-      !/^fork-[a-z2-9]{10}$/.test(value.destinationId) || value.destinationId === value.huddleId)) {
-    throw new CommandError("invalid_request", "Invalid fork selection or destination");
-  }
-  if ((value.method === "submit" || value.method === "steer" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
-  if (value.method === "shell" && value.private !== undefined && typeof value.private !== "boolean") throw new CommandError("invalid_request", "private must be a boolean");
-  if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
-  if (value.method === "prompt_queue") {
-    const invalidPrompt = value.content !== undefined && (typeof value.content !== "string" || !value.content.trim() || /^[!/]/.test(value.content.trim()));
-    const invalidItem = value.queueItemId !== undefined && (typeof value.queueItemId !== "string" || !value.queueItemId.trim() || value.queueItemId.length > 256);
-    const change = value.queueItemId !== undefined && (value.queueSend === true || value.queueRecall === true || value.content !== undefined);
-    const invalidVersion = change && (typeof value.queueVersion !== "number" || !Number.isSafeInteger(value.queueVersion) || value.queueVersion < 1);
-    if (!value.projectUuid || invalidPrompt || invalidItem || invalidVersion ||
-        (value.queueItemId === undefined && ((value.requestId === undefined) !== (value.content === undefined))) ||
-        (value.queueSend === true && (value.queueItemId === undefined || value.content !== undefined)) ||
-        (value.queueRecall !== undefined && (value.queueRecall !== true || value.queueItemId === undefined ||
-          value.queueSend === true || value.content !== undefined || typeof value.requestId !== "string"))) {
-      throw new CommandError("invalid_request", "Invalid prompt queue request");
-    }
-    if (value.queueOffset !== undefined && (typeof value.queueOffset !== "number" || !Number.isSafeInteger(value.queueOffset) ||
-        value.queueOffset < 0 || value.requestId !== undefined || value.queueItemId !== undefined)) {
-      throw new CommandError("invalid_request", "Invalid queue offset");
-    }
-  }
-  return value as Command;
 }
 
 async function runShell(huddle: Huddle, script: string, isPrivate: boolean): Promise<string> {
@@ -499,11 +353,6 @@ async function readConversation<T>(id: string, uuid: string | undefined, read: (
   const storage = await openSqliteStorage(path, false);
   try { return await readExisting(storage); }
   finally { await storage.close(context); }
-}
-
-function parseEntryId(value: string): EntryId | undefined {
-  const id = Number(value);
-  if (/^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(id)) return id as EntryId;
 }
 
 async function createFork(command: Command): Promise<string> {
