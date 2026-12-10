@@ -112,3 +112,42 @@ func TestSocketAckPreservesUnrelatedAndEditedDrafts(t *testing.T) {
 		})
 	}
 }
+
+func TestSocketErrorPendingRequest(t *testing.T) {
+	const requestID = "request-1"
+	const draft = "text to preserve"
+	for _, tc := range []struct {
+		name, commandType, errorID, code string
+		wantPending, wantRetry           bool
+	}{
+		{"uncertain failure", "submit", requestID, "timeout", true, true},
+		{"definitive rejection", "submit", requestID, "invalid_request", false, false},
+		{"unrelated rejection", "submit", "other", "invalid_request", true, false},
+		{"shell timeout is not retried", "shell", requestID, "timeout", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pending := &command{Type: tc.commandType, RequestID: requestID, Content: draft}
+			c := &chatScreen{conn: &websocket.Conn{}, pending: pending, draft: draft, cursor: len(draft)}
+			m := model{chat: c}
+			m.updateSocket(socketEvent{event: serverEvent{Type: "error", RequestID: tc.errorID, Code: tc.code, Message: "failed"}})
+
+			if tc.wantPending {
+				if c.pending != pending || c.pending.RequestID != requestID {
+					t.Errorf("pending=%+v; want original request %q", c.pending, requestID)
+				}
+			} else if c.pending != nil {
+				t.Errorf("pending=%+v; want nil", c.pending)
+			}
+			wantNotice := tc.code + ": failed"
+			if tc.wantRetry {
+				wantNotice += " · Ctrl+T retry original request"
+			}
+			if c.notice != wantNotice {
+				t.Errorf("notice=%q; want %q", c.notice, wantNotice)
+			}
+			if c.draft != draft || c.cursor != len(draft) {
+				t.Errorf("draft=%q cursor=%d; want draft=%q cursor=%d", c.draft, c.cursor, draft, len(draft))
+			}
+		})
+	}
+}

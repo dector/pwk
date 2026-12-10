@@ -317,34 +317,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ack":
 			interruptTimer = m.applySocketAck(e)
 		case "error":
-			if e.RequestID == c.interruptRequestID {
-				c.interruptRequestID = ""
-			}
-			c.notice = e.Code + ": " + e.Message
-			if c.pending != nil && e.RequestID == c.pending.RequestID {
-				queueCommand := c.pending.Type == "send_queued" || c.pending.Type == "edit_queued" || c.recallingQueuedPrompt()
-				if c.pending.Type == "send_queued" && e.Code == "busy" {
-					c.notice = "Agent is Busy"
-				}
-				if queueCommand && (e.Code == "queue_conflict" || e.Code == "not_found") {
-					queueRefresh = m.loadQueuePreviews()
-				}
-				if c.shellRunning() {
-					c.pending = nil
-					break
-				}
-				switch e.Code {
-				case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration", "queue_conflict":
-					c.pending = nil
-				default:
-					// A timeout or worker failure can follow a durable admission.
-					// Retrying must retain the original id, even after reconnect.
-					c.notice += " · Ctrl+T retry original request"
-				}
-				if queueCommand && c.queueView != nil {
-					c.queueView.notice = c.notice
-				}
-			}
+			queueRefresh = m.applySocketError(e)
 		}
 		if !c.canInterrupt() {
 			c.interruptDisarmed = true
@@ -458,6 +431,42 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 	}
 	c.pending = nil
 	return interruptTimer
+}
+
+func (m model) applySocketError(e serverEvent) tea.Cmd {
+	c := m.chat
+	if e.RequestID == c.interruptRequestID {
+		c.interruptRequestID = ""
+	}
+	c.notice = e.Code + ": " + e.Message
+	if c.pending == nil || e.RequestID != c.pending.RequestID {
+		return nil
+	}
+
+	var queueRefresh tea.Cmd
+	queueCommand := c.pending.Type == "send_queued" || c.pending.Type == "edit_queued" || c.recallingQueuedPrompt()
+	if c.pending.Type == "send_queued" && e.Code == "busy" {
+		c.notice = "Agent is Busy"
+	}
+	if queueCommand && (e.Code == "queue_conflict" || e.Code == "not_found") {
+		queueRefresh = m.loadQueuePreviews()
+	}
+	if c.shellRunning() {
+		c.pending = nil
+		return queueRefresh
+	}
+	switch e.Code {
+	case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration", "queue_conflict":
+		c.pending = nil
+	default:
+		// A timeout or worker failure can follow a durable admission.
+		// Retrying must retain the original id, even after reconnect.
+		c.notice += " · Ctrl+T retry original request"
+	}
+	if queueCommand && c.queueView != nil {
+		c.queueView.notice = c.notice
+	}
+	return queueRefresh
 }
 
 func newRequestID() string {
