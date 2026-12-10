@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ func Register(mux *http.ServeMux, store *Store, e Engine) {
 	mux.HandleFunc("GET /huddles/working", h.workingHuddles)
 	mux.HandleFunc("GET /huddles/{uid}", h.get)
 	mux.HandleFunc("GET /huddles/{uid}/draft", h.getDraft)
+	mux.HandleFunc("GET /huddles/{uid}/queue", h.queuePreviews)
 	mux.HandleFunc("PUT /huddles/{uid}/draft", h.putDraft)
 	mux.HandleFunc("GET /huddles/{uid}/history-preview", h.historyPreview)
 	mux.HandleFunc("GET /huddles/{uid}/git-stats", h.gitStats)
@@ -359,6 +361,53 @@ func (h *handler) gitStats(w http.ResponseWriter, r *http.Request) {
 }
 
 // Results are fetched from Durable history, not the bounded live transcript.
+func (h *handler) queuePreviews(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var offset int
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		n, err := strconv.ParseUint(raw, 10, 31)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid queue offset")
+			return
+		}
+		offset = int(n)
+	}
+	uid := r.PathValue("uid")
+	huddle, err := h.store.Get(r.Context(), uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "huddle not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	queue, ok := h.engine.(promptQueueEngine)
+	if !ok || huddle.Config == nil || huddle.Config.ProjectUUID == "" {
+		writeError(w, http.StatusNotFound, "no queue for this huddle")
+		return
+	}
+	if huddle.Lifecycle != "started" {
+		writeJSON(w, http.StatusOK, []string{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	previews, err := queue.QueuePreviews(ctx, uid, huddle.Config.ProjectUUID, offset)
+	if err != nil {
+		var engineErr *pidur.Error
+		if errors.As(err, &engineErr) && engineErr.Code == "not_active" {
+			writeError(w, http.StatusConflict, "huddle is not connected")
+		} else if errors.Is(err, context.DeadlineExceeded) {
+			writeError(w, http.StatusGatewayTimeout, "queue lookup timed out")
+		} else if !errors.Is(err, context.Canceled) {
+			internalError(w, err)
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, previews)
+}
+
 func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	entryID := r.PathValue("entryId")

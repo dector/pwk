@@ -13,6 +13,7 @@ var timelineNumberStyle = ansi.NewStyle().ForegroundColor(composerGold)
 func openTimeline(m *model) tea.Cmd {
 	c := m.chat
 	c.palette = nil
+	c.closeQueue()
 	if !c.timeline {
 		c.timeline, c.timelineSelection = true, 0
 	}

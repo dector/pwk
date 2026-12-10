@@ -246,7 +246,7 @@ func sidebarQueueLabel(count int, autoAdvance bool) string {
 	if autoAdvance {
 		icon = "\U000f040a" // nf-md-play
 	}
-	return icon + " Queue (" + strconv.Itoa(count) + ")"
+	return icon + " Queue · " + strconv.Itoa(count)
 }
 
 func sidebarModelLabel(config *huddleConfig) string {

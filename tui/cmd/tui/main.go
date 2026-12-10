@@ -376,6 +376,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
+	case queuePreviewsLoaded:
+		if c := m.chat; c != nil && c.queueView != nil && c.queueView.request == msg.request {
+			c.queueView.stop()
+			c.queueView.previews, c.queueView.err = msg.previews, msg.err
+		}
 	case forkResult:
 		return m.finishFork(msg)
 	case dialResult, socketEvent, writeResult:
@@ -439,6 +444,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.gitloom != nil {
 			cmd = tea.Batch(cmd, m.gitloom.update(msg))
 		}
+		if m.chat != nil && m.chat.queueView != nil {
+			cmd = tea.Batch(cmd, m.scrollQueue(0))
+		}
 		return m, cmd
 	case huddleCreated:
 		if m.form == nil {
@@ -466,7 +474,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
-			} else if !m.chat.timeline && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
+			} else if !m.chat.timeline && m.chat.queueView == nil && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
 				m.chat.insert(msg.Content)
 			}
 		} else if m.form != nil && !m.form.submitting {
@@ -583,7 +591,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.chat.showShortcuts {
 				m.scrollShortcuts(delta)
 			} else if delta != 0 && !m.sidebarExclusive() {
-				m.scrollChatAt(msg.Y, delta)
+				return m, m.scrollChatAt(msg.Y, delta)
 			}
 		}
 	case tea.KeyPressMsg:

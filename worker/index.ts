@@ -68,6 +68,7 @@ type Command = {
   role?: "user" | "assistant";
   destinationId?: string;
   projectUuid?: string;
+  queueOffset?: number;
   recoveryConfigs?: Record<string, unknown>;
 };
 type Workspace = {
@@ -381,6 +382,10 @@ function parse(input: unknown): Command {
       (value.requestId === undefined ? value.content !== undefined : typeof value.content !== "string" || !value.content.trim() || /^[!/]/.test(value.content.trim())))) {
     throw new CommandError("invalid_request", "A project UUID is required; enqueue requires a request ID and a plain prompt");
   }
+  if (value.method === "prompt_queue" && value.queueOffset !== undefined &&
+      (typeof value.queueOffset !== "number" || !Number.isSafeInteger(value.queueOffset) || value.queueOffset < 0 || value.requestId !== undefined)) {
+    throw new CommandError("invalid_request", "Invalid queue offset");
+  }
   return value as Command;
 }
 
@@ -558,6 +563,11 @@ async function execute(command: Command): Promise<void> {
       const queue = huddle?.workspace.promptQueue;
       if (!queue || huddle.config.project_uuid !== command.projectUuid) {
         throw new CommandError("not_active", "Activate the project huddle first");
+      }
+      if (command.queueOffset !== undefined) {
+        const previews = await queue.previews(command.huddleId, command.queueOffset);
+        await emit({ id: command.id, ok: true, queuePreviews: previews });
+        return;
       }
       const summary = command.requestId === undefined
         ? await queue.summary(command.huddleId)

@@ -161,7 +161,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		height--
 	}
 	feedbackRows := min(2, height-1) // Status and notice, if visible.
-	if c.composerSize == composerMax {
+	if c.composerSize == composerMax || c.queueView != nil {
 		status, notice := m.footerLines()
 		used := 0
 		for _, line := range []string{status, notice} {
@@ -170,6 +170,13 @@ func (m model) chatLayout() (room int, v composerViewport) {
 			}
 		}
 		feedbackRows = min(feedbackRows, used)
+	}
+	if c.queueView != nil {
+		feedbackRows = min(feedbackRows, max(0, height-2))
+		v.rows = min(queuePreviewRows, max(1, height-feedbackRows-1))
+		v.height = v.rows
+		v.y = height - v.height
+		return v.y - feedbackRows, v
 	}
 	boxed := m.width >= 5 && height >= 7
 	borderRows := 0
@@ -218,12 +225,18 @@ func (c *chatScreen) draftViewport(minRows, maxRows int) (v composerViewport) {
 
 func clamp(value, low, high int) int { return min(max(value, low), high) }
 
-func (m model) scrollChatAt(y, delta int) {
+func (m model) scrollChatAt(y, delta int) tea.Cmd {
 	_, v := m.chatLayout()
-	if y >= v.y && y < v.y+v.height && len(v.lines) > v.rows {
-		m.chat.composerTop = clamp(v.top+delta, 0, len(v.lines)-v.rows)
-		m.chat.composerManualScroll = true
-		return
+	if y >= v.y && y < v.y+v.height {
+		if m.chat.queueView != nil {
+			return m.scrollQueue(delta)
+		}
+		if len(v.lines) > v.rows {
+			m.chat.composerTop = clamp(v.top+delta, 0, len(v.lines)-v.rows)
+			m.chat.composerManualScroll = true
+			return nil
+		}
 	}
 	m.chat.scrollBy(delta)
+	return nil
 }

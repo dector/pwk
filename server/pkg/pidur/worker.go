@@ -30,6 +30,7 @@ type command struct {
 	DestinationID   string            `json:"destinationId,omitempty"`
 	Private         bool              `json:"private,omitempty"`
 	ProjectUUID     string            `json:"projectUuid,omitempty"`
+	QueueOffset     *int              `json:"queueOffset,omitempty"`
 	RecoveryConfigs map[string]Config `json:"recoveryConfigs,omitempty"`
 }
 type reply struct {
@@ -45,6 +46,7 @@ type reply struct {
 	ToolResult      *ToolResult     `json:"toolResult"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
 	Queue           *QueueSummary   `json:"queue"`
+	QueuePreviews   []string        `json:"queuePreviews"`
 	ShellResult     *string         `json:"shellResult"`
 	ForkDraft       *string         `json:"forkDraft"`
 	RecoveryHuddles []string        `json:"recoveryHuddles"`
@@ -703,13 +705,7 @@ type QueueSummary struct {
 
 // PromptQueue reads the summary or appends a prompt without submitting it to the agent.
 func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, content string) (QueueSummary, error) {
-	w.mu.Lock()
-	p, err := w.startLocked()
-	w.mu.Unlock()
-	if err != nil {
-		return QueueSummary{}, err
-	}
-	r, err := w.call(ctx, p, command{Method: "prompt_queue", HuddleID: id, ProjectUUID: projectUUID, RequestID: requestID, Content: content})
+	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, RequestID: requestID, Content: content})
 	if err != nil {
 		return QueueSummary{}, err
 	}
@@ -717,6 +713,28 @@ func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, co
 		return QueueSummary{}, &Error{"engine_error", "worker returned an invalid queue summary"}
 	}
 	return *r.Queue, nil
+}
+
+func (w *Worker) QueuePreviews(ctx context.Context, id, projectUUID string, offset int) ([]string, error) {
+	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, QueueOffset: &offset})
+	if err != nil {
+		return nil, err
+	}
+	if r.QueuePreviews == nil || len(r.QueuePreviews) > 10 {
+		return nil, &Error{"engine_error", "worker returned invalid queue previews"}
+	}
+	return r.QueuePreviews, nil
+}
+
+func (w *Worker) promptQueue(ctx context.Context, cmd command) (reply, error) {
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return reply{}, err
+	}
+	cmd.Method = "prompt_queue"
+	return w.call(ctx, p, cmd)
 }
 
 // Fork works against committed project history without activating either huddle.

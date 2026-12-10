@@ -23,6 +23,13 @@ export class PromptQueue {
     return { count: row?.count ?? 0, autoAdvance: false };
   }
 
+  async previews(huddleId: string, offset: number): Promise<string[]> {
+    const rows = await this.database.all<{ content: string }>(`
+      SELECT content FROM pwk_queued_prompts WHERE huddle_id = ? ORDER BY position LIMIT 10 OFFSET ?
+    `, huddleId, offset);
+    return rows.map(({ content }) => Array.from(content.trim().replace(/\s+/gu, " ")).slice(0, 512).join(""));
+  }
+
   async append(huddleId: string, requestId: string, content: string) {
     return this.database.transaction(async (tx) => {
       await tx.run(`

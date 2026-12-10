@@ -118,6 +118,7 @@ type chatScreen struct {
 	infoScroll        int
 	state             chatState
 	queue             queueSummary
+	queueView         *queueView
 	privateShell      []chatMessage // Never part of the server transcript or persisted by the TUI.
 	activity          string
 	startup           *startupPreview
@@ -270,6 +271,7 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 }
 
 func (c *chatScreen) disconnect() {
+	c.queueView.stop()
 	c.git.stop()
 	if c.cancel != nil {
 		c.cancel()
@@ -375,7 +377,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 }
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
-	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax ||
+	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax && c.queueView == nil ||
 		m.blackout.active || m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.timeline || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
 		return nil
 	}
@@ -422,12 +424,16 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
-		var busyTimer, interruptTimer, gitRefresh tea.Cmd
+		var busyTimer, interruptTimer, gitRefresh, queueRefresh tea.Cmd
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
 		case "queue":
+			changed := c.queue.Count != e.Count
 			c.queue = e.queueSummary
+			if changed && c.ready {
+				queueRefresh = m.loadQueuePreviews()
+			}
 		case "huddle":
 			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
 			cwdChanged := c.huddle.CWD != e.Huddle.CWD
@@ -461,6 +467,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					gitRefresh = m.loadSidebarGit()
 				}
 				if e.Type == "snapshot" {
+					queueRefresh = m.loadQueuePreviews()
 					// Normal opens already acknowledge the snapshot on the server.
 					c.seenReplyID = max(c.seenReplyID, e.State.FinishedReplyID)
 				}
@@ -553,7 +560,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !c.canInterrupt() {
 			c.interruptDisarmed = true
 		}
-		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh)
+		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh, queueRefresh)
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -583,7 +590,7 @@ func newRequestID() string {
 
 // Positive lines scroll down; chat offsets are measured from the bottom.
 func (c *chatScreen) scrollBy(lines int) {
-	if c.composerSize == composerMax {
+	if c.composerSize == composerMax && c.queueView == nil {
 		return
 	}
 	if c.showInfo || c.showHelp || c.showTools {
@@ -656,6 +663,27 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.handleShortcutKey(key) {
 		return m, nil
+	}
+	if c.queueView != nil {
+		switch pressed {
+		case "esc":
+			c.closeQueue()
+			return m, nil
+		case "up":
+			return m, m.scrollQueue(-1)
+		case "down":
+			return m, m.scrollQueue(1)
+		case "pgup":
+			c.scrollBy(-max(1, m.height/3))
+			return m, nil
+		case "pgdown":
+			c.scrollBy(max(1, m.height/3))
+			return m, nil
+		case "ctrl+d", "ctrl+q", "ctrl+r", "ctrl+t":
+			// Keep normal quit, reconnect and retry shortcuts.
+		default:
+			return m, nil
+		}
 	}
 	switch key.Keystroke() {
 	case "alt+t":
@@ -752,6 +780,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				delete(m.failedHuddles, c.huddle.UID)
 			}
 		}
+		c.closeQueue()
 		c.disconnect()
 		m.chat = nil
 		if m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty || m.inActiveView() {
@@ -1064,10 +1093,10 @@ func (m model) chatView() tea.View {
 		return m.renderExclusiveSidebar(s)
 	}
 	room, composer := m.chatLayout()
-	if !c.timeline {
+	if !c.timeline && c.queueView == nil {
 		c.composerTop = composer.top
 	}
-	showTranscript := c.timeline || c.composerSize != composerMax
+	showTranscript := c.timeline || c.queueView != nil || c.composerSize != composerMax
 	fullPanel := !c.timeline && (c.showInfo || c.showHelp || c.showTools)
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
@@ -1303,7 +1332,7 @@ func (m model) chatView() tea.View {
 		s.line(line)
 	}
 	feedbackRows := composer.y - room
-	if c.composerSize == composerMax {
+	if c.composerSize == composerMax || c.queueView != nil {
 		for _, line := range []string{status, notice} {
 			if line != "" && feedbackRows > 0 {
 				s.line(line)
@@ -1327,6 +1356,8 @@ func (m model) chatView() tea.View {
 		if composer.actionFeedback {
 			s.line("")
 		}
+	} else if c.queueView != nil {
+		c.renderQueue(s, composer.rows)
 	} else {
 		glyphColor := composerLabelColor
 		if m.composerAnimating() {
@@ -1337,12 +1368,12 @@ func (m model) chatView() tea.View {
 			usageLabel = c.sessionUsageLabel()
 		}
 		cursor = s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
-		if composer.actionFeedback {
-			if c.showSteerWarning() {
-				s.line(s.paint("⚠ Ctrl+Enter to steer", ansi.AttrBrightYellowForegroundColor))
-			} else {
-				s.line(c.interruptFeedbackLine(s))
-			}
+	}
+	if !c.timeline && composer.actionFeedback {
+		if c.showSteerWarning() {
+			s.line(s.paint("⚠ Ctrl+Enter to steer", ansi.AttrBrightYellowForegroundColor))
+		} else {
+			s.line(c.interruptFeedbackLine(s))
 		}
 	}
 	view := s.view()
