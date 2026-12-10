@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { AssistantEntry, ROOT_CONVERSATION_ID, UserEntry, type Cursor, type Storage } from "@earendil-works/pi-durable";
+import { AssistantEntry, ROOT_CONVERSATION_ID, UserEntry, type ConversationId, type Cursor, type Storage } from "@earendil-works/pi-durable";
 import { messageText } from "./state.ts";
 
 const MAX_EXCERPT = 640;
@@ -23,10 +23,9 @@ function excerpt(content: string): string {
   return result;
 }
 
-// Read from committed root entries, not the live watch's bounded window or
-// synthetic user messages used for compaction and context resets.
-export async function historyPreview(storage: Storage): Promise<HistoryPreview> {
-  const conversationId = ROOT_CONVERSATION_ID;
+// Read committed entries, not the live watch's bounded window or synthetic
+// user messages used for compaction and context resets.
+export async function historyPreview(storage: Storage, conversationId: ConversationId = ROOT_CONVERSATION_ID): Promise<HistoryPreview> {
   if (!await storage.conversation(conversationId, context)) return {};
   async function find(first: boolean) {
     let cursor: Cursor | undefined;

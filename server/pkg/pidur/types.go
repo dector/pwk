@@ -111,6 +111,7 @@ type Config struct {
 	BaseURL       string   `json:"base_url"`
 	CWD           string   `json:"cwd"`
 	ProjectName   string   `json:"project_name,omitempty"`
+	ProjectUUID   string   `json:"project_uuid,omitempty"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
 	Mode          string   `json:"mode,omitempty"`

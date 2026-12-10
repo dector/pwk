@@ -23,3 +23,8 @@ type Engine interface {
 	HuddleActivity() pidur.HuddleActivity
 	Close() error
 }
+
+// Project previews need only the saved route, not a model or runtime config.
+type projectHistoryEngine interface {
+	HistoryPreviewForProject(context.Context, string, string) (pidur.HistoryPreview, error)
+}

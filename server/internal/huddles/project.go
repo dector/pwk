@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -68,39 +69,87 @@ func discoverProject(cwd string) (string, error) {
 	return "", nil
 }
 
-func readProject(dir string) (string, error) {
+var projectUUIDv4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// Only the repository root can opt in. Name discovery still allows a cwd override.
+func discoverProjectUUID(cwd string) (string, error) {
+	dir, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return "", errors.New("cannot resolve the working directory for project discovery")
+	}
+	for ; ; dir = filepath.Dir(dir) {
+		info, err := os.Stat(filepath.Join(dir, ".git"))
+		if err == nil && (info.IsDir() || info.Mode().IsRegular()) {
+			projects, err := readProjectNodes(dir)
+			if err != nil {
+				return "", err
+			}
+			var uuid string
+			for _, project := range projects {
+				for _, prop := range project.Properties {
+					if prop.Key != "uuid" {
+						continue
+					}
+					if len(projects) != 1 || uuid != "" {
+						return "", errors.New("expected only one project UUID in one project declaration")
+					}
+					if prop.Value.Type != kdly.ValueTypeString || !projectUUIDv4.MatchString(prop.Value.Value) {
+						return "", errors.New("project uuid must be a canonical lowercase UUIDv4 string")
+					}
+					uuid = prop.Value.Value
+				}
+			}
+			return uuid, nil
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", errors.New("cannot check for the Git root for project discovery")
+		}
+		if filepath.Dir(dir) == dir {
+			return "", nil
+		}
+	}
+}
+
+func readProjectNodes(dir string) ([]*kdly.Node, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", errors.New("cannot open project directory")
+		return nil, errors.New("cannot open project directory")
 	}
 	defer root.Close()
 	info, err := root.Lstat(projectFile)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", errors.New("cannot inspect config file")
+		return nil, errors.New("cannot inspect config file")
 	}
 	if !info.Mode().IsRegular() {
-		return "", errors.New("expected a regular config file")
+		return nil, errors.New("expected a regular config file")
 	}
 	file, err := root.Open(projectFile)
 	if err != nil {
-		return "", errors.New("cannot open config file")
+		return nil, errors.New("cannot open config file")
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, maxProjectFile+1))
 	if err != nil {
-		return "", errors.New("cannot read config file")
+		return nil, errors.New("cannot read config file")
 	}
 	if len(data) > maxProjectFile || !utf8.Valid(data) {
-		return "", errors.New("expected a UTF-8 config file at most 64 KiB")
+		return nil, errors.New("expected a UTF-8 config file at most 64 KiB")
 	}
 	doc, err := kdly.NewParser().WithAllowDuplicateProperties().Parse(string(data))
 	if err != nil {
-		return "", errors.New("invalid KDL syntax")
+		return nil, errors.New("invalid KDL syntax")
 	}
-	projects := doc.NodesByName("project")
+	return doc.NodesByName("project"), nil
+}
+
+func readProject(dir string) (string, error) {
+	projects, err := readProjectNodes(dir)
+	if err != nil {
+		return "", err
+	}
 	if len(projects) > 1 {
 		return "", errors.New("expected only one project declaration")
 	}

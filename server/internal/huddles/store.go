@@ -227,6 +227,24 @@ func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
 	return huddle, err
 }
 
+// ProjectRecoveryConfig serves only huddles the worker found to have admitted
+// work. Include soft-deleted rows: deletion does not interrupt an admitted run.
+func (s *Store) ProjectRecoveryConfig(ctx context.Context, projectUUID, uid string) (pidur.Config, error) {
+	var data string
+	var config pidur.Config
+	err := s.db.QueryRowContext(ctx, `SELECT config FROM huddles WHERE uid = ? AND lifecycle = 'started' AND config IS NOT NULL`, uid).Scan(&data)
+	if err != nil {
+		return config, err
+	}
+	if err := json.Unmarshal([]byte(data), &config); err != nil {
+		return config, err
+	}
+	if config.ProjectUUID != projectUUID {
+		return pidur.Config{}, errors.New("recovery config belongs to a different project")
+	}
+	return config, nil
+}
+
 // List excludes archived huddles unless explicitly requested. A nil filter lists all.
 func (s *Store) List(ctx context.Context, archived *bool, completedOnly bool) ([]Huddle, error) {
 	query := `SELECT uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, finished_reply_id > seen_reply_id FROM huddles WHERE deleted_at IS NULL`

@@ -1,4 +1,4 @@
-import { createModels, createProvider } from "@earendil-works/pi-ai/models";
+import { createProvider } from "@earendil-works/pi-ai/models";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import type { ProviderStreams, StreamOptions } from "@earendil-works/pi-ai";
@@ -130,8 +130,8 @@ function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-export async function createWorkerModels(config: { provider: string; model: string; base_url: string; project_name?: string }, observe?: (windows: RateLimitWindow[]) => void) {
-  const { provider: providerId, model: modelId, base_url: baseUrl } = config;
+export async function discoverWorkerProvider(config: { provider: string; model: string; base_url: string; project_name?: string }, observe?: (windows: RateLimitWindow[]) => void, providerId = config.provider) {
+  const { model: modelId, base_url: baseUrl } = config;
   const { metadata, projectTracking } = await discoverModel(baseUrl, modelId);
   const project = projectTracking ? config.project_name : undefined;
   const extension = object(metadata["ext-ruta"]) ?? object(metadata["ext-pproxy"]);
@@ -144,8 +144,7 @@ export async function createWorkerModels(config: { provider: string; model: stri
   if (!api) throw new ProviderConfigurationError("Selected model advertises no supported chat/completions or responses endpoint");
   const input: ("text" | "image")[] = Array.isArray(extension?.input) && extension.input.length > 0 && extension.input.every((item) => item === "text" || item === "image")
     ? extension.input : ["text"];
-  const models = createModels();
-  models.setProvider(createProvider({
+  return createProvider({
     id: providerId,
     name: "PWK OpenAI-compatible provider",
     baseUrl,
@@ -176,6 +175,5 @@ export async function createWorkerModels(config: { provider: string; model: stri
       "openai-completions": observedApi(openAICompletionsApi(), observe, false, project),
       "openai-responses": observedApi(openAIResponsesApi(), observe, true, project),
     },
-  }));
-  return models;
+  });
 }

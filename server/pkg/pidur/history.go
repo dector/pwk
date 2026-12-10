@@ -10,7 +10,7 @@ import (
 func (w *Worker) historyWithLiveActivity(id string, preview HistoryPreview) HistoryPreview {
 	w.mu.Lock()
 	var state State
-	if s := w.huddles[id]; w.process != nil && w.process.active[id] != nil && s != nil {
+	if p, s := w.process, w.huddles[id]; p != nil && (p.live[id] || p.active[id] != nil) && s != nil {
 		state = s.state
 	}
 	w.mu.Unlock()

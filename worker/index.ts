@@ -2,13 +2,14 @@ import { mkdir, stat } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { OutputBuffer } from "@earendil-works/chord/output";
-import { Harness, createRegistry, configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, ConversationIdle, type Conversation, type ConversationWatch, type EntryId } from "@earendil-works/pi-durable";
+import { Harness, createRegistry, configure as configureAgent, defineDoc, LiveDoc, InboxDoc, ROOT_CONVERSATION_ID, ConversationBusy, ConversationIdle, type Conversation, type ConversationId, type ConversationWatch, type EntryId, type Storage } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage } from "./sqlite.ts";
-import { createWorkerModels, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
+import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
 import { historyPreview } from "./history.ts";
 import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
 
@@ -20,6 +21,15 @@ const MAX_FRAME = 8 * 1024 * 1024;
 const dataDir = process.env.ENGINE_DATA_DIR ? resolve(process.env.ENGINE_DATA_DIR) : undefined;
 const huddles = new Map<string, Huddle>();
 const lanes = new Map<string, Promise<unknown>>();
+const projectLanes = new Map<string, Promise<unknown>>();
+const projects = new Map<string, Workspace>();
+const tools = [createReadTool(), createBashTool(), createEditTool(), createWriteTool()];
+const workerTools = { name: "worker-tools", tools };
+const Bindings = defineDoc<{ ids: Record<string, ConversationId> }>({
+  kind: "pwk.huddles", version: 1, scope: "session", initial: () => ({ ids: {} }),
+  checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 32,
+});
+const bindingKey = (huddleId: string) => `huddle:${huddleId}`;
 const pending = new Set<Promise<void>>();
 let closing = false;
 let outputBytes = 0;
@@ -36,6 +46,7 @@ type Config = {
   base_url: string;
   cwd: string;
   project_name?: string;
+  project_uuid?: string;
   tools: string[];
   skills: string[];
   mode: "mini" | "normal";
@@ -52,15 +63,22 @@ type Command = {
   content?: string;
   requestId?: string;
   entryId?: string;
+  projectUuid?: string;
+  recoveryConfigs?: Record<string, unknown>;
+};
+type Workspace = {
+  harness: Harness;
+  storage: Storage;
+  models: ReturnType<typeof createModels>;
+  resumed: boolean;
 };
 type Huddle = {
-  harness: Harness;
-  storage: Awaited<ReturnType<typeof openSqliteStorage>>;
-  root: Conversation;
+  workspace: Workspace;
+  conversation: Conversation;
+  provider: string;
   watch: ConversationWatch;
   state: State;
   config: Config;
-  catalog: { models: Awaited<ReturnType<typeof createWorkerModels>> };
   contextEstimate?: { tail: EntryId; tokens: Promise<number | undefined> };
   rateLimits?: RateLimits;
 };
@@ -93,7 +111,7 @@ function contextTokens(huddle: Huddle, tail: EntryId): Promise<number | undefine
   if (huddle.contextEstimate?.tail !== tail) {
     // Pin the read to this snapshot's last entry. Streaming-only changes can
     // reuse the estimate, since they don't change the committed model context.
-    const tokens = huddle.root.context(context, { at: tail })
+    const tokens = huddle.conversation.context(context, { at: tail })
       .then(({ messages }) => estimateContextTokens(messages).tokens)
       .catch(() => {
         console.error("Could not estimate conversation context usage");
@@ -111,88 +129,165 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   // A command-triggered publish can overlap the watch. Never emit an older
   // transcript after the watch has advanced.
   if (view !== huddle.watch.value) return;
-  const { provider, model } = huddle.config;
-  const contextWindow = huddle.catalog.models.getModel(provider, model)?.contextWindow;
+  const { model } = huddle.config;
+  const contextWindow = huddle.workspace.models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   huddle.state = snapshot(view, usage);
   if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
   if (huddle.state.error) huddle.state.error = safeError(new Error(huddle.state.error));
-  await emit({ event: "state", huddleId, state: huddle.state });
+  await emit({ event: "state", huddleId, projectUuid: huddle.config.project_uuid, state: huddle.state });
 }
 
-function observeRateLimits(huddleId: string, huddle: Huddle | undefined, model: string, windows: RateLimitWindow[]): void {
-  if (!huddle || huddles.get(huddleId) !== huddle || huddle.config.model !== model) return;
-  huddle.rateLimits = { model, windows };
+function observeRateLimits(huddleId: string, huddle: Huddle | undefined, config: Config, windows: RateLimitWindow[]): void {
+  if (!huddle || huddles.get(huddleId) !== huddle || huddle.config !== config) return;
+  huddle.rateLimits = { model: config.model, windows };
   void publish(huddleId, huddle).catch(() => { void shutdown(1); });
 }
 
-async function activate(command: Command): Promise<Huddle> {
-  const config = command.config!;
-  let huddle: Huddle | undefined;
-  const models = await createWorkerModels(config, (windows) => observeRateLimits(command.huddleId, huddle, config.model, windows));
-  const existing = huddles.get(command.huddleId);
-  if (existing) {
-    requireSameConfig(existing, config);
-    await publish(command.huddleId, existing);
-    return existing;
-  }
+function workspaceDirectory(huddleId: string, projectUuid?: string): string {
   if (!dataDir) throw new CommandError("configuration", "ENGINE_DATA_DIR is required");
-  const directory = join(dataDir, command.huddleId);
+  return projectUuid ? join(dataDir, "projects", projectUuid) : join(dataDir, huddleId);
+}
+
+async function openWorkspace(huddleId: string, config: Config): Promise<Workspace> {
+  const directory = workspaceDirectory(huddleId, config.project_uuid);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const storage = await openSqliteStorage(join(directory, "agent.sqlite"));
-  let harness: Harness | undefined;
+  const registry = createRegistry();
+  registry.install(workerTools);
+  const models = createModels();
   try {
-    const registry = createRegistry();
-    const tools = [createReadTool(), createBashTool(), createEditTool(), createWriteTool()];
-    const workerTools = { name: "worker-tools", tools };
-    registry.install(workerTools);
-    const catalog = { models };
-    harness = await Harness.open(storage, {
-      models: () => catalog.models,
+    const harness = await Harness.open(storage, {
+      models,
       registry,
-      env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? config.cwd }),
+      env: ({ cwd }) => cwd !== undefined ? new NodeExecutionEnv({ cwd }) :
+        config.project_uuid ? undefined : new NodeExecutionEnv({ cwd: config.cwd }),
       onReport(report) {
         // Reports can include prompts or credentials in provider errors. Only log fixed categories.
         console.error(`Durable report: ${report.kind}`);
       },
     }, context);
-    const agent = {
-      model: { provider: config.provider, modelId: config.model },
-      thinkingLevel: config.thinking_level,
-      extensions: config.tools.length ? [workerTools] : [],
-      tools: tools.filter((tool) => config.tools.includes(tool.name)), cwd: config.cwd,
-      // pi-durable renders instructions as its tagged system-prompt section.
-      // Empty means no custom prompt, not an empty tagged section.
-      instructions: config.system_prompt || null,
-    };
-    const root = await harness.root(context, { agent });
-    // The huddle store is authoritative after a crash between worker and store commits.
-    // Reconcile before scheduling any recovered work, without replacing conversation history.
-    await root.configure(agent, context);
-    const watch = await root.watch(context, { min: 200, max: 200 });
-    const active: Huddle = { harness, storage, root, watch, state: snapshot(watch.value), config, catalog };
-    huddle = active;
-    huddles.set(command.huddleId, active);
-    // Initial state must be delivered before the activate reply and before resuming lost work.
-    await publish(command.huddleId, active);
-    watch.start(async (call) => {
-      if (call.kind === "value") await publish(command.huddleId, active);
-    });
-    void watch.closed.then(async (end) => {
-      if (!closing && (end.kind === "failed" || end.kind === "listener_error")) {
-        active.state = { ...active.state, status: "failed", error: "Durable huddle watch failed" };
-        await emit({ event: "state", huddleId: command.huddleId, state: active.state });
-        // Go must invalidate its activation cache too. A clean worker restart
-        // lets the next activation rebuild every failed watch from storage.
-        void shutdown(1);
-      }
-    }).catch(() => { void shutdown(1); });
-    harness.resume();
-    return active;
+    return { harness, storage, models, resumed: false };
   } catch (error) {
-    huddles.delete(command.huddleId);
-    if (harness) await harness.close(context).catch(() => {});
-    else await storage.close(context).catch(() => {});
+    await storage.close(context).catch(() => {});
+    throw error;
+  }
+}
+
+async function openHuddle(workspace: Workspace, id: string, config: Config): Promise<Huddle> {
+  const { harness } = workspace;
+  // Durable checkpoints reference this stable internal identity. The public
+  // config, upstream model ID, and rate-limit frames retain their usual names.
+  const provider = config.project_uuid ? `pwk:${id}` : config.provider;
+  let huddle: Huddle | undefined;
+  const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(id, huddle, config, windows), provider);
+  const agent = {
+    model: { provider, modelId: config.model },
+    thinkingLevel: config.thinking_level,
+    extensions: config.tools.length ? [workerTools] : [],
+    tools: tools.filter((tool) => config.tools.includes(tool.name)), cwd: config.cwd,
+    // Empty means no custom prompt, not an empty tagged section.
+    instructions: config.system_prompt || null,
+  };
+  let conversation: Conversation;
+  const boundId = config.project_uuid ? (await harness.snapshot(Bindings, context))?.ids[bindingKey(id)] : ROOT_CONVERSATION_ID;
+  if (boundId !== undefined) {
+    const stored = await harness.conversation(boundId, context);
+    if (!stored && config.project_uuid) throw new CommandError("configuration", "Project conversation binding is missing its conversation");
+    conversation = stored ?? await harness.root(context, { agent });
+    // Reconcile the authoritative server config before scheduling recovered work.
+    if (stored) await conversation.configure(agent, context);
+  } else {
+    // The project lane serializes lookup and creation. No table reads in init:
+    // the session document and independent conversation commit atomically.
+    conversation = await harness.createConversation({ ownership: { kind: "ownerless" }, agent, async init(tx, conversationId) {
+      const bindings = await tx.doc(Bindings);
+      bindings.ids[bindingKey(id)] = conversationId;
+    } }, context);
+  }
+  const watch = await conversation.watch(context, { min: 200, max: 200 });
+  workspace.models.setProvider(discovered);
+  huddle = { workspace, conversation, provider, watch, state: snapshot(watch.value), config };
+  return huddle;
+}
+
+async function startWatch(id: string, huddle: Huddle): Promise<void> {
+  huddles.set(id, huddle);
+  await publish(id, huddle);
+  const { watch } = huddle;
+  watch.start(async (call) => {
+    if (call.kind === "value") await publish(id, huddle);
+  });
+  void watch.closed.then(async (end) => {
+    if (!closing && (end.kind === "failed" || end.kind === "listener_error")) {
+      huddle.state = { ...huddle.state, status: "failed", error: "Durable huddle watch failed" };
+      await emit({ event: "state", huddleId: id, projectUuid: huddle.config.project_uuid, state: huddle.state });
+      void shutdown(1);
+    }
+  }).catch(() => { void shutdown(1); });
+}
+
+async function recoveryIds(workspace: Workspace): Promise<string[]> {
+  const { harness } = workspace;
+  const { tasks, submissions } = await harness.inspect(context);
+  const bindings = await harness.snapshot(Bindings, context);
+  const ids = new Map(Object.entries(bindings?.ids ?? {}).map(([key, id]) => [id, key.slice("huddle:".length)]));
+  const live = new Set([...tasks.map(({ record }) => record.conversationId), ...submissions.map(({ conversationId }) => conversationId)]);
+  return [...live].map((id) => {
+    const huddleId = ids.get(id);
+    if (!huddleId) throw new CommandError("configuration", "Unbound project conversation has unfinished work");
+    return huddleId;
+  });
+}
+
+async function activate(command: Command): Promise<string[]> {
+  const { huddleId, config } = command as Command & { config: Config };
+  const existing = huddles.get(huddleId);
+  if (existing) {
+    requireSameConfig(existing, config);
+    await publish(huddleId, existing);
+    return [];
+  }
+  const uuid = config.project_uuid;
+  let workspace = uuid ? projects.get(uuid) : undefined;
+  if (!workspace) {
+    workspace = await openWorkspace(huddleId, config);
+    if (uuid) projects.set(uuid, workspace);
+  }
+  const staged = new Map<string, Huddle>();
+  try {
+    if (uuid && !workspace.resumed) {
+      // resume() is session-wide, including queued submissions. Stage every
+      // affected huddle with its own authoritative config before enabling it.
+      const others = (await recoveryIds(workspace)).filter((id) => id !== huddleId);
+      const missing = others.filter((id) => !Object.hasOwn(command.recoveryConfigs ?? {}, id));
+      if (missing.length) return missing;
+      for (const id of others) {
+        const saved = parseConfig(command.recoveryConfigs![id]);
+        if (saved.project_uuid !== uuid) throw new CommandError("configuration", "Invalid project recovery route");
+        try { staged.set(id, await openHuddle(workspace, id, saved)); }
+        catch (error) {
+          if (error instanceof ProviderConfigurationError) {
+            throw new ProviderConfigurationError(`Cannot recover huddle ${id}: ${error.message}`);
+          }
+          throw error;
+        }
+      }
+    }
+    staged.set(huddleId, await openHuddle(workspace, huddleId, config));
+    for (const [id, huddle] of staged) await startWatch(id, huddle);
+    if (!workspace.resumed) {
+      workspace.harness.resume();
+      workspace.resumed = true;
+    }
+    return [];
+  } catch (error) {
+    for (const [id, huddle] of staged) {
+      await huddle.watch.stop().catch(() => {});
+      huddles.delete(id);
+      workspace.models.deleteProvider(huddle.provider);
+    }
+    if (!uuid) await workspace.harness.close(context).catch(() => {});
     throw error;
   }
 }
@@ -200,13 +295,14 @@ async function activate(command: Command): Promise<Huddle> {
 function parseConfig(input: unknown): Config {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
   const value = input as Record<string, unknown>;
-  const keys = ["provider", "model", "base_url", "cwd", "project_name", "tools", "skills", "mode", "system_prompt", "thinking_level"];
+  const keys = ["provider", "model", "base_url", "cwd", "project_name", "project_uuid", "tools", "skills", "mode", "system_prompt", "thinking_level"];
   if (Object.keys(value).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
   for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
     if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
   }
   if (value.provider !== providerId || !thinkingLevels.includes(value.thinking_level as ModelThinkingLevel)) throw new CommandError("configuration", "Unsupported provider or thinking level");
   if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
+  validateProjectUUID(value.project_uuid);
   const project = value.project_name;
   if (project !== undefined && (typeof project !== "string" || !project.length || project.length > 64 || /[^A-Za-z0-9._-]/.test(project))) {
     throw new CommandError("configuration", "Invalid project_name");
@@ -231,6 +327,12 @@ function parseConfig(input: unknown): Config {
   return Object.fromEntries(keys.map((key) => [key, key === "mode" ? mode : value[key]])) as Config;
 }
 
+function validateProjectUUID(value: unknown): void {
+  if (value !== undefined && (typeof value !== "string" || value.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))) {
+    throw new CommandError("configuration", "Invalid project UUID; expected a canonical lowercase UUIDv4");
+  }
+}
+
 function requireSameConfig(huddle: Huddle, config: Config): void {
   if (JSON.stringify(huddle.config) !== JSON.stringify(config)) throw new CommandError("configuration", "Huddle config differs from active config");
 }
@@ -249,7 +351,9 @@ function parse(input: unknown): Command {
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
   if (value.method === "preview") {
     if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
-  } else if (value.method !== "history_preview") {
+  } else if (value.method === "history_preview") {
+    validateProjectUUID(value.projectUuid);
+  } else {
     value.config = parseConfig(value.config);
   }
   if (value.method === "tool_result" && typeof value.entryId !== "string") throw new CommandError("invalid_request", "entryId is required");
@@ -261,9 +365,9 @@ function parse(input: unknown): Command {
 
 async function runShell(huddle: Huddle, script: string, isPrivate: boolean): Promise<string> {
   if (!huddle.config.tools.includes("bash")) throw new CommandError("bash_disabled", "Enable the Bash tool to run shell commands");
-  await huddle.root.commit(async (tx) => {
-    const live = await tx.doc(LiveDoc, huddle.root.id);
-    const inbox = await tx.doc(InboxDoc, huddle.root.id);
+  await huddle.conversation.commit(async (tx) => {
+    const live = await tx.doc(LiveDoc, huddle.conversation.id);
+    const inbox = await tx.doc(InboxDoc, huddle.conversation.id);
     if (live.run || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
   }, context);
 
@@ -285,12 +389,66 @@ async function runShell(huddle: Huddle, script: string, isPrivate: boolean): Pro
   // Only public results enter the durable conversation. A write adds context
   // without starting a turn; the next user prompt runs against that context.
   if (isPrivate) return content;
-  await huddle.root.submit({ type: "write", entry: {
+  await huddle.conversation.submit({ type: "write", entry: {
     kind: "pwk.shell",
     model: [{ role: "user", content: `User ran this shell command:\n${content}`, timestamp: Date.now() }],
     data: { content },
   } }, context);
   return "";
+}
+
+async function readConversation<T>(id: string, uuid: string | undefined, read: (storage: Storage, conversationId: ConversationId) => Promise<T>): Promise<T | undefined> {
+  const huddle = huddles.get(id);
+  if (huddle) {
+    if (huddle.config.project_uuid !== uuid) throw new CommandError("configuration", "Huddle route differs from active route");
+    return read(huddle.workspace.storage, huddle.conversation.id);
+  }
+  async function readExisting(storage: Storage) {
+    if (!uuid) return read(storage, ROOT_CONVERSATION_ID);
+    const record = await storage.findDocument({ kind: Bindings.definition.kind, scope: { kind: "session" } }, "current", context);
+    if (!record) return;
+    const binding = await storage.document(record.id, "current", context);
+    const ids = binding?.value.ids as Record<string, ConversationId> | undefined;
+    const conversationId = ids?.[bindingKey(id)];
+    if (conversationId !== undefined) return read(storage, conversationId);
+  }
+  const project = uuid ? projects.get(uuid) : undefined;
+  if (project) return readExisting(project.storage);
+  const path = join(workspaceDirectory(id, uuid), "agent.sqlite");
+  try { await stat(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  // No Harness: browsing does not load models, create a binding, or resume work.
+  const storage = await openSqliteStorage(path, false);
+  try { return await readExisting(storage); }
+  finally { await storage.close(context); }
+}
+
+async function sendToolResult(command: Command): Promise<void> {
+  const entryId = command.entryId!;
+  const numericId = Number(entryId);
+  if (!/^[1-9][0-9]*$/.test(entryId) || !Number.isSafeInteger(numericId)) {
+    throw new CommandError("not_found", "Tool result not found");
+  }
+  const result = await readConversation(command.huddleId, command.config!.project_uuid, async (storage, id) => {
+    const found = await storage.entry(numericId as EntryId, context);
+    const entry = found?.entry;
+    if (entry?.kind !== "pi.tool-result" || entry.conversationId !== id || !Array.isArray(entry.model)) return;
+    return entry.model.find((model) => model?.role === "toolResult");
+  });
+  if (!result || result.role !== "toolResult" || typeof result.toolCallId !== "string" ||
+      typeof result.toolName !== "string" || typeof result.isError !== "boolean" || !Array.isArray(result.content) ||
+      result.content.some((block: unknown) => !block || typeof block !== "object" || Array.isArray(block) || !("type" in block) || typeof block.type !== "string")) {
+    throw new CommandError("not_found", "Tool result not found");
+  }
+  const toolResult = { entryId, callId: result.toolCallId, name: result.toolName, content: result.content, isError: result.isError };
+  const frame = { id: command.id, ok: true, toolResult };
+  const bytes = Buffer.byteLength(JSON.stringify(frame)) + 1;
+  if (bytes > MAX_FRAME) throw new CommandError("result_too_large", "Tool result exceeds the worker response limit");
+  while (outputBytes + bytes > MAX_FRAME) await outputTail;
+  await emit(frame);
 }
 
 async function execute(command: Command): Promise<void> {
@@ -302,50 +460,39 @@ async function execute(command: Command): Promise<void> {
     }
     if (command.method === "prepare") {
       // Validate discovery without opening storage, resuming work, or changing an active catalog.
-      await createWorkerModels(command.config!);
+      await discoverWorkerProvider(command.config!);
       await emit({ id: command.id, ok: true });
       return;
     }
     if (command.method === "activate") {
-      await activate(command);
-      await emit({ id: command.id, ok: true });
+      const recoveryHuddles = await activate(command);
+      await emit({ id: command.id, ok: true, ...(recoveryHuddles.length ? { recoveryHuddles } : {}) });
       return;
     }
     const huddle = huddles.get(command.huddleId);
     if (command.method === "history_preview") {
-      if (huddle) {
-        await emit({ id: command.id, ok: true, historyPreview: await historyPreview(huddle.storage) });
-        return;
-      }
-      if (!dataDir) throw new CommandError("configuration", "ENGINE_DATA_DIR is required");
-      const path = join(dataDir, command.huddleId, "agent.sqlite");
-      try { await stat(path); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        await emit({ id: command.id, ok: true, historyPreview: {} });
-        return;
-      }
-      // Open only existing storage. Unlike activation, this does not load
-      // providers, configure the conversation, or resume any pending work.
-      const storage = await openSqliteStorage(path, false);
-      let preview;
-      try { preview = await historyPreview(storage); }
-      finally { await storage.close(context); }
-      await emit({ id: command.id, ok: true, historyPreview: preview });
+      const preview = await readConversation(command.huddleId, command.projectUuid, historyPreview);
+      await emit({ id: command.id, ok: true, historyPreview: preview ?? {} });
+      return;
+    }
+    if (command.method === "tool_result") {
+      await sendToolResult(command);
       return;
     }
     if (command.method === "release") {
       if (huddle) {
         requireSameConfig(huddle, command.config!);
-        // Per-huddle command lanes exclude new submissions while this transaction
-        // checks durable work, then the watch and harness are closed.
-        await huddle.root.commit(async (tx) => {
-          const live = await tx.doc(LiveDoc, huddle.root.id);
-          const inbox = await tx.doc(InboxDoc, huddle.root.id);
-          if (live.run || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
-        }, context);
+        const { harness, models } = huddle.workspace;
+        // The command lane excludes new submissions. Check unfinished work
+        // before removing the watch and its provider.
+        const { tasks, submissions } = await harness.inspect(context);
+        const id = huddle.conversation.id;
+        if (tasks.some(({ record }) => record.conversationId === id) || submissions.some(({ conversationId }) => conversationId === id)) {
+          throw new CommandError("busy", "Huddle is busy");
+        }
         await huddle.watch.stop();
-        await huddle.harness.close(context);
+        if (huddle.config.project_uuid) models.deleteProvider(huddle.provider);
+        else await harness.close(context);
         huddles.delete(command.huddleId);
       }
       await emit({ id: command.id, ok: true });
@@ -355,17 +502,17 @@ async function execute(command: Command): Promise<void> {
     if (command.method === "configure") {
       const config = command.config!;
       requireSameConfig(huddle, { ...config, model: huddle.config.model, thinking_level: huddle.config.thinking_level });
-      const models = await createWorkerModels(config, (windows) => observeRateLimits(command.huddleId, huddle, config.model, windows));
-      await huddle.root.commit(async (tx) => {
-        const live = await tx.doc(LiveDoc, huddle.root.id);
-        const inbox = await tx.doc(InboxDoc, huddle.root.id);
-        if (live.run || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
-        await configureAgent(tx, huddle.root.id, {
-          model: { provider: config.provider, modelId: config.model },
+      const provider = await discoverWorkerProvider(config, (windows) => observeRateLimits(command.huddleId, huddle, config, windows), huddle.provider);
+      await huddle.conversation.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, huddle.conversation.id);
+        const inbox = await tx.doc(InboxDoc, huddle.conversation.id);
+        if (live.run || live.compactions?.length || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
+        await configureAgent(tx, huddle.conversation.id, {
+          model: { provider: huddle.provider, modelId: config.model },
           thinkingLevel: config.thinking_level,
         });
       }, context);
-      huddle.catalog.models = models;
+      huddle.workspace.models.setProvider(provider);
       if (config.model !== huddle.config.model) huddle.rateLimits = undefined;
       huddle.config = config;
       await publish(command.huddleId, huddle);
@@ -378,46 +525,14 @@ async function execute(command: Command): Promise<void> {
       await emit({ id: command.id, ok: true, shellResult });
       return;
     }
-    if (command.method === "tool_result") {
-      const entryId = command.entryId!;
-      const numericId = Number(entryId);
-      if (!/^[1-9][0-9]*$/.test(entryId) || !Number.isSafeInteger(numericId)) {
-        throw new CommandError("not_found", "Tool result not found");
-      }
-      const toolResult = await huddle.root.commit(async (tx) => {
-        // tx.entry spans the durable store even inside root.commit. Verify visibility
-        // explicitly; child/sibling tool output must never leak into the root.
-        const entry = await tx.entry(numericId as EntryId);
-        if (!entry || entry.kind !== "pi.tool-result" || entry.conversationId !== huddle.root.id) {
-          throw new CommandError("not_found", "Tool result not found");
-        }
-        const result = Array.isArray(entry.model) ? entry.model.find((model) => model && typeof model === "object" && !Array.isArray(model) && model.role === "toolResult") : undefined;
-        if (!result || result.role !== "toolResult" || typeof result.toolCallId !== "string" ||
-            typeof result.toolName !== "string" || typeof result.isError !== "boolean" || !Array.isArray(result.content) ||
-            result.content.some((block: unknown) => !block || typeof block !== "object" || Array.isArray(block) || !("type" in block) || typeof block.type !== "string")) {
-          throw new CommandError("not_found", "Tool result not found");
-        }
-        return { entryId: String(entry.id), callId: result.toolCallId, name: result.toolName, content: result.content, isError: result.isError };
-      }, context);
-      const frame = { id: command.id, ok: true, toolResult };
-      // Reject oversized results before emit's fatal protocol guard. Drain queued
-      // output so a valid large reply does not overflow the aggregate queue either.
-      const bytes = Buffer.byteLength(JSON.stringify(frame)) + 1;
-      if (bytes > MAX_FRAME) {
-        throw new CommandError("result_too_large", "Tool result exceeds the worker response limit");
-      }
-      while (outputBytes + bytes > MAX_FRAME) await outputTail;
-      await emit(frame);
-      return;
-    }
     if (command.method === "interrupt") {
-      await huddle.root.abort(context);
+      await huddle.conversation.abort(context);
       await emit({ id: command.id, ok: true });
       return;
     }
     // Durable deduplicates before checking whether the conversation is busy or idle.
     // A replay of an admitted steer must still succeed after the run has ended.
-    const submission = await huddle.root.submit({
+    const submission = await huddle.conversation.submit({
       type: "input", content: command.content!, requestId: command.requestId,
       ...(command.method === "steer" ? { whenBusy: "steer", whenIdle: "reject" } : { whenBusy: "reject" }),
     }, context);
@@ -441,10 +556,20 @@ function dispatch(line: string): void {
     return;
   }
   if (pending.size >= 1024) { void shutdown(1); return; }
-  const previous = lanes.get(command.huddleId) ?? Promise.resolve();
-  const operation = previous.catch(() => {}).then(() => execute(command));
-  lanes.set(command.huddleId, operation);
-  track(operation.finally(() => { if (lanes.get(command.huddleId) === operation) lanes.delete(command.huddleId); }));
+  track(inLane(lanes, command.huddleId, () => {
+    const project = command.method === "history_preview" ? command.projectUuid : command.config?.project_uuid;
+    if (project && (command.method === "activate" || command.method === "release" || command.method === "history_preview" || command.method === "tool_result")) {
+      return inLane(projectLanes, project, () => execute(command));
+    }
+    return execute(command);
+  }));
+}
+
+function inLane(lane: Map<string, Promise<unknown>>, id: string, execute: () => Promise<void>): Promise<void> {
+  const previous = lane.get(id) ?? Promise.resolve();
+  const operation = previous.catch(() => {}).then(execute);
+  lane.set(id, operation);
+  return operation.finally(() => { if (lane.get(id) === operation) lane.delete(id); });
 }
 
 function track(operation: Promise<void>): void {
@@ -463,10 +588,9 @@ function shutdown(exitCode = 0): Promise<void> {
     const deadline = setTimeout(() => { console.error("Worker shutdown timed out"); process.exit(1); }, 15000);
     deadline.unref();
     await Promise.allSettled([...pending]);
-    await Promise.allSettled([...huddles.values()].map(async ({ harness, watch }) => {
-      await harness.close(context);
-      await watch.stop();
-    }));
+    const workspaces = new Set([...projects.values(), ...Array.from(huddles.values(), ({ workspace }) => workspace)]);
+    await Promise.allSettled([...workspaces].map(({ harness }) => harness.close(context)));
+    await Promise.allSettled([...huddles.values()].map(({ watch }) => watch.stop()));
     await outputTail;
     clearTimeout(deadline);
     process.exit(process.exitCode ?? 0);

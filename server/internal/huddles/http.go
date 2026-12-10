@@ -80,6 +80,11 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = filepath.Base(cwd)
 	}
+	projectUUID, err := discoverProjectUUID(cwd)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "repository "+projectFile+": "+err.Error())
+		return
+	}
 	config, err := h.engine.Preview(r.Context(), cwd)
 	if err != nil {
 		internalError(w, err)
@@ -90,6 +95,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	project, warning := huddleProject(cwd)
 	config.ProjectName = project
+	config.ProjectUUID = projectUUID
 	huddle, err := h.store.Create(r.Context(), title, cwd, config)
 	if err != nil {
 		internalError(w, err)
@@ -293,7 +299,16 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	preview, err := h.engine.HistoryPreview(ctx, huddle.UID)
+	var preview pidur.HistoryPreview
+	if huddle.Config != nil && huddle.Config.ProjectUUID != "" {
+		if engine, ok := h.engine.(projectHistoryEngine); ok {
+			preview, err = engine.HistoryPreviewForProject(ctx, huddle.UID, huddle.Config.ProjectUUID)
+		} else {
+			err = &pidur.Error{Code: "configuration", Message: "engine does not support project history"}
+		}
+	} else {
+		preview, err = h.engine.HistoryPreview(ctx, huddle.UID)
+	}
 	if r.Context().Err() != nil {
 		return
 	}
