@@ -97,6 +97,9 @@ func (m model) startupLines(s *screen, width int) []string {
 		u.User = nil
 		server = u.String()
 	}
+	if config := c.huddle.Config; config != nil && config.ProjectName != "" {
+		appendRow("Project", valueOrDash(config.ProjectName))
+	}
 	appendRow("Server", valueOrDash(server))
 	appendRow("Cwd", valueOrDash(cwd))
 	appendRow("Tools", tools)
