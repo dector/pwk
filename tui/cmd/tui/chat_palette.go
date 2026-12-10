@@ -101,19 +101,23 @@ func (c *chatScreen) openChatPalette() {
 
 func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	c := m.chat
-	pressed := key.String()
-	p := c.palette
-	if p != nil && p.archiving {
+	if c.palette == nil && isMenuKey(key) {
+		c.openChatPalette()
+		return nil
+	}
+	return m.updatePalette(key, &c.palette)
+}
+
+func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cmd {
+	p := *palette
+	if p == nil || p.archiving {
 		return nil
 	}
 	if isMenuKey(key) {
-		if p == nil {
-			c.openChatPalette()
-		} else {
-			c.palette = nil
-		}
+		*palette = nil
 		return nil
 	}
+	pressed := key.String()
 	if pressed == "esc" {
 		switch {
 		case p.searching:
@@ -122,7 +126,7 @@ func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 			p.levels = p.levels[:len(p.levels)-1]
 			p.resetSelection()
 		default:
-			c.palette = nil
+			*palette = nil
 		}
 		return nil
 	}
@@ -154,29 +158,29 @@ func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	}
 	switch pressed {
 	case "enter":
-		return m.selectChatAction(items[p.index])
+		return m.selectPaletteAction(palette, items[p.index])
 	default:
 		for _, item := range items {
 			shifted := item.hotkey != strings.ToLower(item.hotkey) && strings.EqualFold(key.Keystroke(), "shift+"+item.hotkey)
 			if pressed == item.hotkey || shifted {
-				return m.selectChatAction(item)
+				return m.selectPaletteAction(palette, item)
 			}
 		}
 	}
 	return nil
 }
 
-func (m *model) selectChatAction(item chatAction) tea.Cmd {
-	c := m.chat
+func (m *model) selectPaletteAction(palette **chatPalette, item chatAction) tea.Cmd {
 	if item.submenu != nil {
-		c.palette.levels = append(c.palette.levels, item.submenu)
-		c.palette.resetSelection()
+		p := *palette
+		p.levels = append(p.levels, item.submenu)
+		p.resetSelection()
 		return nil
 	}
 	if item.run != nil {
 		return item.run(m)
 	}
-	c.palette = nil
+	*palette = nil
 	return nil
 }
 
@@ -247,11 +251,14 @@ func restoreDraft(m *model) tea.Cmd {
 }
 
 func (m model) renderChatPalette(s *screen, chat string) string {
-	p := m.chat.palette
+	return m.chat.palette.render(s, m.height, "Huddle", chat)
+}
+
+func (p *chatPalette) render(s *screen, height int, title, background string) string {
 	if p.archiving {
-		return (menuView{title: "Huddle", status: "Archiving…"}).render(s, m.height, chat)
+		return (menuView{title: title, status: "Archiving…"}).render(s, height, background)
 	}
-	v := menuView{title: "Huddle", selected: p.index, section: p.level().section, prompt: p.level().prompt}
+	v := menuView{title: title, selected: p.index, section: p.level().section, prompt: p.level().prompt}
 	for _, item := range p.items() {
 		v.items = append(v.items, menuItem{
 			label: item.label, hotkey: item.hotkey, group: item.group,
@@ -263,5 +270,5 @@ func (m model) renderChatPalette(s *screen, chat string) string {
 	} else if v.prompt == "" {
 		v.showHints, v.extraHint = true, "/ Search"
 	}
-	return v.render(s, m.height, chat)
+	return v.render(s, height, background)
 }

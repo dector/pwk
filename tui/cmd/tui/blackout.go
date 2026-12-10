@@ -10,7 +10,7 @@ import (
 )
 
 var blackoutMenu = chatPaletteLevel{items: []chatAction{
-	{label: "Go", hotkey: "g", submenu: &chatPaletteLevel{section: "Go", items: []chatAction{blackoutAction}}},
+	{label: "Go", hotkey: "g", submenu: &chatGoActions},
 }}
 
 var blackoutBackground = ansi.RGBColor{R: 7, G: 8, B: 11}
@@ -33,16 +33,20 @@ var blackoutBirdPalette = func() map[byte]ansi.RGBColor {
 }()
 
 type blackoutState struct {
-	active bool
-	frame  int
-	epoch  uint64
+	active  bool
+	frame   int
+	epoch   uint64
+	palette *chatPalette
 }
 
 type blackoutTick uint64
 
 func toggleBlackout(m *model) tea.Cmd {
-	m.chat.palette = nil
+	if m.chat != nil {
+		m.chat.palette = nil
+	}
 	b := &m.blackout
+	b.palette = nil
 	b.active = !b.active
 	b.frame = 0
 	return m.resetBlackoutAnimation()
@@ -64,13 +68,11 @@ func (m model) nextBlackoutFrame() tea.Cmd {
 }
 
 func (m *model) updateBlackoutKey(key tea.KeyPressMsg) tea.Cmd {
-	if m.chat.palette == nil {
-		if isMenuKey(key) {
-			m.chat.palette = &chatPalette{chat: m.chat, levels: []*chatPaletteLevel{&blackoutMenu}}
-		}
+	if m.blackout.palette == nil && isMenuKey(key) {
+		m.blackout.palette = &chatPalette{levels: []*chatPaletteLevel{&blackoutMenu}}
 		return nil
 	}
-	return m.updateChatPalette(key)
+	return m.updatePalette(key, &m.blackout.palette)
 }
 
 func (m model) blackoutView() tea.View {
@@ -132,8 +134,12 @@ func (m model) blackoutView() tea.View {
 
 	s := newScreen(width)
 	content := buffer.Render()
-	if m.chat != nil && m.chat.palette != nil {
-		content = m.renderChatPalette(s, content)
+	if p := m.blackout.palette; p != nil {
+		title := "Menu"
+		if m.chat != nil {
+			title = "Huddle"
+		}
+		content = p.render(s, m.height, title, content)
 	}
 	s.WriteString(content)
 	view := s.view()

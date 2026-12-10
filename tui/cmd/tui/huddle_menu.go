@@ -38,6 +38,8 @@ const (
 	cancelArchiveAction
 	archiveAction
 	renameAction
+	openGoAction
+	toggleBlackoutAction
 )
 
 type huddleMenuItem struct {
@@ -49,12 +51,23 @@ func (m model) huddleMenuItems() []huddleMenuItem {
 	if m.confirmArchive {
 		return []huddleMenuItem{{"Cancel", "N", cancelArchiveAction}, {"Archive", "Y", archiveAction}}
 	}
-	return []huddleMenuItem{{"Rename", "r", renameAction}, {"Archive", "A", confirmArchiveAction}}
+	if m.menuGo {
+		return []huddleMenuItem{{blackoutAction.label, blackoutAction.hotkey, toggleBlackoutAction}}
+	}
+	goItem := huddleMenuItem{"Go", "g", openGoAction}
+	if m.menuUID == "" {
+		return []huddleMenuItem{goItem}
+	}
+	return []huddleMenuItem{{"Rename", "r", renameAction}, {"Archive", "A", confirmArchiveAction}, goItem}
+}
+
+func (m model) huddleMenuOpen() bool {
+	return m.generalMenu || m.menuUID != ""
 }
 
 func (m *model) closeHuddleMenu() {
 	m.menuUID = ""
-	m.menuIndex, m.confirmArchive = 0, false
+	m.menuIndex, m.confirmArchive, m.menuGo, m.generalMenu = 0, false, false, false
 }
 
 func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -62,6 +75,10 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case pressed == "ctrl+c" || pressed == "ctrl+q":
 		return m, tea.Quit
+	case pressed == "esc" && m.menuGo:
+		m.menuGo = false
+		m.menuIndex = len(m.huddleMenuItems()) - 1
+		return m, nil
 	case pressed == "esc" || isMenuKey(key):
 		m.closeHuddleMenu()
 		return m, nil
@@ -88,6 +105,12 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd) {
 	switch action {
+	case openGoAction:
+		m.menuIndex, m.menuGo = 0, true
+	case toggleBlackoutAction:
+		m.closeHuddleMenu()
+		cmd := toggleBlackout(&m)
+		return m, cmd
 	case confirmArchiveAction:
 		m.menuIndex, m.confirmArchive = 0, true
 	case cancelArchiveAction:
@@ -108,21 +131,30 @@ func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd
 }
 
 func (m model) renderHuddleMenu(s *screen, history string) string {
-	v := menuView{title: m.huddleMenuTitle(), selected: m.menuIndex}
+	v := menuView{title: "Menu", selected: m.menuIndex}
+	if m.menuUID != "" {
+		v.title = m.huddleMenuTitle()
+	}
+	if m.menuGo {
+		v.section = chatGoActions.section
+	}
 	if m.confirmArchive && !m.archiving {
 		v.prompt = "Archive this huddle?"
 	}
 	if m.archiving {
 		v.status = "Archiving…"
 	} else {
-		group := ""
-		if !m.confirmArchive {
-			group = "HUDDLE"
-		}
 		for _, item := range m.huddleMenuItems() {
+			group := ""
+			switch item.action {
+			case renameAction, confirmArchiveAction:
+				group = "HUDDLE"
+			case openGoAction:
+				group = "TOOLS"
+			}
 			v.items = append(v.items, menuItem{
 				label: item.label, hotkey: item.shortcut, group: group,
-				opensMenu: item.action == confirmArchiveAction,
+				opensMenu: item.action == confirmArchiveAction || item.action == openGoAction,
 			})
 		}
 		v.showHints = true

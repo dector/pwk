@@ -28,7 +28,7 @@ func TestHuddleMenuKeys(t *testing.T) {
 	}
 	for i, key := range []tea.KeyPressMsg{{Code: 'j'}, {Code: 'k'}, {Code: tea.KeyUp}} {
 		press(key)
-		if m.selected != 1 || m.menuIndex != (i+1)%2 {
+		if m.selected != 1 || m.menuIndex != [...]int{1, 0, 2}[i] {
 			t.Fatal("navigation should move through menu items, not the huddle list")
 		}
 	}
@@ -92,15 +92,15 @@ func TestHuddleMenuOverlay(t *testing.T) {
 	m.menuUID = "one"
 	content := m.View().Content
 	lines := strings.Split(content, "\n")
-	if len(lines) != 24 || !strings.Contains(lines[11], "› Rename") || !strings.Contains(lines[11], "r      ┃") ||
-		!strings.Contains(lines[12], "Archive ›") || !strings.Contains(lines[12], "A ··   ┃") {
+	if len(lines) != 24 || !strings.Contains(lines[9], "› Rename") || !strings.Contains(lines[9], "r      ┃") ||
+		!strings.Contains(lines[10], "Archive ›") || !strings.Contains(lines[10], "A ··   ┃") {
 		t.Fatalf("expected Rename before Archive with aligned shortcuts:\n%s", content)
 	}
-	if !strings.Contains(lines[13], "┃"+strings.Repeat(" ", menuWidth-2)+"┃") || !strings.Contains(lines[14], "┃   ↑/↓ Select") {
+	if !strings.Contains(lines[14], "┃"+strings.Repeat(" ", menuWidth-2)+"┃") || !strings.Contains(lines[15], "┃   ↑/↓ Select") {
 		t.Fatalf("expected a blank line before navigation hints:\n%s", content)
 	}
-	if strings.Index(lines[8], "╭") != (m.width-menuWidth)/2 || !strings.Contains(lines[8], "╾ Terminal s · one ╼") ||
-		!strings.Contains(lines[10], "┃   HUDDLE") || !strings.Contains(lines[15], "╯") {
+	if strings.Index(lines[6], "╭") != (m.width-menuWidth)/2 || !strings.Contains(lines[6], "╾ Terminal s · one ╼") ||
+		!strings.Contains(lines[8], "┃   HUDDLE") || !strings.Contains(lines[16], "╯") {
 		t.Fatalf("expected a centered Huddle popup with a truncated title and category:\n%s", content)
 	}
 	if strings.Contains(content, "Esc") || !strings.Contains(content, "Ctrl+, menu") || lines[0] != base[0] || lines[23] != base[23] {

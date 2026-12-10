@@ -590,7 +590,7 @@ func (m model) historyView() tea.View {
 	} else {
 		s.line("")
 	}
-	footer := "Ctrl+R refresh · Ctrl+Q quit"
+	footer := "Ctrl+, menu · Ctrl+R refresh · Ctrl+Q quit"
 	if m.draftRecovery && hasSelection {
 		footer = "↑↓ move · Enter recover · " + footer
 	} else if m.showArchived || m.showCompleted {
@@ -599,9 +599,9 @@ func (m model) historyView() tea.View {
 			footer = "↑↓ move · Enter open · " + footer
 		}
 	} else if hasSelection {
-		footer = "↑↓ move · Enter open · N new · vc completed · vA archived · Ctrl+, menu · " + footer
+		footer = "↑↓ move · Enter open · N new · vc completed · vA archived · " + footer
 	} else if views != "" {
-		footer = views + " · " + footer
+		footer += " · " + views
 	}
 	s.line(s.muted(footer))
 	view := s.view()
@@ -613,7 +613,7 @@ func (m model) historyView() tea.View {
 	if m.rename != nil {
 		return m.renderRenameDialog(s, view)
 	}
-	if m.menuUID != "" {
+	if m.huddleMenuOpen() {
 		view.Content = m.renderHuddleMenu(s, view.Content)
 	}
 	return view

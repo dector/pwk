@@ -131,7 +131,7 @@ func TestKittyLogoOnMainScreen(t *testing.T) {
 		t.Fatalf("expected a centered logo and /pwk group with a centered motto underneath: %q", rows[:4])
 	}
 	footer := view[strings.LastIndexByte(view, '\n')+1:]
-	if footer != "\x1b[2mCtrl+R refresh · Ctrl+Q quit\x1b[m" {
+	if footer != "\x1b[2mCtrl+, menu · Ctrl+R refresh · Ctrl+Q quit\x1b[m" {
 		t.Fatalf("expected a muted footer while loading: %q", view)
 	}
 }

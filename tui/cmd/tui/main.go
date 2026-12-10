@@ -106,6 +106,8 @@ type model struct {
 	draftRecovery      bool
 	generation         uint64
 	menuUID            string
+	generalMenu        bool
+	menuGo             bool
 	menuIndex          int
 	confirmArchive     bool
 	archiving          bool
@@ -246,6 +248,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if updated, ok := next.(model); ok {
 		if updated.blackout.active && updated.chat != c {
 			updated.blackout.active = false
+			updated.blackout.palette = nil
 			updated.blackout.epoch++
 		}
 		if updated.gitloom != nil && !updated.gitloom.matches(updated.chat) {
@@ -662,7 +665,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.form != nil {
 			return m.updateCreateForm(msg)
 		}
-		if m.menuUID != "" {
+		if m.huddleMenuOpen() {
 			return m.updateHuddleMenu(msg)
 		}
 		key := msg.String()
@@ -673,7 +676,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.viewPrefix, m.noRepoNotice = false, false
 		if m.draftRecovery {
 			switch key {
-			case "v", "N", menuKey:
+			case "v", "N":
 				return m, nil
 			}
 		}
@@ -734,9 +737,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.switchHistory(false, false)
 			}
 		case menuKey:
-			if !m.showArchived && !m.loading && !m.archiving && len(m.huddles) > 0 {
-				m.menuUID = m.huddles[m.selected].UID
+			if !m.showArchived && !m.draftRecovery && !m.loading && !m.archiving {
+				m.menuUID = m.selectedHuddleUID()
 			}
+			m.generalMenu = m.menuUID == ""
 		case "N":
 			if !m.loading && !m.showArchived && !m.showCompleted {
 				cwd, err := os.Getwd()
