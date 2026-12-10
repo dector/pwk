@@ -13,9 +13,10 @@ import (
 const configVersion = 1
 
 type userConfig struct {
-	Version       int    `json:"version"`
-	DefaultPreset string `json:"default_preset"`
-	Timezone      string `json:"timezone"`
+	Version       int      `json:"version"`
+	DefaultPreset string   `json:"default_preset"`
+	Timezone      string   `json:"timezone"`
+	Models        []string `json:"models"`
 
 	location *time.Location
 }
@@ -104,6 +105,7 @@ func fillUserConfig(path string) error {
 		"version":        configVersion,
 		"default_preset": "bare",
 		"timezone":       "Local",
+		"models":         []string{},
 	}
 	changed := false
 	for name, value := range defaults {

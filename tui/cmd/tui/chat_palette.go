@@ -9,7 +9,9 @@ import (
 
 type chatAction struct {
 	label, hotkey, group string
+	italic               bool
 	submenu              *chatPaletteLevel
+	buildSubmenu         func(userConfig) *chatPaletteLevel
 	run                  func(*model) tea.Cmd
 	available            func(*chatScreen) bool
 }
@@ -17,6 +19,7 @@ type chatAction struct {
 type chatPaletteLevel struct {
 	section, prompt string
 	items           []chatAction
+	readOnly        bool
 }
 
 var blackoutAction = chatAction{label: "Blackout", hotkey: "b", run: toggleBlackout}
@@ -30,6 +33,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Save draft", hotkey: "s", run: stashDraft},
 		{label: "Restore draft", hotkey: "r", run: restoreDraft},
 	}}},
+	{label: "Models", hotkey: "m", group: "INPUT", buildSubmenu: modelsPalette},
 	{label: "Drafts", hotkey: "d", group: "INPUT", available: func(c *chatScreen) bool {
 		return c.canReviewDraft() || c.canReviewRecovery()
 	}, submenu: &chatPaletteLevel{section: "Drafts", items: []chatAction{
@@ -62,6 +66,16 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		}},
 	}}},
 }}
+
+func modelsPalette(config userConfig) *chatPaletteLevel {
+	items := []chatAction{{label: "Default", italic: true}}
+	for _, name := range config.Models {
+		if label := strings.TrimSpace(plain(name)); label != "" {
+			items = append(items, chatAction{label: label})
+		}
+	}
+	return &chatPaletteLevel{section: "Models", items: items, readOnly: true}
+}
 
 type chatPalette struct {
 	chat      *chatScreen
@@ -176,9 +190,16 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 }
 
 func (m *model) selectPaletteAction(palette **chatPalette, item chatAction) tea.Cmd {
-	if item.submenu != nil {
-		p := *palette
-		p.levels = append(p.levels, item.submenu)
+	p := *palette
+	if p.level().readOnly {
+		return nil
+	}
+	submenu := item.submenu
+	if item.buildSubmenu != nil {
+		submenu = item.buildSubmenu(m.config)
+	}
+	if submenu != nil {
+		p.levels = append(p.levels, submenu)
 		p.resetSelection()
 		return nil
 	}
@@ -266,8 +287,8 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	v := menuView{title: title, selected: p.index, section: p.level().section, prompt: p.level().prompt}
 	for _, item := range p.items() {
 		v.items = append(v.items, menuItem{
-			label: item.label, hotkey: item.hotkey, group: item.group,
-			opensMenu: item.submenu != nil,
+			label: item.label, hotkey: item.hotkey, group: item.group, italic: item.italic,
+			opensMenu: item.submenu != nil || item.buildSubmenu != nil,
 		})
 	}
 	if p.searching || p.query != "" {
