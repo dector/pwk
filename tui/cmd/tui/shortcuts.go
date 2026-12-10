@@ -28,7 +28,6 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Alt+E", "Cycle input size"},
 	{"Esc", "Close panel"},
 	{"Ctrl+X twice", "Interrupt current run"},
-	{"Ctrl+X, Ctrl+Enter", "Interrupt current run"},
 	{"Ctrl+R", "Reconnect"},
 	{"Ctrl+T", "Retry unacknowledged request"},
 	{"Ctrl+P", "Switch preset before /start"},

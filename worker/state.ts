@@ -1,4 +1,4 @@
-import { UsageDoc, type ConversationView, type LiveState, type UsageState } from "@earendil-works/pi-durable";
+import { InboxDoc, UsageDoc, type ConversationView, type InboxState, type LiveState, type UsageState } from "@earendil-works/pi-durable";
 
 export type ToolCall = {
   id: string;
@@ -13,7 +13,7 @@ export type ContextUsage = { tokens: number; contextWindow: number };
 export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
 export type RateLimits = { model: string; windows: RateLimitWindow[] };
-export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; finishedReplyId?: number };
+export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; finishedReplyId?: number; steeringQueued?: boolean };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
@@ -131,6 +131,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
     }
   }
   const live = view.docs["pi.live"] as LiveState | undefined;
+  const inbox = view.docs[InboxDoc.definition.kind] as InboxState | undefined;
   const partial = live?.generation?.message;
   if (partial) messages.push({
     id: `stream:${live?.run?.taskId ?? "generation"}:${live?.generation?.attempt ?? 0}`,
@@ -176,6 +177,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
     contextUsage,
     sessionUsage: sessionUsage(view),
     finishedReplyId,
+    steeringQueued: live?.run && inbox?.items.some((item) => item.mode === "steer") ? true : undefined,
   };
   if (state.status === "failed" && failure) {
     if (failure.reason === "model_error" && failure.detail) {

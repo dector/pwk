@@ -30,7 +30,7 @@ func (c *chatScreen) showInterruptPrompt() bool {
 
 func (c *chatScreen) interruptFeedbackLine(s *screen) string {
 	if c.showInterruptPrompt() {
-		return s.paint("Press Ctrl+X or Ctrl+Enter to interrupt", ansi.AttrBrightBlueForegroundColor)
+		return s.paint("Press Ctrl+X again to interrupt", ansi.AttrBrightBlueForegroundColor)
 	}
 	return s.paint("Agent interrupted.", ansi.AttrBrightRedForegroundColor)
 }

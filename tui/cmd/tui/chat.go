@@ -36,6 +36,7 @@ type sessionUsage struct {
 }
 type chatState struct {
 	FinishedReplyID       uint64        `json:"finishedReplyId"`
+	SteeringQueued        bool          `json:"steeringQueued"`
 	Messages              []chatMessage `json:"messages"`
 	Status                string        `json:"status"`
 	Error                 string        `json:"error"`
@@ -504,9 +505,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				c.notice = "Accepted"
-				if c.pending.Type == "steer" {
-					c.notice = "Waiting for steering"
-				} else if c.pending.Type == "add_tool" {
+				if c.pending.Type == "add_tool" {
 					c.notice = "Tool enabled: " + c.pending.Tool
 				} else if c.pending.Type == "add_basic" {
 					c.notice = "Basic tools enabled: read, bash, edit, write"
@@ -536,7 +535,6 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if !c.canInterrupt() {
-			// Keep the window so a late confirmation won't send the draft.
 			c.interruptDisarmed = true
 		}
 		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh)
@@ -604,7 +602,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if pressed == "ctrl+enter" && key.IsRepeat {
 		return m, nil
 	}
-	interruptWithEnter := pressed == "ctrl+enter" && time.Now().Before(c.interruptUntil)
 	if pressed != "ctrl+x" {
 		c.interruptUntil = time.Time{}
 	}
@@ -634,12 +631,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.handleShortcutKey(key) {
 		return m, nil
-	}
-	if interruptWithEnter {
-		if c.interruptDisarmed {
-			return m, nil
-		}
-		return m, c.interrupt()
 	}
 	switch key.Keystroke() {
 	case "alt+e":
@@ -1323,7 +1314,15 @@ func (m model) footerLines() (string, string) {
 		}
 	}
 	if c.draftErr != nil {
-		return plain(c.draftErr.Error()), ""
+		status, notice = plain(c.draftErr.Error()), ""
+	}
+	if c.ready && c.state.SteeringQueued {
+		steering := "Steering... (waiting for command to finish)"
+		if notice == "" || notice == "Accepted" {
+			notice = steering
+		} else {
+			notice = steering + " · " + notice
+		}
 	}
 	return status, notice
 }

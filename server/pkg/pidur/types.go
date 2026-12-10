@@ -79,6 +79,7 @@ type RateLimits struct {
 
 type State struct {
 	FinishedReplyID       uint64        `json:"finishedReplyId,omitempty"`
+	SteeringQueued        bool          `json:"steeringQueued,omitempty"`
 	Messages              []Message     `json:"messages"`
 	Status                string        `json:"status"`
 	Error                 string        `json:"error,omitempty"`
