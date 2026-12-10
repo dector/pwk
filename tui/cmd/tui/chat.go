@@ -928,25 +928,27 @@ func sidebarCWD(cwd string) string {
 	return "~/" + path
 }
 
-func (c *chatScreen) visibleSessionUsage() *sessionUsage {
-	if c.huddle.Lifecycle == "created" || c.huddle.Lifecycle == "preview" {
-		return nil
+func (c *chatScreen) sessionUsageLabel() string {
+	u := c.state.SessionUsage
+	if u == nil || c.huddle.Lifecycle == "created" || c.huddle.Lifecycle == "preview" {
+		return ""
 	}
-	return c.state.SessionUsage
+	label := fmt.Sprintf("↑%s ↓%s", compactTokens(u.Input), compactTokens(u.Output))
+	if u.CacheRead != nil && u.Input > 0 && *u.CacheRead >= 0 && *u.CacheRead <= u.Input {
+		hit := 100 * float64(*u.CacheRead) / float64(u.Input)
+		label += fmt.Sprintf(" ↺%s ·%.0f%%", compactTokens(*u.CacheRead), hit)
+	}
+	return label
 }
 
 func (c *chatScreen) huddleSidebar(s *screen, limits []string) []string {
-	valueStyle := ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148})
 	field := func(label, value string, labelStyle func(string) string) string {
 		if value == "" {
 			value = "—"
 		}
 		value = ansi.Truncate(plain(value), sidebarValueWidth, "…")
 		padding := strings.Repeat(" ", sidebarValueWidth-ansi.StringWidth(value))
-		if s.styled {
-			value = valueStyle.Styled(value)
-		}
-		return padding + value + " " + labelStyle(label)
+		return padding + s.metadataValue(value) + " " + labelStyle(label)
 	}
 	var skills string
 	if config := c.huddle.Config; config != nil {
@@ -965,17 +967,7 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string) []string {
 		field(sidebarSkillsLabel, skills, s.muted),
 	}
 	rows = append(rows, limits...)
-	rows = append(rows, field("Context", usage, s.bold))
-	if u := c.visibleSessionUsage(); u != nil {
-		tokens := fmt.Sprintf("↑ %s  ↓ %s", compactTokens(u.Input), compactTokens(u.Output))
-		var cache string
-		if u.CacheRead != nil && u.Input > 0 && *u.CacheRead >= 0 && *u.CacheRead <= u.Input {
-			miss := 100 * float64(u.Input-*u.CacheRead) / float64(u.Input)
-			cache = fmt.Sprintf("↺ %s · %.0f%% miss", compactTokens(*u.CacheRead), miss)
-		}
-		rows = append(rows, field("Tokens", tokens, s.bold), field("Cache", cache, s.bold))
-	}
-	return rows
+	return append(rows, field("Context", usage, s.bold))
 }
 
 func (m model) chatView() tea.View {
@@ -1198,7 +1190,11 @@ func (m model) chatView() tea.View {
 	if m.composerAnimating() {
 		glyphColor = composerRainbow[c.animationFrame]
 	}
-	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), footer.model != "", m.terminalBlurred)
+	var usageLabel string
+	if footer.usage == "" {
+		usageLabel = c.sessionUsageLabel()
+	}
+	cursor := s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
 	if composer.interruptFeedback {
 		s.line(c.interruptFeedbackLine(s))
 	}

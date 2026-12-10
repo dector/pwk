@@ -214,7 +214,14 @@ func composerCursorLine(before, after string, width int) (content string, column
 	return before + ansi.Truncate(after, width-column, ""), column
 }
 
-func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, working bool, usage *contextUsage, modelInSidebar, dimBorder bool) *tea.Cursor {
+func (s *screen) metadataValue(text string) string {
+	if !s.styled || text == "" {
+		return text
+	}
+	return ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 148, G: 148, B: 148}).Styled(text)
+}
+
+func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, working bool, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
 	borderColor := composerGold
 	if v.boxed && dimBorder {
 		borderColor = composerMutedGold
@@ -286,7 +293,16 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 		s.line(prefix + content + suffix + paint(edge))
 	}
 	if v.boxed {
-		s.composerBorder("╰", "╯", s.composerContextLabel(usage), "", paint)
+		context := s.composerContextLabel(usage)
+		// Reserve both corners and at least one stroke between the labels.
+		available := s.width - 3 - composerLabelCapsWidth
+		if context != "" {
+			available -= composerLabelCapsWidth + ansi.StringWidth(context)
+		}
+		if ansi.StringWidth(usageLabel) > available {
+			usageLabel = ""
+		}
+		s.composerBorder("╰", "╯", context, s.metadataValue(usageLabel), paint)
 	}
 	return cursor
 }

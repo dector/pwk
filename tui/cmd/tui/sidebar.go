@@ -13,6 +13,7 @@ const (
 	sidebarMinimumWidth = 75
 	sidebarSkillsLabel  = "Skills"
 	sidebarValueWidth   = huddleSidebarWidth - 1 - len("Context") // Longest metadata label.
+	sidebarMetadataRows = 4
 	sidebarTitleGap     = 1
 	sidebarTitleLeft    = 2
 	sidebarTitleRight   = 1
@@ -29,7 +30,7 @@ const (
 type sidebarFooter struct {
 	buttonRow, gitTop, modelRow int
 	hasGit                      bool
-	model                       string
+	model, usage                string
 	title                       []string
 }
 
@@ -96,13 +97,6 @@ func (c *chatScreen) sidebarTitleLine(s *screen, title string, top, dim bool) st
 	return strings.Repeat(" ", sidebarTitleLeft) + band + right
 }
 
-func (c *chatScreen) sidebarMetadataHeight() int {
-	if c.visibleSessionUsage() != nil {
-		return 6
-	}
-	return 4
-}
-
 func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 	f := sidebarFooter{buttonRow: room - 1, modelRow: room - 1}
 	if room <= 0 {
@@ -114,19 +108,25 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 		f.buttonRow = -1
 		return f
 	}
-	topRows := headingRows + c.sidebarMetadataHeight()
+	topRows := headingRows + sidebarMetadataRows
 	// Reserve the button's row regardless of focus so the stats don't jump.
 	bottom := room
 	if room >= topRows+2 {
 		f.model = sidebarModelLabel(c.huddle.Config)
 		if f.model != "" {
 			bottom--
+			if bottom >= topRows+2 {
+				if usage := c.sessionUsageLabel(); usage != "" && ansi.StringWidth(usage) <= huddleSidebarWidth {
+					f.usage = usage
+					bottom--
+				}
+			}
 		}
 	}
 	gitBottom := bottom
 	if f.model != "" {
 		gitBottom--
-	} // Blank line between Git and the model.
+	} // Blank line between Git and the model footer.
 	if c.git.stats.hasSidebarStats() && gitBottom-sidebarGitHeight-1 >= topRows {
 		f.hasGit = true
 		f.gitTop = gitBottom - sidebarGitHeight
@@ -143,7 +143,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 		return sidebarFooter{}, perch
 	}
 	footer := m.chat.sidebarFooter(room)
-	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - m.chat.sidebarMetadataHeight()
+	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - sidebarMetadataRows
 	shift := 0
 	if perch {
 		// Clear enough room for the fantail below the footer.
@@ -165,7 +165,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 	c := m.chat
 	metadataTop := len(footer.title) + sidebarTitleGap
-	limitRoom := max(0, footer.buttonRow-metadataTop-c.sidebarMetadataHeight())
+	limitRoom := max(0, footer.buttonRow-metadataTop-sidebarMetadataRows)
 	limits := c.sidebarRateLimitRows(s, time.Now())
 	metadata := c.huddleSidebar(s, limits[:min(limitRoom, len(limits))])
 	var git [sidebarGitHeight]string
@@ -188,6 +188,10 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 			}
 		case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(git):
 			rows[row] = git[row-footer.gitTop]
+		case footer.usage != "" && row == footer.modelRow-1:
+			if width := ansi.StringWidth(footer.usage); width <= s.width {
+				rows[row] = strings.Repeat(" ", huddleSidebarWidth-width) + s.metadataValue(footer.usage)
+			}
 		case footer.model != "" && row == footer.modelRow:
 			padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
 			rows[row] = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
