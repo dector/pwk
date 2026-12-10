@@ -5,8 +5,11 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dector/git-loom/pkg/gitloom"
@@ -48,7 +51,10 @@ func openGitloom(m *model) tea.Cmd {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	child, err := gitloom.NewWithContext(ctx, vcp.Git{
-		Backend: vcp.Local{Path: cwd, ReadOnly: true},
+		Backend: vcp.Local{
+			Path:       cwd,
+			Operations: &vcp.GitOperations{Push: gitloomLocalServer(m.serverURL)},
+		},
 	})
 	if err != nil {
 		cancel()
@@ -64,4 +70,14 @@ func openGitloom(m *model) tea.Cmd {
 	m.gitloom = v
 	initCmd := v.scope(child.Init())
 	return tea.Batch(initCmd, v.update(tea.WindowSizeMsg{Width: m.width, Height: m.height}))
+}
+
+// Only use a server-provided worktree path for writes on loopback connections.
+func gitloomLocalServer(serverURL string) bool {
+	u, err := url.Parse(serverURL)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
