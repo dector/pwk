@@ -40,6 +40,7 @@ const (
 	renameAction
 	openGoAction
 	toggleBlackoutAction
+	openSubHuddlesAction
 )
 
 type huddleMenuItem struct {
@@ -58,7 +59,15 @@ func (m model) huddleMenuItems() []huddleMenuItem {
 	if m.menuUID == "" {
 		return []huddleMenuItem{goItem}
 	}
-	return []huddleMenuItem{{"Rename", "r", renameAction}, {"Archive", "A", confirmArchiveAction}, goItem}
+	var items []huddleMenuItem
+	h, found := m.menuHuddle()
+	if (m.subHuddleParent() == "" && !m.showArchived) || (m.subHuddleParent() != "" && found && !h.Archived) {
+		items = append(items, huddleMenuItem{"Rename", "r", renameAction}, huddleMenuItem{"Archive", "A", confirmArchiveAction})
+	}
+	if found && h.ChildCount > 0 {
+		items = append(items, huddleMenuItem{"Sub-huddles", "s", openSubHuddlesAction})
+	}
+	return append(items, goItem)
 }
 
 func (m model) huddleMenuOpen() bool {
@@ -87,6 +96,7 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	items := m.huddleMenuItems()
+	m.menuIndex = min(m.menuIndex, len(items)-1)
 	if moveMenuSelection(pressed, &m.menuIndex, len(items)) {
 		return m, nil
 	}
@@ -105,6 +115,11 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd) {
 	switch action {
+	case openSubHuddlesAction:
+		if h, ok := m.menuHuddle(); ok {
+			cmd := m.enterSubHuddles(h, false)
+			return m, cmd
+		}
 	case openGoAction:
 		m.menuIndex, m.menuGo = 0, true
 	case toggleBlackoutAction:
@@ -147,7 +162,7 @@ func (m model) renderHuddleMenu(s *screen, history string) string {
 		for _, item := range m.huddleMenuItems() {
 			group := ""
 			switch item.action {
-			case renameAction, confirmArchiveAction:
+			case renameAction, confirmArchiveAction, openSubHuddlesAction:
 				group = "HUDDLE"
 			case openGoAction:
 				group = "TOOLS"
@@ -157,17 +172,24 @@ func (m model) renderHuddleMenu(s *screen, history string) string {
 				opensMenu: item.action == confirmArchiveAction || item.action == openGoAction,
 			})
 		}
+		v.selected = min(v.selected, len(v.items)-1)
 		v.showHints = true
 	}
 	return v.render(s, m.height, history)
 }
 
+func (m model) menuHuddle() (huddle, bool) {
+	for _, h := range m.huddles {
+		if h.UID == m.menuUID {
+			return h, true
+		}
+	}
+	return huddle{}, false
+}
+
 // Use the huddle the popup was opened for, even if the history list changes.
 func (m model) huddleMenuTitle() string {
-	for _, h := range m.huddles {
-		if h.UID != m.menuUID {
-			continue
-		}
+	if h, ok := m.menuHuddle(); ok {
 		name := strings.TrimSpace(plain(h.Title))
 		rest := name
 		for range 10 {
@@ -180,7 +202,6 @@ func (m model) huddleMenuTitle() string {
 		if label := strings.TrimSpace(name[:len(name)-len(rest)]); label != "" {
 			return label + " · " + plain(m.menuUID)
 		}
-		break
 	}
 	return "Untitled huddle · " + plain(m.menuUID)
 }

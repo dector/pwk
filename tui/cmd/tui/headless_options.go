@@ -9,6 +9,7 @@ import (
 
 type headlessOptions struct {
 	prompt     string
+	parentUID  string
 	tuning     *string
 	jsonOutput bool
 }
@@ -30,6 +31,12 @@ func parseHeadlessArgs(args []string) (headlessOptions, error) {
 			}
 			i++
 			options.tuning = &args[i]
+		case "--in":
+			if options.parentUID != "" || i+1 == len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
+				return headlessOptions{}, errors.New("--in requires a single parent huddle ID")
+			}
+			i++
+			options.parentUID = args[i]
 		case "--json":
 			if options.jsonOutput {
 				return headlessOptions{}, errors.New("--json may only be specified once")

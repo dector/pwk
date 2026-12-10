@@ -155,6 +155,7 @@ type historyWorkingLoaded struct {
 	attention map[string]bool
 	failures  map[string]bool
 	queues    map[string]int
+	children  map[string]int
 	failed    bool
 }
 
@@ -164,7 +165,7 @@ func nextHistoryWorkingTick() tea.Cmd {
 
 func (m model) fetchWorkingHuddles() tea.Cmd {
 	return func() tea.Msg {
-		res, err := m.client.Get(m.serverURL + "/huddles/working?attention=true&queue=true")
+		res, err := m.client.Get(m.serverURL + "/huddles/working?attention=true&queue=true&children=true")
 		if err != nil {
 			return historyWorkingLoaded{failed: true}
 		}
@@ -192,11 +193,12 @@ func (m model) fetchWorkingHuddles() tea.Cmd {
 			Failed    []string       `json:"failed"`
 			Attention []string       `json:"needs_attention"`
 			Queues    map[string]int `json:"queue_counts"`
+			Children  map[string]int `json:"child_counts"`
 		}
 		if json.Unmarshal(payload, &status) != nil || status.Attention == nil {
 			return historyWorkingLoaded{failed: true}
 		}
-		return historyWorkingLoaded{huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed), queues: status.Queues}
+		return historyWorkingLoaded{huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed), queues: status.Queues, children: status.Children}
 	}
 }
 
@@ -305,7 +307,7 @@ func (m *model) setHistoryList(huddles []huddle, selectedUID string) {
 }
 
 func (m model) inCurrentHistory() bool {
-	return !m.showArchived && !m.showCompleted && !m.draftRecovery
+	return !m.showArchived && !m.showCompleted && !m.draftRecovery && m.subHuddleParent() == ""
 }
 
 func (m model) inActiveView() bool {
@@ -313,7 +315,10 @@ func (m model) inActiveView() bool {
 }
 
 func (m model) includesHuddle(h huddle) bool {
-	if !m.includesRepoHuddle(h) {
+	if parent := m.subHuddleParent(); parent != "" {
+		return h.ParentUID == parent
+	}
+	if h.ParentUID != "" || !m.includesRepoHuddle(h) {
 		return false
 	}
 	switch {
@@ -385,10 +390,15 @@ func (m *model) applyHistoryFilter() bool {
 }
 
 func (m model) refreshHistory() (tea.Model, tea.Cmd) {
+	cmd := m.reloadHistory()
+	return m, cmd
+}
+
+func (m *model) reloadHistory() tea.Cmd {
 	m.loading, m.err, m.historyDirty = true, nil, false
 	m.preview.stop()
 	m.git.stop()
-	return m, m.fetchHuddles()
+	return m.fetchHuddles()
 }
 
 func (m model) switchHistory(archived, completed bool) (tea.Model, tea.Cmd) {
@@ -403,6 +413,8 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 	}
 	var detail string
 	switch {
+	case m.subHuddleParent() != "":
+		detail = "Sub-huddles · " + m.subHuddleParentLabel()
 	case m.draftRecovery:
 		detail = "Local draft recovery"
 	case m.showArchived:
@@ -596,7 +608,7 @@ func (m model) historyView() tea.View {
 	footer := "Ctrl+, menu · Ctrl+R refresh · Ctrl+Q quit"
 	if m.draftRecovery && hasSelection {
 		footer = "↑↓ move · Enter recover · " + footer
-	} else if m.showArchived || m.showCompleted {
+	} else if m.subHuddleParent() != "" || m.showArchived || m.showCompleted {
 		footer = "Esc back · " + footer
 		if hasSelection {
 			footer = "↑↓ move · Enter open · " + footer
@@ -658,7 +670,9 @@ func (m model) historyEmptyLines(s *screen, rows int) []string {
 		return s.paint(key, 94) + s.muted(" - "+label)
 	}
 	lines := []string{s.bold("No huddles available"), hint("N", "create"), hint("vA", "view archived"), hint("vc", "view completed")}
-	if m.showArchived {
+	if m.subHuddleParent() != "" {
+		lines = []string{s.bold("No sub-huddles"), hint("Esc", "back")}
+	} else if m.showArchived {
 		lines = []string{s.bold("No archived huddles"), hint("Esc", "back")}
 	} else if m.showCompleted {
 		lines = []string{s.bold("No completed huddles"), hint("Esc", "back")}
@@ -697,7 +711,10 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 		if item.Completed {
 			title += " [done]"
 		}
-		if item.Headless {
+		if item.Archived && m.subHuddleParent() != "" {
+			title += " [archived]"
+		}
+		if item.Headless && m.subHuddleParent() == "" {
 			title = "[Headless] " + title
 		}
 		hasDraft := strings.TrimSpace(m.historyDraftText(item.UID)) != ""
@@ -710,13 +727,13 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
-		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft, m.queuedPrompts[item.UID]))
+		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft, m.queuedPrompts[item.UID], item.ChildCount))
 		if l.entryRows > 1 {
 			clock := ""
 			if date != "" && !item.UpdatedAt.IsZero() {
 				clock = item.UpdatedAt.In(location).Format("15:04")
 			}
-			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false, false, 0))
+			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false, false, 0, 0))
 		}
 	}
 	return lines
@@ -727,7 +744,7 @@ var (
 	historySelectionEdge       = ansi.NewStyle().ForegroundColor(historySelectionBackground)
 )
 
-func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention, hasDraft bool, queued int) string {
+func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention, hasDraft bool, queued, children int) string {
 	padding := ""
 	if width >= 4 {
 		padding = " "
@@ -766,21 +783,24 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 		draft = "* "
 		textWidth -= len(draft)
 	}
-	queue := ""
-	if queued > 0 {
-		label := " " + historyQueueIcon + " " + strconv.Itoa(queued)
-		if cells := ansi.StringWidth(label); textWidth > cells {
-			queue = label
-			textWidth -= cells
+	countBadge := func(icon string, count int) string {
+		if count > 0 {
+			label := " " + icon + " " + strconv.Itoa(count)
+			if cells := ansi.StringWidth(label); textWidth > cells {
+				textWidth -= cells
+				return label
+			}
 		}
+		return ""
 	}
+	counts := countBadge(historyQueueIcon, queued) + countBadge(historyChildrenIcon, children)
 	text = ansi.Truncate(text, textWidth, "…")
 	gap := ""
 	if stamp != "" || (selected && s.styled) {
-		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+draft+text+queue+marker)-len(stamp))
+		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+draft+text+counts+marker)-len(stamp))
 	}
 	if !s.styled {
-		return padding + badge + ready + draft + text + queue + marker + gap + stamp
+		return padding + badge + ready + draft + text + counts + marker + gap + stamp
 	}
 
 	textStyle := ansi.NewStyle().ForegroundColor(composerGold)
@@ -811,13 +831,14 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 	}
 	return padding + paint(badge, ansi.NewStyle(1).ForegroundColor(badgeColor)) +
 		paint(ready, ansi.NewStyle(1).ForegroundColor(ansi.BrightGreen)) +
-		paint(draft, ansi.NewStyle(2)) + paint(text, textStyle) + paint(queue, stampStyle) + paint(gap, nil) + paint(stamp, stampStyle)
+		paint(draft, ansi.NewStyle(2)) + paint(text, textStyle) + paint(counts, stampStyle) + paint(gap, nil) + paint(stamp, stampStyle)
 }
 
 const (
 	historyRunningIcon   = "\ueba6" // nf-cod-play_circle
 	historyFailedIcon    = "!"
 	historyAttentionIcon = "✓"
+	historyChildrenIcon  = "\U000f04aa" // nf-md-sitemap
 	historyQueueIcon     = "\U000f012d"
 	historyRobotIcon     = "\U000f06a9" // nf-md-robot
 	previewUserLabel     = "\uf007 You"

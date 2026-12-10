@@ -48,6 +48,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		Title         string `json:"title"`
 		CWD           string `json:"cwd"`
 		Preset        string `json:"preset"`
+		ParentUID     string `json:"parent_uid"`
 		Headless      bool   `json:"headless"`
 		Model         string `json:"model"`
 		ThinkingLevel string `json:"thinking_level"`
@@ -56,7 +57,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title, preset, headless, model, and thinking_level")
+		writeError(w, http.StatusBadRequest, "body must be a JSON object with cwd and optional title, preset, headless, parent_uid, model, and thinking_level")
 		return
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
@@ -117,7 +118,11 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	project, warning := huddleProject(cwd)
 	config.ProjectName = project
 	config.ProjectUUID = projectUUID
-	huddle, err := h.store.create(r.Context(), title, cwd, config, input.Headless)
+	huddle, err := h.store.create(r.Context(), title, cwd, config, input.Headless, input.ParentUID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "parent huddle not found")
+		return
+	}
 	if err != nil {
 		internalError(w, err)
 		return
@@ -149,7 +154,13 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "completed must be true or omitted")
 		return
 	}
-	huddles, err := h.store.List(r.Context(), filter, completedOnly)
+	parentUID := r.URL.Query().Get("parent_uid")
+	topLevel := r.URL.Query().Get("top_level") == "true"
+	if topLevel && parentUID != "" {
+		writeError(w, http.StatusBadRequest, "top_level and parent_uid cannot be combined")
+		return
+	}
+	huddles, err := h.store.list(r.Context(), filter, completedOnly, parentUID, topLevel)
 	if err != nil {
 		internalError(w, err)
 		return
@@ -179,7 +190,16 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 		pidur.HuddleActivity
 		Attention   []string        `json:"needs_attention"`
 		QueueCounts *map[string]int `json:"queue_counts,omitempty"`
+		ChildCounts *map[string]int `json:"child_counts,omitempty"`
 	}{HuddleActivity: h.engine.HuddleActivity(), Attention: attention}
+	if r.URL.Query().Get("children") == "true" {
+		counts, err := h.store.childCounts(r.Context())
+		if err != nil {
+			slog.Debug("load sub-huddle counts", "error", err)
+		} else {
+			status.ChildCounts = &counts
+		}
+	}
 	if engine, ok := h.engine.(interface {
 		QueueCounts(context.Context, map[string][]string) (map[string]int, error)
 	}); ok && r.URL.Query().Get("queue") == "true" {
@@ -311,6 +331,10 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	err = h.store.Delete(r.Context(), r.PathValue("uid"))
 	unlock()
+	if errors.Is(err, errHuddleHasChildren) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "huddle not found")
 		return

@@ -45,6 +45,9 @@ type huddle struct {
 	CWD            string         `json:"cwd"`
 	Lifecycle      string         `json:"lifecycle"`
 	Completed      bool           `json:"completed"`
+	ParentUID      string         `json:"parent_uid"`
+	ChildCount     int            `json:"child_count"`
+	Archived       bool           `json:"archived"`
 	Headless       bool           `json:"headless"`
 	NeedsAttention bool           `json:"needs_attention"`
 	Config         *huddleConfig  `json:"config"`
@@ -65,6 +68,7 @@ type model struct {
 	serverURL          string
 	client             *http.Client
 	huddles            []huddle
+	subHuddleTrail     []subHuddleScope
 	historyCandidates  []huddle // After repo/headless filtering, before attention and drafts.
 	showArchived       bool
 	showCompleted      bool
@@ -135,14 +139,21 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) fetchHuddles() tea.Cmd {
-	endpoint := m.serverURL + "/huddles"
-	if m.showArchived {
-		endpoint += "?archived=true"
-	} else if m.showCompleted {
-		endpoint += "?completed=true"
+	query := url.Values{}
+	if parent := m.subHuddleParent(); parent != "" {
+		query.Set("parent_uid", parent)
+		query.Set("archived", "all")
+	} else {
+		query.Set("top_level", "true")
+		if m.showArchived {
+			query.Set("archived", "true")
+		} else if m.showCompleted {
+			query.Set("completed", "true")
+		}
 	}
+	endpoint := m.serverURL + "/huddles?" + query.Encode()
 	var openDrafts map[string]string
-	if !m.showArchived && !m.showCompleted {
+	if m.subHuddleParent() == "" && !m.showArchived && !m.showCompleted {
 		openDrafts = make(map[string]string, len(m.drafts))
 		for uid, chat := range m.drafts {
 			openDrafts[uid] = chat.draft
@@ -369,6 +380,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.queues != nil {
 			m.queuedPrompts = msg.queues
 		}
+		if msg.children != nil {
+			for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
+				for i := range huddles {
+					huddles[i].ChildCount = msg.children[huddles[i].UID]
+				}
+			}
+		}
 		var newReply, selectionChanged bool
 		if msg.attention != nil {
 			if m.selected < len(m.huddles) {
@@ -580,6 +598,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.draft, c.cursor, c.composerManualScroll = "", 0, false
 		c.disconnect()
 		m.chat = nil
+		if m.subHuddleParent() != "" {
+			return m.refreshHistory()
+		}
 		m.showArchived, m.showCompleted = false, false
 		m.historyDirty = true
 		cwd := c.huddle.CWD
@@ -610,7 +631,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		m.err = msg.err
 		m.draftRecovery = false
-		if msg.err != nil && m.draftStore != "" && !m.showArchived && !m.showCompleted {
+		if msg.err != nil && m.draftStore != "" && m.inCurrentHistory() {
 			var err error
 			msg.huddles, err = m.draftStore.recoveryHuddles()
 			if err != nil {
@@ -678,6 +699,17 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		viewPrefix := m.viewPrefix
 		m.viewPrefix, m.noRepoNotice = false, false
+		if m.subHuddleParent() != "" {
+			switch key {
+			case "esc":
+				if !m.loading {
+					return m.leaveSubHuddles()
+				}
+				return m, nil
+			case "v", "V", "N":
+				return m, nil
+			}
+		}
 		if m.draftRecovery {
 			switch key {
 			case "v", "V", "N":
@@ -741,8 +773,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.switchHistory(false, false)
 			}
 		case menuKey:
-			if !m.showArchived && !m.draftRecovery && !m.loading && !m.archiving {
-				m.menuUID = m.selectedHuddleUID()
+			if !m.draftRecovery && !m.loading && !m.archiving {
+				if !m.showArchived || m.subHuddleParent() != "" || (m.selected < len(m.huddles) && m.huddles[m.selected].ChildCount > 0) {
+					m.menuUID = m.selectedHuddleUID()
+				}
 			}
 			m.generalMenu = m.menuUID == ""
 		case "N":
@@ -837,7 +871,7 @@ func run() error {
 	if args := os.Args[1:]; len(args) > 0 {
 		options, err := parseHeadlessArgs(args)
 		if err != nil {
-			return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] | +init]", err, os.Args[0])
+			return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] | +init]", err, os.Args[0])
 		}
 		return runHeadlessCommand(options)
 	}

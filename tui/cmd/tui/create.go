@@ -108,6 +108,7 @@ type createHuddleRequest struct {
 	CWD           string `json:"cwd"`
 	Title         string `json:"title"`
 	Preset        string `json:"preset,omitempty"`
+	ParentUID     string `json:"parent_uid,omitempty"`
 	Headless      bool   `json:"headless,omitempty"`
 	Model         string `json:"model,omitempty"`
 	ThinkingLevel string `json:"thinking_level,omitempty"`

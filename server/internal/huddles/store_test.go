@@ -52,8 +52,8 @@ func TestMigrateHuddleStore(t *testing.T) {
 				t.Fatalf("deleted huddle should stay hidden, got %v", err)
 			}
 			var version, legacyTables int
-			if err := store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 9 {
-				t.Fatalf("expected schema version 9, got %d: %v", version, err)
+			if err := store.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 10 {
+				t.Fatalf("expected schema version 10, got %d: %v", version, err)
 			}
 			if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name IN ('sessions', 'session_notices')`).Scan(&legacyTables); err != nil || legacyTables != 0 {
 				t.Fatalf("expected no legacy tables, got %d: %v", legacyTables, err)
