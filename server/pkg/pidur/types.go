@@ -79,16 +79,22 @@ type RateLimits struct {
 	Windows []RateLimitWindow `json:"windows"`
 }
 
+type ModelThinkingLevels struct {
+	Model  string   `json:"model"`
+	Levels []string `json:"levels"`
+}
+
 type State struct {
-	FinishedReplyID       uint64        `json:"finishedReplyId,omitempty"`
-	SteeringQueued        bool          `json:"steeringQueued,omitempty"`
-	Messages              []Message     `json:"messages"`
-	Status                string        `json:"status"`
-	Error                 string        `json:"error,omitempty"`
-	UsageLimitResetAtUnix int64         `json:"usageLimitResetAtUnix,omitempty"`
-	ContextUsage          *ContextUsage `json:"contextUsage,omitempty"`
-	SessionUsage          *SessionUsage `json:"sessionUsage,omitempty"`
-	RateLimits            *RateLimits   `json:"rateLimits,omitempty"`
+	FinishedReplyID       uint64               `json:"finishedReplyId,omitempty"`
+	SteeringQueued        bool                 `json:"steeringQueued,omitempty"`
+	Messages              []Message            `json:"messages"`
+	Status                string               `json:"status"`
+	Error                 string               `json:"error,omitempty"`
+	UsageLimitResetAtUnix int64                `json:"usageLimitResetAtUnix,omitempty"`
+	ContextUsage          *ContextUsage        `json:"contextUsage,omitempty"`
+	SessionUsage          *SessionUsage        `json:"sessionUsage,omitempty"`
+	RateLimits            *RateLimits          `json:"rateLimits,omitempty"`
+	ThinkingLevels        *ModelThinkingLevels `json:"thinkingLevels,omitempty"`
 }
 
 type Frame struct {

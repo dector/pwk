@@ -1,10 +1,11 @@
 import { createProvider } from "@earendil-works/pi-ai/models";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
-import type { ProviderStreams, StreamOptions } from "@earendil-works/pi-ai";
+import type { ModelThinkingLevel, ProviderStreams, StreamOptions } from "@earendil-works/pi-ai";
 import type { RateLimitWindow } from "./state.ts";
 
 export const providerId = "pwk";
+export const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 export class ProviderConfigurationError extends Error {}
 
 export function defaultModelConfig() {
@@ -134,7 +135,12 @@ export async function discoverWorkerProvider(config: { provider: string; model: 
   const { model: modelId, base_url: baseUrl } = config;
   const { metadata, projectTracking } = await discoverModel(baseUrl, modelId);
   const project = projectTracking ? config.project_name : undefined;
-  const extension = object(metadata["ext-ruta"]) ?? object(metadata["ext-pproxy"]);
+  const ruta = object(metadata["ext-ruta"]);
+  const efforts: unknown = ruta?.reasoning_efforts;
+  const advertisedThinkingLevels = Array.isArray(efforts)
+    ? [...new Set(efforts.filter((level): level is ModelThinkingLevel => typeof level === "string" && thinkingLevels.includes(level as ModelThinkingLevel)))]
+    : [];
+  const extension = ruta ?? object(metadata["ext-pproxy"]);
   const endpoints = extension?.supported_endpoints;
   if (!Array.isArray(endpoints) || endpoints.length === 0 || endpoints.some((endpoint) => typeof endpoint !== "string")) {
     throw new ProviderConfigurationError("Selected model requires a nonempty supported_endpoints array in ext-ruta or legacy ext-pproxy metadata");
@@ -144,7 +150,7 @@ export async function discoverWorkerProvider(config: { provider: string; model: 
   if (!api) throw new ProviderConfigurationError("Selected model advertises no supported chat/completions or responses endpoint");
   const input: ("text" | "image")[] = Array.isArray(extension?.input) && extension.input.length > 0 && extension.input.every((item) => item === "text" || item === "image")
     ? extension.input : ["text"];
-  return createProvider({
+  const provider = createProvider({
     id: providerId,
     name: "PWK OpenAI-compatible provider",
     baseUrl,
@@ -176,4 +182,5 @@ export async function discoverWorkerProvider(config: { provider: string; model: 
       "openai-responses": observedApi(openAIResponsesApi(), observe, true, project),
     },
   });
+  return { provider, advertisedThinkingLevels };
 }

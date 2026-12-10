@@ -29,16 +29,22 @@ type sessionUsage struct {
 	Output    int64  `json:"output"`
 	CacheRead *int64 `json:"cacheRead"`
 }
+type modelThinkingLevels struct {
+	Model  string   `json:"model"`
+	Levels []string `json:"levels"`
+}
+
 type chatState struct {
-	FinishedReplyID       uint64        `json:"finishedReplyId"`
-	SteeringQueued        bool          `json:"steeringQueued"`
-	Messages              []chatMessage `json:"messages"`
-	Status                string        `json:"status"`
-	Error                 string        `json:"error"`
-	UsageLimitResetAtUnix int64         `json:"usageLimitResetAtUnix"`
-	ContextUsage          *contextUsage `json:"contextUsage"`
-	SessionUsage          *sessionUsage `json:"sessionUsage"`
-	RateLimits            *rateLimits   `json:"rateLimits"`
+	FinishedReplyID       uint64               `json:"finishedReplyId"`
+	SteeringQueued        bool                 `json:"steeringQueued"`
+	Messages              []chatMessage        `json:"messages"`
+	Status                string               `json:"status"`
+	Error                 string               `json:"error"`
+	UsageLimitResetAtUnix int64                `json:"usageLimitResetAtUnix"`
+	ContextUsage          *contextUsage        `json:"contextUsage"`
+	SessionUsage          *sessionUsage        `json:"sessionUsage"`
+	RateLimits            *rateLimits          `json:"rateLimits"`
+	ThinkingLevels        *modelThinkingLevels `json:"thinkingLevels"`
 }
 type helpCommand struct {
 	Command     string `json:"command"`

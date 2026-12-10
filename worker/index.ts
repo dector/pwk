@@ -10,7 +10,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { openSqliteStorage, openSqliteWorkspace } from "./sqlite.ts";
 import { PromptQueue, readQueueCounts } from "./prompt-queue.ts";
-import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
+import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError, thinkingLevels } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { forkPoint } from "./fork.ts";
 import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
@@ -92,8 +92,8 @@ type Huddle = {
   config: Config;
   contextEstimate?: { tail: EntryId; tokens: Promise<number | undefined> };
   rateLimits?: RateLimits;
+  advertisedThinkingLevels: ModelThinkingLevel[];
 };
-const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 function safeError(error: unknown): string {
   let message = error instanceof Error ? error.message : "Worker operation failed";
@@ -145,6 +145,9 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   huddle.state = snapshot(view, usage, Boolean(huddle.config.project_uuid));
   if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
+  if (huddle.advertisedThinkingLevels.length) {
+    huddle.state.thinkingLevels = { model, levels: huddle.advertisedThinkingLevels };
+  }
   if (huddle.state.error) huddle.state.error = safeError(new Error(huddle.state.error));
   await emit({ event: "state", huddleId, projectUuid: huddle.config.project_uuid, state: huddle.state });
 }
@@ -224,8 +227,11 @@ async function openHuddle(workspace: Workspace, id: string, config: Config): Pro
     } }, context);
   }
   const watch = await conversation.watch(context, { min: 200, max: 200 });
-  workspace.models.setProvider(discovered);
-  huddle = { workspace, conversation, provider, watch, state: snapshot(watch.value, undefined, Boolean(config.project_uuid)), config };
+  workspace.models.setProvider(discovered.provider);
+  huddle = {
+    workspace, conversation, provider, watch, state: snapshot(watch.value, undefined, Boolean(config.project_uuid)), config,
+    advertisedThinkingLevels: discovered.advertisedThinkingLevels,
+  };
   return huddle;
 }
 
@@ -681,7 +687,7 @@ async function execute(command: Command): Promise<void> {
     if (command.method === "configure") {
       const config = command.config!;
       requireSameConfig(huddle, { ...config, model: huddle.config.model, thinking_level: huddle.config.thinking_level });
-      const provider = await discoverWorkerProvider(config, (windows) => observeRateLimits(command.huddleId, huddle, config, windows), huddle.provider);
+      const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(command.huddleId, huddle, config, windows), huddle.provider);
       await huddle.conversation.commit(async (tx) => {
         const live = await tx.doc(LiveDoc, huddle.conversation.id);
         const inbox = await tx.doc(InboxDoc, huddle.conversation.id);
@@ -691,9 +697,10 @@ async function execute(command: Command): Promise<void> {
           thinkingLevel: config.thinking_level,
         });
       }, context);
-      huddle.workspace.models.setProvider(provider);
+      huddle.workspace.models.setProvider(discovered.provider);
       if (config.model !== huddle.config.model) huddle.rateLimits = undefined;
       huddle.config = config;
+      huddle.advertisedThinkingLevels = discovered.advertisedThinkingLevels;
       await publish(command.huddleId, huddle);
       await emit({ id: command.id, ok: true });
       return;

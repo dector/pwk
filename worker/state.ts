@@ -1,3 +1,4 @@
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { InboxDoc, UsageDoc, type ConversationView, type InboxState, type LiveState, type UsageState } from "@earendil-works/pi-durable";
 
 import { finalReply, originalDraft, turnBoundary } from "./fork.ts";
@@ -15,7 +16,7 @@ export type ContextUsage = { tokens: number; contextWindow: number };
 export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
 export type RateLimits = { model: string; windows: RateLimitWindow[] };
-export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; finishedReplyId?: number; steeringQueued?: boolean };
+export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; thinkingLevels?: { model: string; levels: ModelThinkingLevel[] }; finishedReplyId?: number; steeringQueued?: boolean };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
