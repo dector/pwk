@@ -141,10 +141,12 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueW
 	return rows
 }
 
-func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, peek bool) ([]string, int, int, int) {
+func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, peek bool) ([]string, int, int, int, followReply) {
 	var lines []string
 	selectedFirst, selectedEnd := -1, -1
 	latestEntry := -1
+	var replyToFollow followReply
+	finishedPrefix := c.followFinishedPrefix()
 	appendEntry := func(entry []string) {
 		if len(entry) > 0 {
 			latestEntry = len(lines)
@@ -240,6 +242,9 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 					block = append(slices.Clone(block[:previewRows]), timelineEllipsis(mainWidth))
 				}
 				appendMessage(block, 0)
+				if !peek && !c.timeline && c.followTarget(message, finishedPrefix) {
+					replyToFollow = followReply{followAnchor{message.ID, message.Timestamp}, latestEntry}
+				}
 			}
 		} else {
 			delete(c.markdown.entries, index)
@@ -269,7 +274,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			appendLabeledEntry("[system notice · ghost]", c.huddle.ProjectWarning)
 		}
 	}
-	return lines, selectedFirst, selectedEnd, latestEntry
+	return lines, selectedFirst, selectedEnd, latestEntry, replyToFollow
 }
 
 func (m model) chatView() tea.View {
@@ -296,8 +301,9 @@ func (m model) chatView() tea.View {
 
 	var lines []string
 	selectedFirst, selectedEnd, latestEntry := -1, -1, -1
+	var replyToFollow followReply
 	if showTranscript && !fullPanel {
-		lines, selectedFirst, selectedEnd, latestEntry = m.transcriptLines(s, c, mainWidth, room, false)
+		lines, selectedFirst, selectedEnd, latestEntry, replyToFollow = m.transcriptLines(s, c, mainWidth, room, false)
 	}
 	if showTranscript && fullPanel && (c.showInfo || c.showHelp) {
 		lines = nil
@@ -347,24 +353,8 @@ func (m model) chatView() tea.View {
 	}
 	if showTranscript && fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
-	} else if showTranscript && !c.timeline {
-		maxScroll := max(0, len(lines)-transcriptRoom)
-		offset := c.scroll
-		switch {
-		case c.jumpToTop:
-			offset = maxScroll
-		case c.jumpToLatest && latestEntry >= 0 && transcriptRoom > 0:
-			// Bring the entry as close to the top as the transcript allows.
-			offset = maxScroll - latestEntry
-		case c.scrollMode == fixed:
-			// Convert the previous bottom-relative offset to a top row,
-			// then measure from the new bottom without moving that row.
-			top := max(0, c.scrollMax-c.scroll)
-			offset = maxScroll - top
-		}
-		c.jumpToTop, c.jumpToLatest = false, false
-		c.scrollMax = maxScroll
-		c.setTranscriptScroll(clamp(offset, 0, maxScroll))
+	} else if showTranscript && !c.timeline && transcriptRoom > 0 {
+		c.resolveTranscriptScroll(max(0, len(lines)-transcriptRoom), latestEntry, replyToFollow)
 	}
 	end := max(0, len(lines)-c.scroll)
 	start := max(0, end-transcriptRoom)

@@ -58,8 +58,8 @@ type queueSummary struct {
 type scrollMode uint8
 
 const (
-	autoScroll scrollMode = iota // The zero value keeps the existing transcript behavior.
-	follow                       // Reserved.
+	follow scrollMode = iota
+	autoScroll
 	fixed
 )
 
@@ -76,6 +76,8 @@ type chatScreen struct {
 	scroll            int // Offset from the bottom of the transcript.
 	scrollMax         int // Scroll range of the last rendered transcript.
 	scrollMode        scrollMode
+	followAnchor      followAnchor
+	followFinishedID  uint64
 	jumpToTop         bool
 	jumpToLatest      bool
 	timeline          bool

@@ -260,6 +260,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					// Suppress the second tap even if another run starts before it.
 					c.steerRunEnded = true
 				}
+				c.observeFollowState(e.State, e.Type == "update" && newReply)
 				c.state, c.revision, c.ready = e.State, e.Revision, true
 				if turnEnded {
 					c.interruptDisarmed = true
@@ -329,7 +330,11 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 					c.notice = "Prompt queued"
 				} else if c.pending.Type == "send_queued" {
 					c.notice = "Queued prompt sent"
-					c.setTranscriptScroll(0)
+					mode := autoScroll
+					if c.scrollMode == follow && c.state.Status == "running" {
+						mode = follow
+					}
+					c.scrollToBottom(mode)
 					if q := c.queueView; q != nil {
 						q.notice = c.notice
 					}

@@ -23,17 +23,10 @@ func (c *chatScreen) scrollBy(lines int) {
 	}
 	if c.showInfo || c.showHelp || c.showTools {
 		c.infoScroll = max(0, c.infoScroll+lines)
+	} else if offset := max(0, c.scroll-lines); c.scrollMax > 0 {
+		c.setManualTranscriptScroll(offset)
 	} else {
-		c.setTranscriptScroll(max(0, c.scroll-lines))
-	}
-}
-
-func (c *chatScreen) setTranscriptScroll(offset int) {
-	c.scroll = offset
-	if offset == 0 {
-		c.scrollMode = autoScroll
-	} else {
-		c.scrollMode = fixed
+		c.scroll = offset
 	}
 }
 
@@ -250,7 +243,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.jumpToTop = key.String() == "ctrl+home"
 			c.jumpToLatest = false
 			if !c.jumpToTop {
-				c.setTranscriptScroll(0)
+				c.scrollToBottom(autoScroll)
 			}
 		}
 	case "enter", "ctrl+enter", "alt+enter", "ctrl+t", "ctrl+p":
@@ -410,6 +403,6 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	c.showInfo, c.showHelp, c.showTools = false, false, false
 	c.ghost = ""
 	c.notice = "Sending…"
-	c.setTranscriptScroll(0)
+	c.scrollToBottom(autoScroll)
 	return writeSocket(c, *c.pending)
 }

@@ -375,7 +375,7 @@ func (m model) subHuddlePeekView(peek *chatScreen) tea.View {
 			footer = "Running · " + footer
 		}
 		room := m.height - 2
-		lines, _, _, _ := m.transcriptLines(s, peek, s.width, room, true)
+		lines, _, _, _, _ := m.transcriptLines(s, peek, s.width, room, true)
 		if peek.ready && len(lines) == 0 {
 			lines = []string{s.muted("No messages yet")}
 		}
