@@ -1,0 +1,206 @@
+package pidur
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"time"
+)
+
+type activation struct {
+	done      chan struct{}
+	err       error
+	config    Config
+	releasing chan struct{}
+}
+
+func sameConfig(a, b Config) bool {
+	return a.Provider == b.Provider && a.Model == b.Model && a.BaseURL == b.BaseURL &&
+		a.CWD == b.CWD && a.ProjectName == b.ProjectName && a.ProjectUUID == b.ProjectUUID && a.Mode == b.Mode && a.SystemPrompt == b.SystemPrompt && a.ThinkingLevel == b.ThinkingLevel &&
+		slices.Equal(a.Tools, b.Tools) && slices.Equal(a.Skills, b.Skills)
+}
+
+func (w *Worker) activate(ctx context.Context, id string, config Config) (*process, error) {
+	for {
+		p, releasing, err := w.beginActivation(ctx, id, config)
+		if releasing == nil {
+			return p, err
+		}
+		select {
+		case <-releasing:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (w *Worker) activateWorker(ctx context.Context, p *process, id string, config Config, load func(context.Context, string, string) (Config, error)) error {
+	c := command{Method: "activate", HuddleID: id, Config: &config}
+	r, err := w.call(ctx, p, c)
+	if err != nil || len(r.RecoveryHuddles) == 0 {
+		return err
+	}
+	if load == nil {
+		return &Error{"configuration", "project recovery requires saved huddle configs"}
+	}
+	c.RecoveryConfigs = make(map[string]Config, len(r.RecoveryHuddles))
+	for _, uid := range r.RecoveryHuddles {
+		loadCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		saved, err := load(loadCtx, config.ProjectUUID, uid)
+		cancel()
+		if err != nil {
+			slog.Error("load project recovery config", "uid", uid, "error", err)
+			return &Error{"configuration", "could not load saved configuration for project recovery"}
+		}
+		c.RecoveryConfigs[uid] = saved
+	}
+	r, err = w.call(ctx, p, c)
+	if err == nil && len(r.RecoveryHuddles) != 0 {
+		return &Error{"configuration", "project recovery configuration is incomplete"}
+	}
+	return err
+}
+
+func (w *Worker) beginActivation(ctx context.Context, id string, config Config) (*process, <-chan struct{}, error) {
+	// Own the slices across the asynchronous activation.
+	config.Tools = slices.Clone(config.Tools)
+	config.Skills = slices.Clone(config.Skills)
+	w.mu.Lock()
+	p, err := w.startLocked()
+	if err != nil {
+		w.mu.Unlock()
+		return nil, nil, err
+	}
+	a := p.active[id]
+	if a != nil && a.releasing != nil {
+		done := a.releasing
+		w.mu.Unlock()
+		return nil, done, nil
+	}
+	if a != nil && !sameConfig(a.config, config) {
+		w.mu.Unlock()
+		return nil, nil, &Error{"configuration", "huddle config differs from active config"}
+	}
+	if a == nil {
+		a = &activation{done: make(chan struct{}), config: config}
+		p.active[id] = a
+		load := w.loadRecoveryConfig
+		go func() {
+			activationCtx := w.ctx
+			if config.ProjectUUID == "" {
+				var cancel context.CancelFunc
+				activationCtx, cancel = context.WithTimeout(w.ctx, 60*time.Second)
+				defer cancel()
+			}
+			err := w.activateWorker(activationCtx, p, id, config, load)
+			if err != nil && activationCtx.Err() != nil {
+				// The worker may finish opening the root after the call expires.
+				// Discard the process rather than forgetting a still-live huddle.
+				w.fail(p, err)
+			}
+			w.mu.Lock()
+			a.err = err
+			if err != nil && p.active[id] == a {
+				delete(p.active, id)
+			}
+			close(a.done)
+			w.mu.Unlock()
+		}()
+	}
+	w.mu.Unlock()
+	select {
+	case <-a.done:
+		return p, nil, a.err
+	case <-ctx.Done():
+		return nil, nil, ctx.Err()
+	}
+}
+
+// Release discards an idle initialized huddle, preserving its durable history.
+// Activation outlives Subscribe cancellation, so wait for it before releasing.
+func (w *Worker) Release(ctx context.Context, id string, config Config) error {
+	config.Tools = slices.Clone(config.Tools)
+	config.Skills = slices.Clone(config.Skills)
+	w.mu.Lock()
+	p := w.process
+	if p == nil {
+		w.mu.Unlock()
+		return nil
+	}
+	a := p.active[id]
+	if a == nil && !p.live[id] {
+		w.mu.Unlock()
+		return nil
+	}
+	recovered := a == nil
+	if recovered {
+		// The worker will check config for a huddle recovered before Go subscribed.
+		a = &activation{done: make(chan struct{}), config: config}
+		close(a.done)
+		p.active[id] = a
+	} else if !sameConfig(a.config, config) {
+		w.mu.Unlock()
+		return &Error{"configuration", "huddle config differs from active config"}
+	} else if a.releasing != nil {
+		w.mu.Unlock()
+		return &Error{"busy", "huddle release is in progress"}
+	}
+	releasing := make(chan struct{})
+	a.releasing = releasing
+	w.mu.Unlock()
+	// Finish activation and the cache transition even if the caller stops
+	// waiting. A release must not restart the worker and abort other huddles.
+	result := make(chan error, 1)
+	go func() {
+		<-a.done
+		var err error
+		if a.err == nil {
+			_, err = w.call(w.ctx, p, command{Method: "release", HuddleID: id, Config: &config})
+		}
+		w.mu.Lock()
+		if p.active[id] == a && (err == nil || recovered) {
+			delete(p.active, id)
+			if err == nil {
+				delete(p.live, id)
+			}
+		}
+		a.releasing = nil
+		close(releasing)
+		w.mu.Unlock()
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Configure activates the stored configuration before atomically applying runtime settings.
+func (w *Worker) Configure(ctx context.Context, id string, oldConfig, newConfig Config) error {
+	p, err := w.activate(ctx, id, oldConfig)
+	if err != nil {
+		return err
+	}
+	newConfig.Tools = slices.Clone(newConfig.Tools)
+	newConfig.Skills = slices.Clone(newConfig.Skills)
+	_, err = w.call(ctx, p, command{Method: "configure", HuddleID: id, Config: &newConfig})
+	if err != nil {
+		// Cancellation may race a committed worker reply. Restart so activation
+		// reconciles durable agent settings with the authoritative huddle store.
+		if ctx.Err() != nil {
+			w.fail(p, err)
+		}
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.process != p {
+		return &Error{"worker_unavailable", "worker unavailable"}
+	}
+	if a := p.active[id]; a != nil {
+		a.config = newConfig
+	}
+	return nil
+}
