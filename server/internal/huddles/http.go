@@ -109,6 +109,27 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	if input.Preset == "basic" {
 		config = withBasicPreset(config)
 	}
+	if input.ParentUID != "" && (input.Model == "" || input.ThinkingLevel == "") {
+		parent, err := h.store.Get(r.Context(), input.ParentUID)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "parent huddle not found")
+			return
+		}
+		if err != nil {
+			internalError(w, err)
+			return
+		}
+		if parent.Config == nil {
+			// Legacy huddles without saved config use their own preview defaults.
+			preview, err := h.engine.Preview(r.Context(), parent.CWD)
+			if err != nil {
+				internalError(w, err)
+				return
+			}
+			parent.Config = &preview
+		}
+		config.Model, config.ThinkingLevel = parent.Config.Model, parent.Config.ThinkingLevel
+	}
 	if input.Model != "" {
 		config.Model = input.Model
 	}
