@@ -5,7 +5,8 @@ import { configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, Conve
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { readQueueCounts, type PromptQueue } from "./prompt-queue.ts";
+import { executePromptQueue } from "./prompt-queue-command.ts";
+import { readQueueCounts } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { snapshot, type RateLimitWindow } from "./state.ts";
@@ -173,48 +174,6 @@ async function sendToolResult(command: Command): Promise<void> {
   await emit(frame);
 }
 
-function queueItemError(code: "not_found" | "queue_conflict" | "busy"): CommandError {
-  return new CommandError(code, {
-    not_found: "Queued prompt is no longer available",
-    queue_conflict: "Queued prompt changed; reopen it to see the latest version",
-    busy: "A send is pending for this queued prompt",
-  }[code]);
-}
-
-async function useQueueItem(command: Command, huddle: Huddle, queue: PromptQueue, id: string): Promise<void> {
-  const uid = command.huddleId;
-  if (command.queueRecall) {
-    const result = await queue.recall(uid, id, command.queueVersion!, command.requestId!);
-    if (typeof result === "string") throw queueItemError(result);
-    await emit({ id: command.id, ok: true, queue: result });
-  } else if (command.queueSend) {
-    const item = await queue.reserveSend(uid, id, command.queueVersion!);
-    if (typeof item === "string") throw queueItemError(item);
-    let submissionId = item.submissionId;
-    if (!submissionId) {
-      try {
-        const submission = await huddle.conversation.submit({
-          type: "input", content: item.content, requestId: `pwk:queue:${id}`, whenBusy: "reject",
-        }, context);
-        submissionId = String(submission.id);
-      } catch (error) {
-        if (error instanceof ConversationBusy) await queue.finishSend(uid, id, null);
-        throw error;
-      }
-      await queue.finishSend(uid, id, submissionId);
-    }
-    await emit({ id: command.id, ok: true, submissionId, queue: await queue.summary(uid) });
-  } else if (command.content !== undefined) {
-    const failure = await queue.edit(uid, id, command.queueVersion!, command.content);
-    if (failure) throw queueItemError(failure);
-    await emit({ id: command.id, ok: true, queue: await queue.summary(uid) });
-  } else {
-    const item = await queue.item(uid, id);
-    if (!item || item.submissionId || item.recallRequestId) throw queueItemError("not_found");
-    await emit({ id: command.id, ok: true, queueItem: { content: item.content, version: item.version } });
-  }
-}
-
 async function execute(command: Command): Promise<void> {
   try {
     if (command.method === "preview") {
@@ -258,24 +217,7 @@ async function execute(command: Command): Promise<void> {
       return;
     }
     if (command.method === "prompt_queue") {
-      const queue = huddle?.workspace.promptQueue;
-      if (!queue || huddle.config.project_uuid !== command.projectUuid) {
-        throw new CommandError("not_active", "Activate the project huddle first");
-      }
-      if (command.queueOffset !== undefined) {
-        const previews = await queue.previews(command.huddleId, command.queueOffset);
-        await emit({ id: command.id, ok: true, queuePreviews: previews });
-        return;
-      }
-      if (command.queueItemId !== undefined) {
-        await useQueueItem(command, huddle, queue, command.queueItemId);
-        return;
-      }
-      const summary = command.requestId === undefined
-        ? await queue.summary(command.huddleId)
-        : await queue.append(command.huddleId, command.requestId, command.content!);
-      if (!summary) throw new CommandError("invalid_request", "Request ID was already used for a different queued prompt");
-      await emit({ id: command.id, ok: true, queue: summary });
+      await executePromptQueue(command, huddle, context, (reply) => emit({ id: command.id, ok: true, ...reply }));
       return;
     }
     if (command.method === "release") {
