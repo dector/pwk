@@ -65,7 +65,7 @@ func (m model) nextBlackoutFrame() tea.Cmd {
 
 func (m *model) updateBlackoutKey(key tea.KeyPressMsg) tea.Cmd {
 	if m.chat.palette == nil {
-		if key.String() == menuKey {
+		if isMenuKey(key) {
 			m.chat.palette = &chatPalette{chat: m.chat, levels: []*chatPaletteLevel{&blackoutMenu}}
 		}
 		return nil

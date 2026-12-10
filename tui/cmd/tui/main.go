@@ -600,6 +600,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateHuddleMenu(msg)
 		}
 		key := msg.String()
+		if isMenuKey(msg) {
+			key = menuKey
+		}
 		viewPrefix := m.viewPrefix
 		m.viewPrefix, m.noRepoNotice = false, false
 		if m.draftRecovery {

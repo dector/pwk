@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -12,6 +13,10 @@ const (
 	menuWidth   = 47
 	menuChevron = "›"
 )
+
+func isMenuKey(key tea.KeyPressMsg) bool {
+	return key.String() == menuKey || key.Keystroke() == "alt+m"
+}
 
 type menuItem struct {
 	label, hotkey, group string

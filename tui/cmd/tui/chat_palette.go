@@ -103,7 +103,7 @@ func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	if p != nil && p.archiving {
 		return nil
 	}
-	if pressed == menuKey {
+	if isMenuKey(key) {
 		if p == nil {
 			c.openChatPalette()
 		} else {

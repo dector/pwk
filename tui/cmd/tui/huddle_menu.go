@@ -59,10 +59,10 @@ func (m *model) closeHuddleMenu() {
 
 func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	pressed := key.String()
-	switch pressed {
-	case "ctrl+c", "ctrl+q":
+	switch {
+	case pressed == "ctrl+c" || pressed == "ctrl+q":
 		return m, tea.Quit
-	case "esc", menuKey:
+	case pressed == "esc" || isMenuKey(key):
 		m.closeHuddleMenu()
 		return m, nil
 	}
