@@ -40,10 +40,10 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 	{label: "Panel", hotkey: "p", group: "TOOLS", submenu: &chatPaletteLevel{section: "Panel", items: []chatAction{
 		{label: "Focus", hotkey: "f", run: toggleSidebarFocus},
 		{label: "Toggle", hotkey: "t", run: toggleChatSidebar},
-		{label: "Expand +4 columns", hotkey: ")", run: resizeChatSidebar(4)},
-		{label: "Shrink −4 columns", hotkey: "(", run: resizeChatSidebar(-4)},
-		{label: "Expand +1 column", hotkey: "}", run: resizeChatSidebar(1)},
-		{label: "Shrink −1 column", hotkey: "{", run: resizeChatSidebar(-1)},
+		{label: "Shrink −4 columns", hotkey: ")", run: resizeChatSidebar(-4)},
+		{label: "Expand +4 columns", hotkey: "(", run: resizeChatSidebar(4)},
+		{label: "Shrink −1 column", hotkey: "}", run: resizeChatSidebar(-1)},
+		{label: "Expand +1 column", hotkey: "{", run: resizeChatSidebar(1)},
 	}}},
 	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{items: []chatAction{
 		{label: "Rename", hotkey: "r", run: renameChat},
