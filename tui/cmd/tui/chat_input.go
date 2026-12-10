@@ -1,0 +1,405 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func (cmd command) matchesDraft(draft string) bool {
+	if cmd.Type == "shell" {
+		return !cmd.keepDraft && cmd.shellDraft == draft
+	}
+	return !cmd.keepDraft && cmd.Type != "toggle_preset" && cmd.Content == draft
+}
+
+// Positive lines scroll down; chat offsets are measured from the bottom.
+func (c *chatScreen) scrollBy(lines int) {
+	if c.composerSize == composerMax && !c.composerListOpen() {
+		return
+	}
+	if c.showInfo || c.showHelp || c.showTools {
+		c.infoScroll = max(0, c.infoScroll+lines)
+	} else {
+		c.scroll = max(0, c.scroll-lines)
+	}
+}
+
+func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	c := m.chat
+	if c.subs != nil && key.String() != "ctrl+d" {
+		cmd := m.updateChatSubHuddles(key)
+		return m, cmd
+	}
+	pressed := key.String()
+	if key.Keystroke() == "alt+enter" {
+		pressed = "alt+enter"
+	}
+	if (pressed == "ctrl+enter" || pressed == "alt+enter") && key.IsRepeat {
+		return m, nil
+	}
+	if pressed != "ctrl+x" {
+		c.interruptUntil = time.Time{}
+	}
+	if pressed != "ctrl+enter" {
+		c.steerUntil = time.Time{}
+	}
+	send := pressed == "enter" || pressed == "ctrl+enter"
+	if c.completing {
+		return m, nil
+	}
+	if q := c.queueView; q != nil && q.edit != nil {
+		if pressed == "ctrl+r" && !q.edit.discard {
+			q.notice = ""
+			return m.connectChat()
+		}
+		return m, m.updateQueueEditor(key)
+	}
+	if c.sidebarDialog {
+		switch key.String() {
+		case "enter", "esc":
+			c.sidebarDialog = false
+		}
+		return m, nil
+	}
+	if c.timelineFork != nil {
+		return m, m.updateTimelineKey(key)
+	}
+	if c.palette != nil || isMenuKey(key) {
+		cmd := m.updateChatPalette(key)
+		return m, cmd
+	}
+	if c.timeline {
+		return m, m.updateTimelineKey(key)
+	}
+	if key.String() == "ctrl+x" && !c.showShortcuts {
+		if key.IsRepeat {
+			return m, nil
+		}
+		return m, c.tapInterrupt()
+	}
+	if m.handleShortcutKey(key) {
+		return m, nil
+	}
+	if c.queueView != nil {
+		switch key.Keystroke() {
+		case "esc":
+			if !key.IsRepeat {
+				c.closeQueue()
+			}
+			return m, nil
+		case "enter":
+			if !key.IsRepeat {
+				return m, m.openQueuedPrompt()
+			}
+			return m, nil
+		case "ctrl+enter":
+			if !key.IsRepeat {
+				return m, m.sendQueuedPrompt()
+			}
+			return m, nil
+		case "up":
+			return m, m.scrollQueue(-1)
+		case "down":
+			return m, m.scrollQueue(1)
+		case "pgup":
+			c.scrollBy(-max(1, m.height/3))
+			return m, nil
+		case "pgdown":
+			c.scrollBy(max(1, m.height/3))
+			return m, nil
+		case "ctrl+d", "ctrl+q", "ctrl+r", "ctrl+t":
+			// Keep normal quit, reconnect and retry shortcuts.
+		default:
+			return m, nil
+		}
+	}
+	switch key.Keystroke() {
+	case "alt+t":
+		return m, openTimeline(&m)
+	case "alt+e":
+		if !key.IsRepeat {
+			c.composerSize = (c.composerSize + 1) % (composerMax + 1)
+			c.blurSidebar()
+		}
+		return m, nil
+	case "alt+o":
+		if !m.sidebarExclusive() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
+			c.jumpToTop, c.jumpToLatest = false, true
+		}
+		return m, nil
+	}
+	if key.String() == "tab" && key.IsRepeat && m.width < sidebarMinimumWidth {
+		return m, nil
+	}
+	if m.handleSidebarKey(key.String()) {
+		return m, nil
+	}
+	draft, cursor := c.draft, c.cursor
+	defer func() {
+		if c.draft != draft || c.cursor != cursor {
+			c.composerManualScroll = false
+		}
+	}()
+	if key.String() == "esc" && (c.showInfo || c.showHelp || c.showTools) {
+		c.showInfo, c.showHelp, c.showTools = false, false, false
+		return m, nil
+	}
+	if send && strings.TrimSpace(c.draft) == "/new" {
+		if c.pending != nil || c.writing {
+			c.notice = "Wait for the current request before using /new"
+			return m, nil
+		}
+		c.completing = true
+		c.notice = "Completing huddle…"
+		return m, m.completeHuddle(c.huddle.UID)
+	}
+	if send && strings.TrimSpace(c.draft) == "/info" {
+		c.showInfo = !c.showInfo
+		c.showHelp, c.showTools = false, false
+		c.infoScroll = 0
+		c.draft, c.cursor = "", 0
+		return m, nil
+	}
+	if send && strings.TrimSpace(c.draft) == "/tools" {
+		c.showTools = !c.showTools
+		c.showHelp, c.showInfo, c.infoScroll = false, false, 0
+		c.tools.follow = true
+		c.draft, c.cursor = "", 0
+		return m, nil
+	}
+	if c.showTools && c.composerSize != composerMax {
+		switch key.String() {
+		case "up", "down":
+			c.moveToolSelection(key.String() == "down")
+			return m, nil
+		case "enter", "ctrl+enter":
+			if strings.TrimSpace(c.draft) == "" {
+				return m, m.expandTool()
+			}
+		}
+	}
+	switch pressed {
+	case "ctrl+d":
+		if c.draftDirty {
+			m.saveDraft(c)
+			if c.draftDirty {
+				return m, nil
+			}
+		}
+		c.closeChatSubHuddles()
+		c.disconnect()
+		return m, tea.Quit
+	case "ctrl+q":
+		if c.ready {
+			for i, h := range m.historyCandidates {
+				if h.UID == c.huddle.UID {
+					m.historyCandidates[i].hasMessages = new(len(c.state.Messages) != 0)
+					break
+				}
+			}
+			// Use the latest chat snapshot until the huddle list polls again.
+			if m.workingHuddles == nil {
+				m.workingHuddles = make(map[string]bool)
+			}
+			if c.state.Status == "running" {
+				m.workingHuddles[c.huddle.UID] = true
+			} else {
+				delete(m.workingHuddles, c.huddle.UID)
+			}
+			if c.state.Status == "failed" {
+				if m.failedHuddles == nil {
+					m.failedHuddles = make(map[string]bool)
+				}
+				m.failedHuddles[c.huddle.UID] = true
+			} else {
+				delete(m.failedHuddles, c.huddle.UID)
+			}
+		}
+		c.closeQueue()
+		c.disconnect()
+		m.chat = nil
+		if m.subHuddleParent() != "" || m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty || m.inActiveView() || m.needsDraftHistory(c.huddle.UID) {
+			return m.refreshHistory()
+		}
+		if m.inCurrentHistory() && m.err == nil && !m.loading {
+			m.applyHistoryFilter()
+		}
+		cmd := m.loadHistorySelection()
+		return m, cmd
+	case "ctrl+r":
+		return m.connectChat()
+	case "pgup":
+		c.scrollBy(-max(1, m.height/3))
+	case "pgdown":
+		c.scrollBy(max(1, m.height/3))
+	case "ctrl+home", "ctrl+end":
+		if c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
+			c.jumpToTop = key.String() == "ctrl+home"
+			c.jumpToLatest = false
+			if !c.jumpToTop {
+				c.scroll = 0
+			}
+		}
+	case "enter", "ctrl+enter", "alt+enter", "ctrl+t", "ctrl+p":
+		return m, c.sendChatInput(pressed, c.draft, false)
+	default:
+		c.editDraftKey(key)
+	}
+	return m, nil
+}
+
+func (c *chatScreen) shellRunning() bool {
+	return c.pending != nil && c.pending.Type == "shell"
+}
+
+func parseShellInput(input string) (script string, shell, private bool) {
+	input = strings.TrimLeftFunc(input, unicode.IsSpace)
+	input, shell = strings.CutPrefix(input, "!")
+	if !shell {
+		return "", false, false
+	}
+	input, private = strings.CutPrefix(input, "!")
+	return strings.TrimLeftFunc(input, unicode.IsSpace), true, private
+}
+
+func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
+	steerConfirmed := false
+	if key == "ctrl+enter" {
+		steerConfirmed = time.Now().Before(c.steerUntil)
+		c.steerUntil = time.Time{}
+		if steerConfirmed && (c.steerRunEnded || !c.composerBusy()) {
+			c.notice = "Run ended; input kept."
+			return nil
+		}
+	}
+	if key == "ctrl+p" && c.huddle.Lifecycle != "created" {
+		c.notice = "Presets can only be switched before /start"
+		return nil
+	}
+	if c.activity == "preparing" {
+		c.notice = "Huddle is preparing; wait before sending. Input kept."
+		return nil
+	}
+	if !c.ready || c.conn == nil {
+		c.notice = "Not connected; Ctrl+R reconnect"
+		return nil
+	}
+	if c.writing {
+		c.notice = "Write in progress; wait before sending"
+		return nil
+	}
+	if c.shellRunning() {
+		c.notice = "Waiting for Bash to finish"
+		return nil
+	}
+	if key == "ctrl+t" {
+		if c.pending == nil {
+			c.notice = "No uncertain request to retry"
+			return nil
+		}
+		// Replays are safe even while running: the server deduplicates requestId.
+		c.notice = "Retrying original request…"
+		return writeSocket(c, *c.pending)
+	}
+	if c.pending != nil {
+		c.notice = "Awaiting acknowledgement; Ctrl+T retries the same request"
+		return nil
+	}
+	if key == "ctrl+p" {
+		c.pending = &command{Type: "toggle_preset", RequestID: newRequestID()}
+		c.notice = "Switching preset…"
+		return writeSocket(c, *c.pending)
+	}
+	text := strings.TrimSpace(input)
+	if text == "" {
+		return nil
+	}
+	enqueue := key == "alt+enter"
+	kind, tool := "submit", ""
+	script, shell, private := parseShellInput(input)
+	if key == "ctrl+enter" && !shell && !strings.HasPrefix(text, "/") {
+		if steerConfirmed {
+			kind = "steer"
+		} else if c.composerBusy() {
+			deadline := time.Now().Add(interruptWindow)
+			c.steerUntil, c.steerRunEnded = deadline, false
+			return tea.Tick(time.Until(deadline), func(time.Time) tea.Msg { return steerExpired{deadline} })
+		}
+	}
+	if c.state.Status == "running" && kind != "steer" && !enqueue {
+		c.notice = "Huddle is running; press Ctrl+X for interrupt options. Input kept."
+		return nil
+	}
+	parts := strings.Fields(text)
+	if enqueue {
+		switch {
+		case c.huddle.Config == nil || c.huddle.Config.ProjectUUID == "":
+			c.notice = "Prompt queues require a V2 huddle"
+			return nil
+		case c.huddle.Lifecycle != "started":
+			c.notice = "Use /start before queueing prompts"
+			return nil
+		case shell || strings.HasPrefix(text, "/"):
+			c.notice = "Only plain prompts can be queued"
+			return nil
+		}
+		kind = "enqueue"
+	} else if shell {
+		if script == "" {
+			c.notice = "Usage: ! <command> or !! <command>"
+			return nil
+		}
+		if c.huddle.Lifecycle == "created" {
+			c.notice = "Use /start before running Bash. Input kept."
+			return nil
+		}
+		kind = "shell"
+	} else if parts[0] == "/set" {
+		kind = "set"
+	} else if text == "/help" {
+		kind = "help"
+	} else if parts[0] == "/+tool" {
+		if len(parts) != 2 || (parts[1] != "read" && parts[1] != "bash" && parts[1] != "edit" && parts[1] != "write") {
+			c.notice = "Usage: /+tool <read|bash|edit|write>"
+			return nil
+		}
+		kind, tool = "add_tool", parts[1]
+	} else if parts[0] == "/++basic" {
+		if len(parts) != 1 {
+			c.notice = "Usage: /++basic"
+			return nil
+		}
+		kind = "add_basic"
+	} else if text == "/start" {
+		kind = "start"
+	} else if parts[0] != "/mode" && c.huddle.Lifecycle == "created" {
+		c.notice = "Choose Start in the Ctrl+, menu or type /start. Draft kept."
+		return nil
+	}
+	cmd := command{
+		Type: kind, RequestID: newRequestID(), Content: input, Tool: tool,
+		keepDraft:    keepDraft,
+		startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
+	}
+	if kind == "shell" {
+		cmd.Content, cmd.Private, cmd.shellDraft = script, private, input
+	}
+	encoded, err := json.Marshal(cmd)
+	if err != nil || len(encoded) > 64<<10 {
+		c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
+		return nil
+	}
+	c.pending = &cmd
+	if enqueue {
+		c.notice = "Queueing prompt…"
+		return writeSocket(c, cmd)
+	}
+	c.showInfo, c.showHelp, c.showTools = false, false, false
+	c.ghost = ""
+	c.notice, c.scroll = "Sending…", 0
+	return writeSocket(c, *c.pending)
+}
