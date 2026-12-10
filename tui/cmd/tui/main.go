@@ -295,6 +295,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if tick := updated.syncUsageLimitTick(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
+		if c := updated.chat; c != nil && c.subs != nil && c.subs.peek == nil {
+			if previews := updated.loadVisibleSubHuddlePreviews(); previews != nil {
+				cmd = tea.Batch(cmd, previews)
+			}
+		}
 		if seen := updated.markVisibleReplySeen(); seen != nil {
 			return updated, tea.Batch(cmd, seen)
 		}
@@ -451,6 +456,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case chatSubHuddlesLoaded:
 		m.finishChatSubHuddles(msg)
+	case subHuddlePreviewLoaded:
+		if c := m.chat; c != nil && c.subs != nil && msg.page == c.subs.previewPage {
+			if c.subs.previews == nil {
+				c.subs.previews = make(map[string]historyPreview)
+			}
+			c.subs.previews[msg.uid] = msg.preview
+		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
 	case queueLoaded[[]queuePreview]:
