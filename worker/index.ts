@@ -11,7 +11,7 @@ import { createReadTool, createBashTool, createEditTool, createWriteTool } from 
 import { openSqliteStorage, openSqliteWorkspace } from "./sqlite.ts";
 import { PromptQueue } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
-import { historyPreview } from "./history.ts";
+import { historyPreviewWithMessagePresence } from "./history.ts";
 import { forkPoint } from "./fork.ts";
 import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
 
@@ -606,8 +606,8 @@ async function execute(command: Command): Promise<void> {
     }
     const huddle = huddles.get(command.huddleId);
     if (command.method === "history_preview") {
-      const preview = await readConversation(command.huddleId, command.projectUuid, historyPreview);
-      await emit({ id: command.id, ok: true, historyPreview: preview ?? {} });
+      const preview = await readConversation(command.huddleId, command.projectUuid, historyPreviewWithMessagePresence);
+      await emit({ id: command.id, ok: true, historyPreview: preview ?? { hasMessages: false } });
       return;
     }
     if (command.method === "tool_result") {

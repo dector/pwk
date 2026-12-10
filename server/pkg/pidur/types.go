@@ -51,9 +51,10 @@ type HistoryActivity struct {
 }
 
 type HistoryPreview struct {
-	First    *HistoryExcerpt  `json:"first,omitempty"`
-	Last     *HistoryExcerpt  `json:"last,omitempty"`
-	Activity *HistoryActivity `json:"activity,omitempty"`
+	First       *HistoryExcerpt  `json:"first,omitempty"`
+	Last        *HistoryExcerpt  `json:"last,omitempty"`
+	Activity    *HistoryActivity `json:"activity,omitempty"`
+	HasMessages *bool            `json:"hasMessages,omitempty"`
 }
 
 type ContextUsage struct {

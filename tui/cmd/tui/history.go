@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -26,9 +27,10 @@ type historyActivity struct {
 }
 
 type historyPreview struct {
-	First    *historyExcerpt  `json:"first"`
-	Last     *historyExcerpt  `json:"last"`
-	Activity *historyActivity `json:"activity"`
+	First       *historyExcerpt  `json:"first"`
+	Last        *historyExcerpt  `json:"last"`
+	Activity    *historyActivity `json:"activity"`
+	HasMessages *bool            `json:"hasMessages"`
 }
 
 type historySelection struct {
@@ -104,6 +106,41 @@ func fetchHistoryPreview(ctx context.Context, client *http.Client, endpoint stri
 		return fmt.Errorf("history preview: server returned %s", res.Status)
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(preview)
+}
+
+// Only huddles with drafts need a history check. Keep those requests bounded so
+// a large list or an unavailable worker cannot stall the startup screen.
+func (m model) checkDraftHistories(huddles []huddle, drafts map[string]string) {
+	var candidates []int
+	for i, h := range huddles {
+		if !h.unstarted() && m.includesHuddle(h) && strings.TrimSpace(drafts[h.UID]) != "" {
+			candidates = append(candidates, i)
+		}
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	var pending sync.WaitGroup
+	workers := min(4, len(candidates))
+	for worker := range workers {
+		pending.Go(func() {
+			for idx := worker; idx < len(candidates) && ctx.Err() == nil; idx += workers {
+				h := &huddles[candidates[idx]]
+				endpoint := m.serverURL + "/huddles/" + url.PathEscape(h.UID) + "/history-preview"
+				var preview historyPreview
+				if fetchHistoryPreview(ctx, m.client, endpoint, &preview) == nil {
+					h.hasMessages = preview.HasMessages
+					if h.hasMessages == nil {
+						// Older servers only expose excerpts and live activity.
+						h.hasMessages = new(preview.First != nil || preview.Last != nil || preview.Activity != nil)
+					}
+				}
+			}
+		})
+	}
+	pending.Wait()
 }
 
 func (m model) selectedHuddleWorking() bool {
@@ -297,6 +334,25 @@ func (h huddle) unstarted() bool {
 	return h.Lifecycle == "created" || h.Lifecycle == "preview"
 }
 
+func (h huddle) withoutMessages() bool {
+	if h.hasMessages != nil {
+		return !*h.hasMessages
+	}
+	return h.unstarted()
+}
+
+func (m model) needsDraftHistory(uid string) bool {
+	if strings.TrimSpace(m.historyDraftText(uid)) == "" {
+		return false
+	}
+	for _, h := range m.historyCandidates {
+		if h.UID == uid {
+			return h.hasMessages == nil && !h.unstarted()
+		}
+	}
+	return false
+}
+
 func (m model) visibleHistoryHuddles() []huddle {
 	var visible []huddle
 	for _, h := range m.historyCandidates {
@@ -305,7 +361,7 @@ func (m model) visibleHistoryHuddles() []huddle {
 			if !hasDraft {
 				continue
 			}
-		} else if hasDraft && h.unstarted() && !m.includeDraftOnly {
+		} else if hasDraft && h.withoutMessages() && !m.includeDraftOnly {
 			continue
 		}
 		if !m.inActiveView() || h.NeedsAttention || hasDraft {
@@ -642,7 +698,7 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			title = "[Headless] " + title
 		}
 		hasDraft := strings.TrimSpace(m.historyDraftText(item.UID)) != ""
-		if hasDraft && item.unstarted() {
+		if hasDraft && item.withoutMessages() {
 			title = "[Draft] " + title
 			hasDraft = false // The label replaces the draft marker for these rows.
 		}

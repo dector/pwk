@@ -23,15 +23,25 @@ function excerpt(content: string): string {
   return result;
 }
 
-// Read committed entries, not the live watch's bounded window or synthetic
-// user messages used for compaction and context resets.
 export async function historyPreview(storage: Storage, conversationId: ConversationId = ROOT_CONVERSATION_ID): Promise<HistoryPreview> {
-  if (!await storage.conversation(conversationId, context)) return {};
+  return (await readHistory(storage, conversationId)).preview;
+}
+
+export async function historyPreviewWithMessagePresence(storage: Storage, conversationId: ConversationId = ROOT_CONVERSATION_ID) {
+  const { preview, hasMessages } = await readHistory(storage, conversationId);
+  return { ...preview, hasMessages };
+}
+
+// Scan committed history. Excerpts omit synthetic prompts and non-text messages.
+async function readHistory(storage: Storage, conversationId: ConversationId): Promise<{ preview: HistoryPreview; hasMessages: boolean }> {
+  if (!await storage.conversation(conversationId, context)) return { preview: {}, hasMessages: false };
+  let hasMessages = false;
   async function find(first: boolean) {
     let cursor: Cursor | undefined;
     do {
       const page = await storage.scanEntries({ conversationId, order: first ? "ascending" : "descending" }, 16, cursor, context);
       for (const entry of page.items) {
+        hasMessages ||= entry.model?.some((model) => model.role === "user" || model.role === "assistant") ?? false;
         const role: Excerpt["role"] | undefined = UserEntry.is(entry) ? "user" : !first && AssistantEntry.is(entry) ? "assistant" : undefined;
         if (!role) continue;
         const message = entry.model?.find((model) => model.role === role);
@@ -43,5 +53,6 @@ export async function historyPreview(storage: Storage, conversationId: Conversat
   }
   const first = await find(true);
   const last = await find(false);
-  return { first: first?.excerpt, last: last?.id !== first?.id ? last?.excerpt : undefined };
+  const preview = { first: first?.excerpt, last: last?.id !== first?.id ? last?.excerpt : undefined };
+  return { preview, hasMessages };
 }

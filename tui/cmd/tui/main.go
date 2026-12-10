@@ -52,6 +52,7 @@ type huddle struct {
 	Notices        []systemNotice `json:"notices"`
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
+	hasMessages    *bool          // Known from a history preview or chat snapshot.
 }
 
 type huddlesLoaded struct {
@@ -137,6 +138,13 @@ func (m model) fetchHuddles() tea.Cmd {
 	} else if m.showCompleted {
 		endpoint += "?completed=true"
 	}
+	var openDrafts map[string]string
+	if !m.showArchived && !m.showCompleted {
+		openDrafts = make(map[string]string, len(m.drafts))
+		for uid, chat := range m.drafts {
+			openDrafts[uid] = chat.draft
+		}
+	}
 	return func() tea.Msg {
 		response, err := m.client.Get(endpoint)
 		if err != nil {
@@ -159,6 +167,17 @@ func (m model) fetchHuddles() tea.Cmd {
 		if err := json.Unmarshal(body, &huddles); err != nil {
 			return huddlesLoaded{err: fmt.Errorf("invalid huddle response: %w", err)}
 		}
+		if openDrafts != nil {
+			drafts, _ := m.draftStore.index()
+			if drafts == nil {
+				drafts = openDrafts
+			} else {
+				for uid, draft := range openDrafts {
+					drafts[uid] = draft
+				}
+			}
+			m.checkDraftHistories(huddles, drafts)
+		}
 		return huddlesLoaded{huddles: huddles}
 	}
 }
@@ -180,10 +199,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if result, ok := msg.(draftSyncResult); ok {
+		uid := result.job.uid
+		before := m.historyDraftText(uid)
 		m.finishDraftSync(result)
-		if m.chat == nil && m.err == nil && !m.loading && m.inCurrentHistory() && m.applyHistoryFilter() {
-			cmd := m.loadHistorySelection()
-			return m, cmd
+		if m.chat == nil && m.err == nil && !m.loading && m.inCurrentHistory() {
+			if before != m.historyDraftText(uid) && m.needsDraftHistory(uid) {
+				return m.refreshHistory()
+			}
+			if m.applyHistoryFilter() {
+				cmd := m.loadHistorySelection()
+				return m, cmd
+			}
 		}
 		return m, nil
 	}

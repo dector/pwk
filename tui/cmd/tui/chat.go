@@ -448,7 +448,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
 				for i := range huddles {
 					if huddles[i].UID == e.Huddle.UID {
+						presence := huddles[i].hasMessages
 						huddles[i] = e.Huddle
+						huddles[i].hasMessages = presence
 						break
 					}
 				}
@@ -815,6 +817,12 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "ctrl+q":
 		if c.ready {
+			for i, h := range m.historyCandidates {
+				if h.UID == c.huddle.UID {
+					m.historyCandidates[i].hasMessages = new(len(c.state.Messages) != 0)
+					break
+				}
+			}
 			// Use the latest chat snapshot until the huddle list polls again.
 			if m.workingHuddles == nil {
 				m.workingHuddles = make(map[string]bool)
@@ -836,7 +844,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.closeQueue()
 		c.disconnect()
 		m.chat = nil
-		if m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty || m.inActiveView() {
+		if m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty || m.inActiveView() || m.needsDraftHistory(c.huddle.UID) {
 			return m.refreshHistory()
 		}
 		if m.inCurrentHistory() && m.err == nil && !m.loading {
