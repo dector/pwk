@@ -121,6 +121,8 @@ type model struct {
 	failedHuddles      map[string]bool
 	queuedPrompts      map[string]int
 
+	sidebarWidthPreference int
+
 	rateLimitTickPending  bool
 	usageLimitTickPending bool
 }

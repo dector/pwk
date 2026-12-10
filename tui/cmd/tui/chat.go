@@ -1129,7 +1129,7 @@ func (c *chatScreen) sessionUsageLabel() string {
 	return label
 }
 
-func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom int) []string {
+func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueWidth int) []string {
 	hidden := sidebarMetadataHideOrder[:max(0, len(sidebarMetadataHideOrder)-fieldRoom)]
 	var rows []string
 	appendField := func(label, value string, labelStyle func(string) string) {
@@ -1139,8 +1139,8 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom int) []
 		if value == "" {
 			value = "—"
 		}
-		value = ansi.Truncate(plain(value), sidebarValueWidth, "…")
-		padding := strings.Repeat(" ", sidebarValueWidth-ansi.StringWidth(value))
+		value = ansi.Truncate(plain(value), valueWidth, "…")
+		padding := strings.Repeat(" ", valueWidth-ansi.StringWidth(value))
 		rows = append(rows, padding+s.metadataValue(value)+" "+labelStyle(label))
 	}
 	var skills string
@@ -1307,10 +1307,11 @@ func (m model) chatView() tea.View {
 	fullPanel := !c.timeline && (c.showInfo || c.showHelp || c.showTools)
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
+	sidebarWidth := m.sidebarWidth()
 	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
 	var sidebar []string
 	if sidebarVisible {
-		mainWidth -= huddleSidebarWidth + huddleSidebarGap
+		mainWidth -= sidebarWidth + huddleSidebarGap
 		sidebar = m.sidebarRows(s, footer, room)
 	}
 
@@ -1411,7 +1412,7 @@ func (m model) chatView() tea.View {
 				if s.styled && strings.IndexByte(line, ansi.ESC) >= 0 && !strings.HasSuffix(line, ansi.ResetStyle) {
 					line += ansi.ResetStyle
 				}
-				line += strings.Repeat(" ", padding) + ansi.Truncate(sidebarLine, huddleSidebarWidth, "…")
+				line += strings.Repeat(" ", padding) + ansi.Truncate(sidebarLine, sidebarWidth, "…")
 			}
 		}
 		s.line(line)

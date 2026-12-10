@@ -97,8 +97,9 @@ func (m model) perchFantail(content string, composer composerViewport, sidebarVi
 	top := composer.y - fantailRows
 	left := m.width - fantailWidth
 	if sidebarVisible {
-		sidebarLeft := m.width - huddleSidebarWidth
-		left = sidebarLeft + 2*huddleSidebarWidth/3 - fantailWidth/2
+		width := m.sidebarWidth()
+		sidebarLeft := m.width - width
+		left = sidebarLeft + 2*width/3 - fantailWidth/2
 	}
 	lines := strings.Split(content, "\n")
 	buffer := uv.NewScreenBuffer(m.width, perchRows)

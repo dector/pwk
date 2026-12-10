@@ -11,20 +11,18 @@ import (
 )
 
 const (
-	sidebarMinimumWidth = 75
-	sidebarSkillsLabel  = "Skills"
-	sidebarValueWidth   = huddleSidebarWidth - 1 - len("Context") // Longest metadata label.
-	sidebarTitleGap     = 1
-	sidebarTitleLeft    = 2
-	sidebarTitleRight   = 1
-	sidebarTitleWidth   = huddleSidebarWidth - sidebarTitleLeft - sidebarTitleRight
-	sidebarGitHeight    = 3
-	sidebarButton       = "[*-*]"
-	sidebarButtonInset  = (huddleSidebarWidth - len(sidebarButton)) / 2
-	sidebarMenuButton   = "[Menu]"
-	sidebarMenuInset    = (huddleSidebarWidth - len(sidebarMenuButton)) / 2
-	sidebarDialogOK     = "[OK]"
-	sidebarDialogWidth  = 12
+	sidebarMinimumWidth  = 75
+	sidebarMinPanelWidth = 20
+	sidebarMinChatWidth  = sidebarMinimumWidth - huddleSidebarWidth - huddleSidebarGap
+	sidebarSkillsLabel   = "Skills"
+	sidebarTitleGap      = 1
+	sidebarTitleLeft     = 2
+	sidebarTitleRight    = 1
+	sidebarGitHeight     = 3
+	sidebarButton        = "[*-*]"
+	sidebarMenuButton    = "[Menu]"
+	sidebarDialogOK      = "[OK]"
+	sidebarDialogWidth   = 12
 )
 
 // First to hide when space runs out, independent of display order.
@@ -45,15 +43,15 @@ var sidebarTitleDimStyle = ansi.NewStyle(1).
 	ForegroundColor(ansi.RGBColor{R: 16, G: 11, B: 5}).
 	BackgroundColor(ansi.RGBColor{R: 145, G: 121, B: 79})
 
-func sidebarTitle(title string, room int) []string {
+func sidebarTitle(title string, room, width int) []string {
 	title = strings.TrimSpace(plain(title))
 	if title == "" {
 		title = "Untitled huddle"
 	}
-	lines := strings.Split(ansi.Wrap(title, sidebarTitleWidth, ""), "\n")
+	lines := strings.Split(ansi.Wrap(title, width, ""), "\n")
 	if limit := min(2, room); len(lines) > limit {
 		lines = lines[:limit]
-		lines[limit-1] = strings.TrimSpace(ansi.Truncate(lines[limit-1], sidebarTitleWidth-1, "")) + "…"
+		lines[limit-1] = strings.TrimSpace(ansi.Truncate(lines[limit-1], width-1, "")) + "…"
 	}
 	return lines
 }
@@ -72,9 +70,9 @@ func (c *chatScreen) sidebarDraftIndicator(s *screen) string {
 	}
 }
 
-func (c *chatScreen) sidebarTitleLine(s *screen, title string, top, dim bool) string {
-	title = ansi.Truncate(title, sidebarTitleWidth, "…")
-	padding := (sidebarTitleWidth - ansi.StringWidth(title)) / 2
+func (c *chatScreen) sidebarTitleLine(s *screen, title string, width int, top, dim bool) string {
+	title = ansi.Truncate(title, width, "…")
+	padding := (width - ansi.StringWidth(title)) / 2
 	band := strings.Repeat(" ", padding) + title
 	var indicator string
 	if top {
@@ -83,7 +81,7 @@ func (c *chatScreen) sidebarTitleLine(s *screen, title string, top, dim bool) st
 	indicatorWidth := ansi.StringWidth(indicator)
 	// Keep the indicator flush right without breaking the gold band behind it.
 	overlap := max(0, indicatorWidth-sidebarTitleRight)
-	space := sidebarTitleWidth - overlap
+	space := width - overlap
 	band = ansi.Truncate(band, space, "")
 	band += strings.Repeat(" ", space-ansi.StringWidth(band))
 	if overlap > 0 {
@@ -100,12 +98,12 @@ func (c *chatScreen) sidebarTitleLine(s *screen, title string, top, dim bool) st
 	return strings.Repeat(" ", sidebarTitleLeft) + band + right
 }
 
-func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
+func (c *chatScreen) sidebarFooter(room, width int) sidebarFooter {
 	f := sidebarFooter{buttonRow: room - 1, modelRow: room - 1}
 	if room <= 0 {
 		return f
 	}
-	f.title = sidebarTitle(c.huddle.Title, room)
+	f.title = sidebarTitle(c.huddle.Title, room, width-sidebarTitleLeft-sidebarTitleRight)
 	topRows := len(f.title) + sidebarTitleGap
 	if topRows >= room {
 		f.buttonRow = -1
@@ -115,7 +113,7 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 	// regardless of focus so the stats don't jump.
 	bottom := room
 	if bottom >= topRows+2 {
-		f.model = sidebarModelLabel(c.huddle.Config)
+		f.model = sidebarModelLabel(c.huddle.Config, width)
 		if f.model != "" {
 			bottom--
 		}
@@ -128,7 +126,7 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 		}
 	}
 	if f.model != "" && bottom >= topRows+2 {
-		if usage := c.sessionUsageLabel(); usage != "" && ansi.StringWidth(usage) <= huddleSidebarWidth {
+		if usage := c.sessionUsageLabel(); usage != "" && ansi.StringWidth(usage) <= width {
 			f.usage = usage
 			bottom--
 		}
@@ -152,7 +150,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 	if !sidebarVisible {
 		return sidebarFooter{}, perch
 	}
-	footer := m.chat.sidebarFooter(room)
+	footer := m.chat.sidebarFooter(room, m.sidebarWidth())
 	limitRows := len(m.chat.visibleRateLimits(time.Now()))
 	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - len(sidebarMetadataHideOrder) - limitRows
 	shift := 0
@@ -174,41 +172,43 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 
 func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 	c := m.chat
+	width := m.sidebarWidth()
+	valueWidth := width - 1 - len("Context") // Longest metadata label.
 	metadataTop := len(footer.title) + sidebarTitleGap
 	metadataRoom := max(0, footer.buttonRow-metadataTop)
-	limits := c.sidebarRateLimitRows(s, time.Now())
+	limits := c.sidebarRateLimitRows(s, time.Now(), valueWidth)
 	limits = limits[:min(metadataRoom, len(limits))]
-	metadata := c.huddleSidebar(s, limits, metadataRoom-len(limits))
+	metadata := c.huddleSidebar(s, limits, metadataRoom-len(limits), valueWidth)
 	var git [sidebarGitHeight]string
 	if footer.hasGit {
-		git = c.git.stats.sidebarRows(s)
+		git = c.git.stats.sidebarRows(s, width)
 	}
 	rows := make([]string, room)
 	for row := range rows {
 		metadataRow := row - metadataTop
 		switch {
 		case row < len(footer.title):
-			rows[row] = c.sidebarTitleLine(s, footer.title[row], row == 0, m.terminalBlurred)
+			rows[row] = c.sidebarTitleLine(s, footer.title[row], width-sidebarTitleLeft-sidebarTitleRight, row == 0, m.terminalBlurred)
 		case metadataRow < 0:
 			// Blank line after the title.
 		case c.sidebarFocused && row == footer.buttonRow:
 			if m.sidebarExclusive() {
-				rows[row] = strings.Repeat(" ", sidebarMenuInset) + s.paint(sidebarMenuButton, 7)
+				rows[row] = strings.Repeat(" ", (width-len(sidebarMenuButton))/2) + s.paint(sidebarMenuButton, 7)
 			} else {
-				rows[row] = strings.Repeat(" ", sidebarButtonInset) + s.paint(sidebarButton, 7)
+				rows[row] = strings.Repeat(" ", (width-len(sidebarButton))/2) + s.paint(sidebarButton, 7)
 			}
 		case footer.hasGit && row >= footer.gitTop && row < footer.gitTop+len(git):
 			rows[row] = git[row-footer.gitTop]
 		case footer.usage != "" && row == footer.modelRow-1:
-			if width := ansi.StringWidth(footer.usage); width <= s.width {
-				rows[row] = strings.Repeat(" ", huddleSidebarWidth-width) + s.metadataValue(footer.usage)
+			if usageWidth := ansi.StringWidth(footer.usage); usageWidth <= s.width {
+				rows[row] = strings.Repeat(" ", width-usageWidth) + s.metadataValue(footer.usage)
 			}
 		case footer.model != "" && row == footer.modelRow:
-			padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
+			padding := width - ansi.StringWidth(footer.model)
 			rows[row] = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
 		case footer.counts != "" && row == footer.modelRow+1:
-			label := ansi.Truncate(footer.counts, huddleSidebarWidth, "…")
-			padding := huddleSidebarWidth - ansi.StringWidth(label)
+			label := ansi.Truncate(footer.counts, width, "…")
+			padding := width - ansi.StringWidth(label)
 			rows[row] = strings.Repeat(" ", padding) + s.metadataValue(label)
 		case metadataRow < len(metadata):
 			rows[row] = metadata[metadataRow]
@@ -224,16 +224,18 @@ func (m model) sidebarExclusive() bool {
 func (m model) exclusiveSidebarLayout() (room, left, clip int) {
 	// Leave the last row for the shortcut back to chat.
 	room = max(0, m.height-1)
-	left = max(0, (m.width-huddleSidebarWidth)/2)
-	clip = max(0, (huddleSidebarWidth-m.width)/2)
+	width := m.sidebarWidth()
+	left = max(0, (m.width-width)/2)
+	clip = max(0, (width-m.width)/2)
 	return
 }
 
 func (m model) renderExclusiveSidebar(s *screen) tea.View {
 	room, left, clip := m.exclusiveSidebarLayout()
-	footer := m.chat.sidebarFooter(room)
+	width := m.sidebarWidth()
+	footer := m.chat.sidebarFooter(room, width)
 	for row, line := range m.sidebarRows(s, footer, room) {
-		if s.width < huddleSidebarWidth {
+		if s.width < width {
 			if row < len(footer.title) || row == footer.buttonRow {
 				line = ansi.TruncateLeft(line, clip, "")
 			} else {
@@ -266,7 +268,7 @@ func (c *chatScreen) sidebarCountsLabel() string {
 	return strings.Join(counts, " · ")
 }
 
-func sidebarModelLabel(config *huddleConfig) string {
+func sidebarModelLabel(config *huddleConfig, width int) string {
 	if config == nil {
 		return ""
 	}
@@ -282,7 +284,7 @@ func sidebarModelLabel(config *huddleConfig) string {
 	if level := strings.TrimSpace(plain(config.ThinkingLevel)); level != "" {
 		reasoning = " · " + level
 	}
-	width := huddleSidebarWidth - ansi.StringWidth(composerModelIcon)
+	width -= ansi.StringWidth(composerModelIcon)
 	if ansi.StringWidth(name+reasoning) <= width {
 		return composerModelIcon + name + reasoning
 	}
@@ -305,6 +307,33 @@ func (m model) sidebarVisible(room int) bool {
 
 func (c *chatScreen) blurSidebar() {
 	c.sidebarFocused, c.sidebarDialog = false, false
+}
+
+func (m model) maxSidebarWidth() int {
+	if m.width < sidebarMinimumWidth {
+		// The exclusive panel can use the whole terminal. Keep its default
+		// width on very narrow screens, where it is already clipped.
+		return max(huddleSidebarWidth, m.width)
+	}
+	return m.width - sidebarMinChatWidth - huddleSidebarGap
+}
+
+func (m model) sidebarWidth() int {
+	width := m.sidebarWidthPreference
+	if width == 0 {
+		width = huddleSidebarWidth
+	}
+	return min(width, m.maxSidebarWidth())
+}
+
+func resizeChatSidebar(delta int) func(*model) tea.Cmd {
+	return func(m *model) tea.Cmd {
+		width := m.sidebarWidth()
+		if resized := clamp(width+delta, sidebarMinPanelWidth, m.maxSidebarWidth()); resized != width {
+			m.sidebarWidthPreference = resized
+		}
+		return nil
+	}
 }
 
 func toggleChatSidebar(m *model) tea.Cmd {
@@ -383,10 +412,11 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 		}
 		return
 	}
+	width := m.sidebarWidth()
 	if m.sidebarExclusive() {
 		room, left, clip := m.exclusiveSidebarLayout()
-		x := left + sidebarMenuInset - clip
-		if msg.Y >= 0 && msg.Y == c.sidebarFooter(room).buttonRow && msg.X >= x && msg.X < x+len(sidebarMenuButton) {
+		x := left + (width-len(sidebarMenuButton))/2 - clip
+		if msg.Y >= 0 && msg.Y == c.sidebarFooter(room, width).buttonRow && msg.X >= x && msg.X < x+len(sidebarMenuButton) {
 			c.openChatPalette()
 		}
 		return
@@ -394,7 +424,7 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 	room, composer := m.chatLayout()
 	sidebarVisible := m.sidebarVisible(room)
 	footer, _ := m.chatSidebarFooter(room, composer, sidebarVisible)
-	x := m.width - huddleSidebarWidth + sidebarButtonInset
+	x := m.width - width + (width-len(sidebarButton))/2
 	if sidebarVisible && msg.Y == footer.buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
 		c.sidebarDialog = true
 	}

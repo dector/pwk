@@ -64,8 +64,7 @@ func rateLimitCountdown(remaining time.Duration) string {
 	}
 }
 
-func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time) []string {
-	const barWidth = 10
+func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time, valueWidth int) []string {
 	windows := c.visibleRateLimits(now)
 	countdowns := make([]string, len(windows))
 	var countdownWidth int
@@ -81,17 +80,26 @@ func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time) []string {
 		}
 		return ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: gray, G: gray, B: gray}).Styled(text)
 	}
+	const percentWidth = len("100%")
+	barRoom := valueWidth - percentWidth
+	if countdownWidth > 0 {
+		barRoom -= 1 + countdownWidth
+	}
+	barWidth := clamp(barRoom-1, 0, 10)
 	var rows []string
 	for i, window := range windows {
-		filled := int(math.Round(window.UsedPercent * barWidth / 100))
+		filled := int(math.Round(window.UsedPercent * float64(barWidth) / 100))
 		bar := paint(strings.Repeat("▒", filled), 148) + paint(strings.Repeat("░", barWidth-filled), 96)
 		percent := paint(fmt.Sprintf("%3.0f%%", window.UsedPercent), 148)
-		value := bar + " " + percent
+		value := percent
+		if barWidth > 0 {
+			value = bar + " " + value
+		}
 		if countdownWidth > 0 {
 			value += " " + paint(fmt.Sprintf("%*s", countdownWidth, countdowns[i]), 148)
 		}
 		label := s.muted(rateLimitWindowLabel(window.WindowMinutes))
-		rows = append(rows, strings.Repeat(" ", sidebarValueWidth-ansi.StringWidth(value))+value+" "+label)
+		rows = append(rows, strings.Repeat(" ", valueWidth-ansi.StringWidth(value))+value+" "+label)
 	}
 	return rows
 }

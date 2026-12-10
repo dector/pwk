@@ -62,7 +62,7 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	room, _ := m.chatLayout()
 	width := max(1, m.width)
 	if m.sidebarVisible(room) {
-		width -= huddleSidebarWidth + huddleSidebarGap
+		width -= m.sidebarWidth() + huddleSidebarGap
 	}
 	c.markdown.prepare(width, terminalStylesEnabled(), len(c.state.Messages))
 	count := c.timelineMessageCount()

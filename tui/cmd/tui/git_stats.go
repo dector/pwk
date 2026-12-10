@@ -136,7 +136,7 @@ func (g *gitStats) hasSidebarStats() bool {
 	return g != nil && g.Sidebar != nil
 }
 
-func (g *gitStats) sidebarRows(s *screen) [sidebarGitHeight]string {
+func (g *gitStats) sidebarRows(s *screen, panelWidth int) [sidebarGitHeight]string {
 	const branchIcon = ""
 	var divergence string
 	if g.Ahead != nil && *g.Ahead > 0 {
@@ -146,11 +146,13 @@ func (g *gitStats) sidebarRows(s *screen) [sidebarGitHeight]string {
 		divergence += " " + s.paint("↓"+sidebarCount(*g.Behind, 7), 91)
 	}
 	branch := plain(g.Sidebar.Branch)
-	if branch != "" {
-		branch = " " + middleEllipsis(branch, huddleSidebarWidth-1-ansi.StringWidth(branchIcon+divergence))
+	if room := panelWidth - 1 - ansi.StringWidth(branchIcon+divergence); branch != "" && room > 0 {
+		branch = " " + middleEllipsis(branch, room)
+	} else {
+		branch = ""
 	}
 	branchLine := s.muted(branchIcon+branch) + divergence
-	branchLine = strings.Repeat(" ", huddleSidebarWidth-ansi.StringWidth(branchLine)) + branchLine
+	branchLine = strings.Repeat(" ", panelWidth-ansi.StringWidth(branchLine)) + branchLine
 
 	const labelWidth = len("Files")
 	const labelGap = "  "
@@ -178,11 +180,13 @@ func (g *gitStats) sidebarRows(s *screen) [sidebarGitHeight]string {
 		columns = [3]int{max(len(files[0].text), len(lines[0].text)), max(len(files[1].text), len(lines[1].text)), len(files[2].text)}
 		width = columns[0] + columns[1] + columns[2] + 2 // Two spaces between the three columns.
 	}
-	measure(huddleSidebarWidth)
-	if labelWidth+len(labelGap)+width > huddleSidebarWidth {
-		measure(5)
+	countRoom := panelWidth - labelWidth - len(labelGap)
+	measure(countRoom)
+	if width > countRoom {
+		// Each column also needs a sign, plus two spaces between columns.
+		measure(min(5, (countRoom-5)/3))
 	}
-	indent := strings.Repeat(" ", huddleSidebarWidth-labelWidth-len(labelGap)-width)
+	indent := strings.Repeat(" ", countRoom-width)
 	row := func(label string, counts []styledCount) string {
 		out := indent + s.muted(label) + labelGap
 		for i, count := range counts {
