@@ -13,7 +13,7 @@ type chatAction struct {
 	submenu              *chatPaletteLevel
 	buildSubmenu         func(userConfig) *chatPaletteLevel
 	run                  func(*model) tea.Cmd
-	available            func(*chatScreen) bool
+	available            func(*chatScreen) bool // When set, the action requires an open chat.
 }
 
 type chatPaletteLevel struct {
@@ -94,7 +94,7 @@ func (p *chatPalette) items() []chatAction {
 	query := strings.ToLower(strings.TrimSpace(p.query))
 	var matches []chatAction
 	for _, item := range p.level().items {
-		if item.available != nil && !item.available(p.chat) {
+		if item.available != nil && (p.chat == nil || !item.available(p.chat)) {
 			continue
 		}
 		if strings.Contains(strings.ToLower(item.label), query) {

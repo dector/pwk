@@ -10,7 +10,7 @@ import (
 )
 
 var blackoutMenu = chatPaletteLevel{items: []chatAction{
-	{label: "Go", hotkey: "g", submenu: &chatGoActions},
+	{label: "Go", hotkey: "g", submenu: &chatPaletteLevel{section: "Go", items: []chatAction{blackoutAction}}},
 }}
 
 var blackoutBackground = ansi.RGBColor{R: 7, G: 8, B: 11}
