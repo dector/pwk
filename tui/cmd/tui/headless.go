@@ -16,40 +16,102 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-func runHeadless(client *http.Client, serverURL, preset, prompt string) error {
-	if fields := strings.Fields(prompt); len(fields) > 0 && fields[0] == "/mode" {
-		return errors.New("-p takes a prompt, not the /mode command")
+type headlessOutput struct {
+	OK       bool                 `json:"ok"`
+	HuddleID string               `json:"huddle_id,omitempty"`
+	Reply    *string              `json:"reply,omitempty"`
+	Error    *headlessOutputError `json:"error,omitempty"`
+}
+
+type headlessOutputError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Keep the original error for the exit status without printing it twice.
+type reportedHeadlessError struct{ error }
+
+func (e reportedHeadlessError) Unwrap() error { return e.error }
+
+type headlessRunError struct {
+	code string
+	error
+}
+
+func (e headlessRunError) Unwrap() error { return e.error }
+
+func runHeadlessCommand(prompt string, jsonOutput bool) error {
+	uid, reply, err := runHeadless(prompt)
+	if jsonOutput {
+		output := headlessOutput{OK: err == nil, HuddleID: uid}
+		if err == nil {
+			output.Reply = &reply
+		} else {
+			code := "run_failed"
+			var failure headlessRunError
+			if errors.Is(err, context.Canceled) {
+				code = "interrupted"
+			} else if errors.As(err, &failure) {
+				code = failure.code
+			}
+			output.Error = &headlessOutputError{Code: code, Message: err.Error()}
+		}
+		if writeErr := json.NewEncoder(os.Stdout).Encode(output); writeErr != nil {
+			return fmt.Errorf("write JSON result: %w", writeErr)
+		}
+		if err != nil {
+			return reportedHeadlessError{err}
+		}
+		return nil
 	}
-	submit := command{Type: "submit", RequestID: newRequestID(), Content: prompt}
-	payload, err := json.Marshal(submit)
 	if err != nil {
+		if uid != "" {
+			return fmt.Errorf("headless huddle %s: %w", uid, err)
+		}
 		return err
-	}
-	if len(payload) > 64<<10 {
-		return errors.New("prompt exceeds the 64 KiB message limit")
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	cwd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("get working directory: %w", err)
-	}
-	h, err := postHuddle(ctx, client, serverURL, createHuddleRequest{CWD: cwd, Preset: preset, Headless: true})
-	if err != nil {
-		return fmt.Errorf("create headless huddle: %w", err)
-	}
-	if h.UID == "" {
-		return errors.New("server did not return a huddle ID")
-	}
-	reply, err := headlessReply(ctx, client, huddleSocketURL(serverURL, h.UID), submit.RequestID, payload)
-	if err != nil {
-		return fmt.Errorf("headless huddle %s: %w", h.UID, err)
 	}
 	if reply != "" && !strings.HasSuffix(reply, "\n") {
 		reply += "\n"
 	}
 	_, err = fmt.Fprint(os.Stdout, reply)
 	return err
+}
+
+func runHeadless(prompt string) (string, string, error) {
+	fields := strings.Fields(prompt)
+	if len(fields) == 0 {
+		return "", "", headlessRunError{"invalid_prompt", errors.New("-p requires a non-empty prompt")}
+	}
+	serverURL, config, client, err := loadClientConfig()
+	if err != nil {
+		return "", "", headlessRunError{"configuration_error", err}
+	}
+	if fields[0] == "/mode" {
+		return "", "", headlessRunError{"invalid_prompt", errors.New("-p takes a prompt, not the /mode command")}
+	}
+	submit := command{Type: "submit", RequestID: newRequestID(), Content: prompt}
+	payload, err := json.Marshal(submit)
+	if err != nil {
+		return "", "", headlessRunError{"invalid_prompt", err}
+	}
+	if len(payload) > 64<<10 {
+		return "", "", headlessRunError{"invalid_prompt", errors.New("prompt exceeds the 64 KiB message limit")}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", "", headlessRunError{"create_failed", fmt.Errorf("get working directory: %w", err)}
+	}
+	h, err := postHuddle(ctx, client, serverURL, createHuddleRequest{CWD: cwd, Preset: config.DefaultPreset, Headless: true})
+	if err != nil {
+		return "", "", headlessRunError{"create_failed", fmt.Errorf("create headless huddle: %w", err)}
+	}
+	if h.UID == "" {
+		return "", "", headlessRunError{"create_failed", errors.New("server did not return a huddle ID")}
+	}
+	reply, err := headlessReply(ctx, client, huddleSocketURL(serverURL, h.UID), submit.RequestID, payload)
+	return h.UID, reply, err
 }
 
 func headlessReply(ctx context.Context, client *http.Client, endpoint, requestID string, payload []byte) (string, error) {

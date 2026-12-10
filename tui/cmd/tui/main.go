@@ -782,32 +782,23 @@ func run() error {
 		return nil
 	}
 
-	var prompt string
-	if len(os.Args) > 1 {
-		if len(os.Args) != 3 || os.Args[1] != "-p" {
-			return fmt.Errorf("usage: %s [-p PROMPT | +init]", os.Args[0])
+	args := os.Args[1:]
+	if len(args) > 0 {
+		var jsonOutput bool
+		if len(args) == 3 && args[0] == "-p" && args[2] == "--json" {
+			jsonOutput, args = true, args[:2]
+		} else if len(args) == 3 && args[0] == "--json" && args[1] == "-p" {
+			jsonOutput, args = true, args[1:]
 		}
-		prompt = os.Args[2]
-		if strings.TrimSpace(prompt) == "" {
-			return fmt.Errorf("-p requires a non-empty prompt")
+		if len(args) != 2 || args[0] != "-p" {
+			return fmt.Errorf("usage: %s [-p PROMPT [--json] | +init]", os.Args[0])
 		}
+		return runHeadlessCommand(args[1], jsonOutput)
 	}
 
-	serverURL := strings.TrimRight(os.Getenv("SERVER_URL"), "/")
-	if serverURL == "" {
-		serverURL = "http://localhost:10789"
-	}
-	u, err := url.Parse(serverURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("SERVER_URL must be an HTTP(S) URL without a query or fragment")
-	}
-	config, err := loadUserConfig()
+	serverURL, config, client, err := loadClientConfig()
 	if err != nil {
 		return err
-	}
-	client := &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}}
-	if prompt != "" {
-		return runHeadless(client, serverURL, config.DefaultPreset, prompt)
 	}
 	store, err := newDraftStore(serverURL)
 	if err != nil {
@@ -843,9 +834,29 @@ func run() error {
 	return err
 }
 
+func loadClientConfig() (string, userConfig, *http.Client, error) {
+	serverURL := strings.TrimRight(os.Getenv("SERVER_URL"), "/")
+	if serverURL == "" {
+		serverURL = "http://localhost:10789"
+	}
+	u, err := url.Parse(serverURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", userConfig{}, nil, fmt.Errorf("SERVER_URL must be an HTTP(S) URL without a query or fragment")
+	}
+	config, err := loadUserConfig()
+	if err != nil {
+		return "", userConfig{}, nil, err
+	}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}}
+	return serverURL, config, client, nil
+}
+
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		var reported reportedHeadlessError
+		if !errors.As(err, &reported) {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		if errors.Is(err, context.Canceled) {
 			os.Exit(130)
 		}
