@@ -55,6 +55,14 @@ type queueSummary struct {
 	AutoAdvance bool `json:"autoAdvance"`
 }
 
+type scrollMode uint8
+
+const (
+	autoScroll scrollMode = iota // The zero value keeps the existing transcript behavior.
+	follow                       // Reserved.
+	fixed                        // Reserved.
+)
+
 type chatScreen struct {
 	huddle            huddle
 	motto             string
@@ -65,7 +73,8 @@ type chatScreen struct {
 	draftReview       *draftReview
 	recoveryCopy      *string
 	cursor            int
-	scroll            int
+	scroll            int // Offset from the bottom of the transcript.
+	scrollMode        scrollMode
 	jumpToTop         bool
 	jumpToLatest      bool
 	timeline          bool

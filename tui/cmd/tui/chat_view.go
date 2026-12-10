@@ -347,7 +347,7 @@ func (m model) chatView() tea.View {
 	}
 	if showTranscript && fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
-	} else if showTranscript && !c.timeline {
+	} else if showTranscript && !c.timeline && c.scrollMode == autoScroll {
 		maxScroll := max(0, len(lines)-transcriptRoom)
 		if c.jumpToTop {
 			c.scroll = maxScroll
