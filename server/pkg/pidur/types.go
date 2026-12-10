@@ -7,6 +7,7 @@ import (
 
 type Message struct {
 	ID             string     `json:"id"`
+	ForkEntryID    string     `json:"forkEntryId,omitempty"`
 	Role           string     `json:"role"`
 	Content        string     `json:"content"`
 	Thinking       string     `json:"thinking,omitempty"`

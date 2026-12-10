@@ -26,6 +26,8 @@ type command struct {
 	Content         string            `json:"content,omitempty"`
 	RequestID       string            `json:"requestId,omitempty"`
 	EntryID         string            `json:"entryId,omitempty"`
+	Role            string            `json:"role,omitempty"`
+	DestinationID   string            `json:"destinationId,omitempty"`
 	Private         bool              `json:"private,omitempty"`
 	ProjectUUID     string            `json:"projectUuid,omitempty"`
 	RecoveryConfigs map[string]Config `json:"recoveryConfigs,omitempty"`
@@ -43,6 +45,7 @@ type reply struct {
 	ToolResult      *ToolResult     `json:"toolResult"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
 	ShellResult     *string         `json:"shellResult"`
+	ForkDraft       *string         `json:"forkDraft"`
 	RecoveryHuddles []string        `json:"recoveryHuddles"`
 	ProjectUUID     string          `json:"projectUuid"`
 }
@@ -690,6 +693,24 @@ func (w *Worker) ToolResult(ctx context.Context, id string, config Config, entry
 		}
 	}
 	return *r.ToolResult, nil
+}
+
+// Fork works against committed project history without activating either huddle.
+func (w *Worker) Fork(ctx context.Context, source, destination string, config Config, entryID, role string) (string, error) {
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	r, err := w.call(ctx, p, command{Method: "fork", HuddleID: source, DestinationID: destination, Config: &config, EntryID: entryID, Role: role})
+	if err != nil {
+		return "", err
+	}
+	if r.ForkDraft == nil || (role == "user" && *r.ForkDraft == "") || (role == "assistant" && *r.ForkDraft != "") {
+		return "", &Error{"engine_error", "worker returned an invalid fork draft"}
+	}
+	return *r.ForkDraft, nil
 }
 
 // HistoryPreview does not activate a huddle: browsing must not resume work.

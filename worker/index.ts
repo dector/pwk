@@ -2,7 +2,7 @@ import { mkdir, stat } from "node:fs/promises";
 import { resolve, join, isAbsolute } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { OutputBuffer } from "@earendil-works/chord/output";
-import { Harness, createRegistry, configure as configureAgent, defineDoc, LiveDoc, InboxDoc, ROOT_CONVERSATION_ID, ConversationBusy, ConversationIdle, type Conversation, type ConversationId, type ConversationWatch, type EntryId, type Storage } from "@earendil-works/pi-durable";
+import { Harness, createRegistry, configure as configureAgent, defineDoc, LiveDoc, InboxDoc, ROOT_CONVERSATION_ID, ConversationBusy, ConversationIdle, type Conversation, type ConversationCreateOptions, type ConversationId, type ConversationWatch, type EntryId, type Storage } from "@earendil-works/pi-durable";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -11,6 +11,7 @@ import { createReadTool, createBashTool, createEditTool, createWriteTool } from 
 import { openSqliteStorage } from "./sqlite.ts";
 import { discoverWorkerProvider, defaultModelConfig, providerId, ProviderConfigurationError } from "./provider.ts";
 import { historyPreview } from "./history.ts";
+import { forkPoint } from "./fork.ts";
 import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
@@ -55,7 +56,7 @@ type Config = {
 };
 type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork";
   private?: boolean;
   huddleId: string;
   cwd?: string;
@@ -63,6 +64,8 @@ type Command = {
   content?: string;
   requestId?: string;
   entryId?: string;
+  role?: "user" | "assistant";
+  destinationId?: string;
   projectUuid?: string;
   recoveryConfigs?: Record<string, unknown>;
 };
@@ -132,7 +135,7 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const { model } = huddle.config;
   const contextWindow = huddle.workspace.models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
-  huddle.state = snapshot(view, usage);
+  huddle.state = snapshot(view, usage, Boolean(huddle.config.project_uuid));
   if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
   if (huddle.state.error) huddle.state.error = safeError(new Error(huddle.state.error));
   await emit({ event: "state", huddleId, projectUuid: huddle.config.project_uuid, state: huddle.state });
@@ -174,14 +177,11 @@ async function openWorkspace(huddleId: string, config: Config): Promise<Workspac
   }
 }
 
-async function openHuddle(workspace: Workspace, id: string, config: Config): Promise<Huddle> {
-  const { harness } = workspace;
-  // Durable checkpoints reference this stable internal identity. The public
-  // config, upstream model ID, and rate-limit frames retain their usual names.
-  const provider = config.project_uuid ? `pwk:${id}` : config.provider;
-  let huddle: Huddle | undefined;
-  const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(id, huddle, config, windows), provider);
-  const agent = {
+// Durable checkpoints reference this stable, per-huddle provider identity.
+const providerKey = (id: string, config: Config) => config.project_uuid ? `pwk:${id}` : config.provider;
+
+function agentConfig(config: Config, provider: string) {
+  return {
     model: { provider, modelId: config.model },
     thinkingLevel: config.thinking_level,
     extensions: config.tools.length ? [workerTools] : [],
@@ -189,6 +189,14 @@ async function openHuddle(workspace: Workspace, id: string, config: Config): Pro
     // Empty means no custom prompt, not an empty tagged section.
     instructions: config.system_prompt || null,
   };
+}
+
+async function openHuddle(workspace: Workspace, id: string, config: Config): Promise<Huddle> {
+  const { harness } = workspace;
+  const provider = providerKey(id, config);
+  let huddle: Huddle | undefined;
+  const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(id, huddle, config, windows), provider);
+  const agent = agentConfig(config, provider);
   let conversation: Conversation;
   const boundId = config.project_uuid ? (await harness.snapshot(Bindings, context))?.ids[bindingKey(id)] : ROOT_CONVERSATION_ID;
   if (boundId !== undefined) {
@@ -207,7 +215,7 @@ async function openHuddle(workspace: Workspace, id: string, config: Config): Pro
   }
   const watch = await conversation.watch(context, { min: 200, max: 200 });
   workspace.models.setProvider(discovered);
-  huddle = { workspace, conversation, provider, watch, state: snapshot(watch.value), config };
+  huddle = { workspace, conversation, provider, watch, state: snapshot(watch.value, undefined, Boolean(config.project_uuid)), config };
   return huddle;
 }
 
@@ -344,7 +352,7 @@ function parse(input: unknown): Command {
   if (value.method !== "preview" && (typeof value.huddleId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value.huddleId))) {
     throw new CommandError("invalid_request", "Invalid huddleId");
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell" && value.method !== "fork") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
@@ -357,6 +365,11 @@ function parse(input: unknown): Command {
     value.config = parseConfig(value.config);
   }
   if (value.method === "tool_result" && typeof value.entryId !== "string") throw new CommandError("invalid_request", "entryId is required");
+  if (value.method === "fork" && (typeof value.entryId !== "string" || parseEntryId(value.entryId) === undefined ||
+      (value.role !== "user" && value.role !== "assistant") || typeof value.destinationId !== "string" ||
+      !/^fork-[a-z2-9]{10}$/.test(value.destinationId) || value.destinationId === value.huddleId)) {
+    throw new CommandError("invalid_request", "Invalid fork selection or destination");
+  }
   if ((value.method === "submit" || value.method === "steer" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
   if (value.method === "shell" && value.private !== undefined && typeof value.private !== "boolean") throw new CommandError("invalid_request", "private must be a boolean");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");
@@ -426,16 +439,65 @@ async function readConversation<T>(id: string, uuid: string | undefined, read: (
   finally { await storage.close(context); }
 }
 
+function parseEntryId(value: string): EntryId | undefined {
+  const id = Number(value);
+  if (/^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(id)) return id as EntryId;
+}
+
+async function createFork(command: Command): Promise<string> {
+  const { huddleId, config, destinationId, entryId, role } = command as Command & {
+    config: Config; destinationId: string; entryId: string; role: "user" | "assistant";
+  };
+  const uuid = config.project_uuid;
+  if (!uuid) throw new CommandError("fork_unsupported", "This huddle does not support forks");
+  let workspace = projects.get(uuid);
+  if (!workspace) {
+    // Dormant fork: open the existing store, but don't activate the source,
+    // reconcile its agent, discover models, or resume any unfinished tasks.
+    try { await stat(join(workspaceDirectory(huddleId, uuid), "agent.sqlite")); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new CommandError("fork_ineligible", "Source history is missing");
+      throw error;
+    }
+    workspace = await openWorkspace(huddleId, config);
+    projects.set(uuid, workspace);
+  }
+  const { harness } = workspace;
+  const bindings = await harness.snapshot(Bindings, context);
+  const sourceId = bindings?.ids[bindingKey(huddleId)];
+  const source = sourceId === undefined ? undefined : await harness.conversation(sourceId, context);
+  const point = source && await forkPoint(source, parseEntryId(entryId)!, role);
+  if (!point) throw new CommandError("fork_ineligible", "Selected message is not a safe committed fork point");
+
+  const key = bindingKey(destinationId);
+  // The destination key is reserved for this operation in server SQLite. The
+  // project lane protects the lookup; init writes the binding in the same
+  // durable commit as conversation creation. A replay only reads history.
+  if (bindings?.ids[key] === undefined) {
+    const options: ConversationCreateOptions = {
+      ownership: { kind: "ownerless" },
+      agent: agentConfig(config, providerKey(destinationId, config)),
+      async init(tx, id) {
+        (await tx.doc(Bindings)).ids[key] = id;
+      },
+    };
+    if (point.at === undefined) await harness.createConversation(options, context);
+    else await source.fork(point.at, options, context);
+  }
+  return point.draft;
+}
+
 async function sendToolResult(command: Command): Promise<void> {
   const entryId = command.entryId!;
-  const numericId = Number(entryId);
-  if (!/^[1-9][0-9]*$/.test(entryId) || !Number.isSafeInteger(numericId)) {
+  const numericId = parseEntryId(entryId);
+  if (numericId === undefined) {
     throw new CommandError("not_found", "Tool result not found");
   }
   const result = await readConversation(command.huddleId, command.config!.project_uuid, async (storage, id) => {
-    const found = await storage.entry(numericId as EntryId, context);
+    const uuid = command.config!.project_uuid;
+    const found = uuid ? await storage.entry(id, numericId, context) : await storage.entry(numericId, context);
     const entry = found?.entry;
-    if (entry?.kind !== "pi.tool-result" || entry.conversationId !== id || !Array.isArray(entry.model)) return;
+    if (entry?.kind !== "pi.tool-result" || (!uuid && entry.conversationId !== id) || !Array.isArray(entry.model)) return;
     return entry.model.find((model) => model?.role === "toolResult");
   });
   if (!result || result.role !== "toolResult" || typeof result.toolCallId !== "string" ||
@@ -467,6 +529,11 @@ async function execute(command: Command): Promise<void> {
     if (command.method === "activate") {
       const recoveryHuddles = await activate(command);
       await emit({ id: command.id, ok: true, ...(recoveryHuddles.length ? { recoveryHuddles } : {}) });
+      return;
+    }
+    if (command.method === "fork") {
+      const forkDraft = await createFork(command);
+      await emit({ id: command.id, ok: true, forkDraft });
       return;
     }
     const huddle = huddles.get(command.huddleId);
@@ -558,7 +625,7 @@ function dispatch(line: string): void {
   if (pending.size >= 1024) { void shutdown(1); return; }
   track(inLane(lanes, command.huddleId, () => {
     const project = command.method === "history_preview" ? command.projectUuid : command.config?.project_uuid;
-    if (project && (command.method === "activate" || command.method === "release" || command.method === "history_preview" || command.method === "tool_result")) {
+    if (project && (command.method === "activate" || command.method === "release" || command.method === "history_preview" || command.method === "tool_result" || command.method === "fork")) {
       return inLane(projectLanes, project, () => execute(command));
     }
     return execute(command);

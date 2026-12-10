@@ -24,6 +24,7 @@ type huddleConfig struct {
 	BaseURL       string   `json:"base_url"`
 	CWD           string   `json:"cwd"`
 	ProjectName   string   `json:"project_name"`
+	ProjectUUID   string   `json:"project_uuid"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
 	Mode          string   `json:"mode"`
@@ -375,6 +376,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
+	case forkResult:
+		return m.finishFork(msg)
 	case dialResult, socketEvent, writeResult:
 		return m.updateSocket(msg)
 	case rateLimitTick:

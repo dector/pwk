@@ -18,12 +18,13 @@ import (
 )
 
 type chatMessage struct {
-	ID        string     `json:"id"`
-	Role      string     `json:"role"`
-	Content   string     `json:"content"`
-	Thinking  string     `json:"thinking"`
-	Timestamp int64      `json:"timestamp"`
-	ToolCalls []toolCall `json:"toolCalls,omitempty"`
+	ID          string     `json:"id"`
+	ForkEntryID string     `json:"forkEntryId"`
+	Role        string     `json:"role"`
+	Content     string     `json:"content"`
+	Thinking    string     `json:"thinking"`
+	Timestamp   int64      `json:"timestamp"`
+	ToolCalls   []toolCall `json:"toolCalls,omitempty"`
 }
 type contextUsage struct {
 	Tokens        int64 `json:"tokens"`
@@ -100,7 +101,9 @@ type chatScreen struct {
 	jumpToLatest      bool
 	timeline          bool
 	timelineSelection int // One-based message number; zero follows the latest.
-	timelineDialog    bool
+	timelineFork      *forkSelection
+	forking           *forkRequest
+	forkRetries       map[string]string
 	showInfo          bool
 	showHelp          bool
 	showTools         bool
@@ -622,17 +625,15 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if c.timelineDialog {
-		m.updateTimelineKey(key)
-		return m, nil
+	if c.timelineFork != nil {
+		return m, m.updateTimelineKey(key)
 	}
 	if c.palette != nil || key.String() == menuKey {
 		cmd := m.updateChatPalette(key)
 		return m, cmd
 	}
 	if c.timeline {
-		m.updateTimelineKey(key)
-		return m, nil
+		return m, m.updateTimelineKey(key)
 	}
 	if key.String() == "ctrl+x" && !c.showShortcuts {
 		if key.IsRepeat {
@@ -1326,7 +1327,7 @@ func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.
 	if m.rename != nil {
 		return m.renderRenameDialog(s, view)
 	}
-	if c.timelineDialog {
+	if c.timelineFork != nil {
 		view.Content = m.renderTimelineDialog(s, view.Content)
 	} else if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)

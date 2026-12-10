@@ -19,15 +19,19 @@ func openTimeline(m *model) tea.Cmd {
 	return nil
 }
 
-func (m model) updateTimelineKey(key tea.KeyPressMsg) {
+func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	c := m.chat
 	pressed := key.Keystroke()
-	if c.timelineDialog {
-		switch pressed {
-		case "esc", "f", "c":
-			c.timelineDialog = false
+	if c.timelineFork != nil {
+		if !key.IsRepeat {
+			switch pressed {
+			case "esc":
+				c.timelineFork = nil
+			case "f":
+				return m.startFork()
+			}
 		}
-		return
+		return nil
 	}
 	var delta int
 	switch pressed {
@@ -35,10 +39,10 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) {
 		if !key.IsRepeat {
 			c.timeline = false
 		}
-		return
+		return nil
 	case "enter":
-		if key.IsRepeat {
-			return
+		if key.IsRepeat || c.huddle.Config == nil || c.huddle.Config.ProjectUUID == "" || c.forking != nil {
+			return nil
 		}
 	case "j":
 		delta = 1
@@ -49,10 +53,10 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) {
 	case "K", "shift+k", "shift+K":
 		delta = -5
 	default:
-		return
+		return nil
 	}
 	if c.timelineSelection == 0 && delta > 0 {
-		return
+		return nil
 	}
 	room, _ := m.chatLayout()
 	width := max(1, m.width)
@@ -62,14 +66,27 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) {
 	c.markdown.prepare(width, terminalStylesEnabled(), len(c.state.Messages))
 	count := c.timelineMessageCount()
 	if pressed == "enter" {
-		c.timelineDialog = count > 0
-		return
+		selected := c.timelineSelected(count)
+		for i, message := range c.state.Messages {
+			if !c.timelineMessage(i, message) {
+				continue
+			}
+			selected--
+			if selected == 0 {
+				if message.ForkEntryID != "" {
+					c.timelineFork = &forkSelection{EntryID: message.ForkEntryID, Role: message.Role}
+				}
+				break
+			}
+		}
+		return nil
 	}
 	selected := min(count, max(1, c.timelineSelected(count)+delta))
 	if selected == count {
 		selected = 0
 	}
 	c.timelineSelection = selected
+	return nil
 }
 
 func (c *chatScreen) timelineSelected(count int) int {
@@ -82,16 +99,16 @@ func (c *chatScreen) timelineSelected(count int) int {
 func (c *chatScreen) timelineMessageCount() int {
 	count := 0
 	for index, message := range c.state.Messages {
-		switch message.Role {
-		case "user":
+		if c.timelineMessage(index, message) {
 			count++
-		case "assistant":
-			if strings.TrimSpace(message.Content) != "" && len(c.markdown.render(index, message.Content)) > 0 {
-				count++
-			}
 		}
 	}
 	return count
+}
+
+func (c *chatScreen) timelineMessage(index int, message chatMessage) bool {
+	return message.Role == "user" || (message.Role == "assistant" && strings.TrimSpace(message.Content) != "" &&
+		len(c.markdown.render(index, message.Content)) > 0)
 }
 
 func (m model) renderTimelineDialog(s *screen, background string) string {
@@ -123,11 +140,12 @@ func (m model) renderTimelineDialog(s *screen, background string) string {
 	if capacity >= 3 {
 		row(s.bold("Message actions"), "")
 	}
-	row("Fork", "f")
-	if capacity >= 2 {
-		row("Compact and Fork", "c")
+	if m.chat.forking != nil {
+		row("Forking…", "")
+	} else {
+		row("Fork", "f")
 	}
-	if capacity >= 4 {
+	if capacity >= 2 {
 		row(s.muted("Esc Close"), "")
 	}
 	if boxed {

@@ -1,5 +1,7 @@
 import { InboxDoc, UsageDoc, type ConversationView, type InboxState, type LiveState, type UsageState } from "@earendil-works/pi-durable";
 
+import { finalReply, originalDraft, turnBoundary } from "./fork.ts";
+
 export type ToolCall = {
   id: string;
   name: string;
@@ -8,7 +10,7 @@ export type ToolCall = {
   status: "pending" | "running" | "sleeping" | "waiting" | "succeeded" | "failed" | "interrupted" | "unknown";
   resultEntryId?: string;
 };
-export type Message = { id: string; role: "user" | "assistant" | "tool" | "shell"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
+export type Message = { id: string; forkEntryId?: string; role: "user" | "assistant" | "tool" | "shell"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
 export type ContextUsage = { tokens: number; contextWindow: number };
 export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
@@ -93,11 +95,14 @@ function sessionUsage(view: ConversationView): SessionUsage | undefined {
   return { input, output, cacheRead: cacheRead > 0 ? cacheRead : undefined };
 }
 
-export function snapshot(view: ConversationView, contextUsage?: ContextUsage): State {
+export function snapshot(view: ConversationView, contextUsage?: ContextUsage, canFork = false): State {
   const messages: Message[] = [];
   let finishedReplyId: number | undefined;
   const results = new Map<string, { entryId: string; status: ToolCall["status"] }>();
+  let safeBefore = view.before === undefined;
   for (const entry of view.entries) {
+    const forkEntryId = canFork && (finalReply(entry) || (safeBefore && originalDraft(entry) !== undefined)) ? String(entry.id) : undefined;
+    if (canFork) safeBefore = turnBoundary(entry) ?? safeBefore;
     for (const [index, model] of (entry.model ?? []).entries()) {
       if (model.role === "toolResult") {
         if (entry.kind === "pi.tool-result") {
@@ -122,7 +127,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage): S
       const data = entry.kind === "pwk.shell" ? entry.data : undefined;
       const shellContent = data && typeof data === "object" && !Array.isArray(data) && typeof data.content === "string" ? data.content : undefined;
       messages.push({
-        id: `${entry.id}:${index}`, role: shellContent === undefined ? role : "shell", content: shellContent ?? messageText(model.content),
+        id: `${entry.id}:${index}`, forkEntryId, role: shellContent === undefined ? role : "shell", content: shellContent ?? messageText(model.content),
         thinking: role === "assistant" ? thinking(model.content) : undefined,
         latestActivity: role === "assistant" ? latestActivity(model.content) : undefined,
         toolCalls: role === "assistant" ? toolCalls(model.content) : undefined,

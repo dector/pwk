@@ -35,6 +35,7 @@ func Register(mux *http.ServeMux, store *Store, e Engine) {
 	mux.HandleFunc("GET /huddles/{uid}/tool-results/{entryId}", h.toolResult)
 	mux.HandleFunc("PATCH /huddles/{uid}", h.rename)
 	mux.HandleFunc("DELETE /huddles/{uid}", h.delete)
+	mux.HandleFunc("POST /huddles/{uid}/fork", h.fork)
 	mux.HandleFunc("POST /huddles/{uid}/archive", h.archive)
 	mux.HandleFunc("POST /huddles/{uid}/complete", h.complete)
 }

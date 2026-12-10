@@ -338,7 +338,7 @@ func (m model) sidebarDialogPosition() (x, y int) {
 
 func (m model) clickSidebar(msg tea.MouseClickMsg) {
 	c := m.chat
-	if msg.Button != tea.MouseLeft || !c.sidebarFocused || c.palette != nil || c.showShortcuts || c.timelineDialog {
+	if msg.Button != tea.MouseLeft || !c.sidebarFocused || c.palette != nil || c.showShortcuts || c.timelineFork != nil {
 		return
 	}
 	if c.sidebarDialog {

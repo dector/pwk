@@ -182,6 +182,22 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	// Additive fork ledger: the version-8 huddle and draft layout is unchanged.
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS huddle_forks (
+			source_uid TEXT NOT NULL,
+			request_id TEXT NOT NULL,
+			entry_id TEXT NOT NULL,
+			role TEXT NOT NULL,
+			destination_uid TEXT NOT NULL UNIQUE,
+			title TEXT NOT NULL,
+			config TEXT NOT NULL,
+			completed INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (source_uid, request_id)
+		)
+	`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
