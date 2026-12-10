@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // Keep in sync with the server. Bump only for breaking changes to HTTP or chat.
@@ -41,4 +42,15 @@ func (protocolTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("cannot verify protocol %s: server sent multiple %s headers", protocolVersion, protocolVersionHeader)
 	}
 	return nil, fmt.Errorf("incompatible protocol: client uses %s, server uses %q; update the older client or server", protocolVersion, versions[0])
+}
+
+// serverURL is validated at startup.
+func huddleSocketURL(serverURL, uid string) string {
+	u, _ := url.Parse(serverURL)
+	if u.Scheme == "https" {
+		u.Scheme = "wss"
+	} else {
+		u.Scheme = "ws"
+	}
+	return u.String() + "/huddles/" + url.PathEscape(uid) + "/connect"
 }

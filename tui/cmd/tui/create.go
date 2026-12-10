@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -95,35 +97,50 @@ func (m model) updateCreateForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m model) createHuddle(cwd, title string) tea.Cmd {
 	return func() tea.Msg {
-		body, err := json.Marshal(struct {
-			CWD    string `json:"cwd"`
-			Title  string `json:"title"`
-			Preset string `json:"preset,omitempty"`
-		}{CWD: cwd, Title: title, Preset: m.config.DefaultPreset})
-		if err != nil {
-			return huddleCreated{err: err}
-		}
-		response, err := m.client.Post(m.serverURL+"/huddles", "application/json", strings.NewReader(string(body)))
-		if err != nil {
-			return huddleCreated{err: fmt.Errorf("creation could not be confirmed; refresh before retrying: %w", err)}
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusCreated {
-			var problem struct {
-				Error string `json:"error"`
-			}
-			_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&problem)
-			if problem.Error != "" {
-				return huddleCreated{err: fmt.Errorf("%s: %s", response.Status, problem.Error)}
-			}
-			return huddleCreated{err: fmt.Errorf("server returned %s", response.Status)}
-		}
-		var created huddle
-		if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&created); err != nil {
-			return huddleCreated{err: fmt.Errorf("created, but response unreadable; cancel and refresh: %w", err)}
-		}
-		return huddleCreated{huddle: created}
+		created, err := postHuddle(context.Background(), m.client, m.serverURL, createHuddleRequest{
+			CWD: cwd, Title: title, Preset: m.config.DefaultPreset,
+		})
+		return huddleCreated{huddle: created, err: err}
 	}
+}
+
+type createHuddleRequest struct {
+	CWD      string `json:"cwd"`
+	Title    string `json:"title"`
+	Preset   string `json:"preset,omitempty"`
+	Headless bool   `json:"headless,omitempty"`
+}
+
+func postHuddle(ctx context.Context, client *http.Client, serverURL string, input createHuddleRequest) (huddle, error) {
+	body, err := json.Marshal(input)
+	if err != nil {
+		return huddle{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, serverURL+"/huddles", bytes.NewReader(body))
+	if err != nil {
+		return huddle{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(req)
+	if err != nil {
+		return huddle{}, fmt.Errorf("creation could not be confirmed; refresh before retrying: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusCreated {
+		var problem struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&problem)
+		if problem.Error != "" {
+			return huddle{}, fmt.Errorf("%s: %s", response.Status, problem.Error)
+		}
+		return huddle{}, fmt.Errorf("server returned %s", response.Status)
+	}
+	var created huddle
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&created); err != nil {
+		return huddle{}, fmt.Errorf("created, but response unreadable; cancel and refresh: %w", err)
+	}
+	return created, nil
 }
 
 func (m model) createFormView() tea.View {

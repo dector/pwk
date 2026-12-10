@@ -339,13 +339,7 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.connecting, c.notice = true, "Connecting…"
 	ctx, generation := c.ctx, c.generation
-	u, _ := url.Parse(m.serverURL)
-	if u.Scheme == "https" {
-		u.Scheme = "wss"
-	} else {
-		u.Scheme = "ws"
-	}
-	endpoint := u.String() + "/huddles/" + url.PathEscape(c.huddle.UID) + "/connect"
+	endpoint := huddleSocketURL(m.serverURL, c.huddle.UID)
 	dial := func() tea.Msg {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()

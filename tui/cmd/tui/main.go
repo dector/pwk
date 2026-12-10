@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -781,6 +782,17 @@ func run() error {
 		return nil
 	}
 
+	var prompt string
+	if len(os.Args) > 1 {
+		if len(os.Args) != 3 || os.Args[1] != "-p" {
+			return fmt.Errorf("usage: %s [-p PROMPT | +init]", os.Args[0])
+		}
+		prompt = os.Args[2]
+		if strings.TrimSpace(prompt) == "" {
+			return fmt.Errorf("-p requires a non-empty prompt")
+		}
+	}
+
 	serverURL := strings.TrimRight(os.Getenv("SERVER_URL"), "/")
 	if serverURL == "" {
 		serverURL = "http://localhost:10789"
@@ -793,6 +805,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}}
+	if prompt != "" {
+		return runHeadless(client, serverURL, config.DefaultPreset, prompt)
+	}
 	store, err := newDraftStore(serverURL)
 	if err != nil {
 		return err
@@ -802,7 +818,7 @@ func run() error {
 		serverURL:      serverURL,
 		historyMotto:   pickStartupMotto(),
 		repoRoot:       currentRepoRoot(),
-		client:         &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}},
+		client:         client,
 		draftStore:     store,
 		loading:        true,
 		kittyLogo:      kittyLogoSupported(),
@@ -830,6 +846,9 @@ func run() error {
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		if errors.Is(err, context.Canceled) {
+			os.Exit(130)
+		}
 		os.Exit(1)
 	}
 }
