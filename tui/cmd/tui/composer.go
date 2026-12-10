@@ -156,6 +156,10 @@ type composerViewport struct {
 	edited                  bool
 }
 
+const composerListRows = 10
+
+func (c *chatScreen) composerListOpen() bool { return c.queueView != nil || c.subs != nil }
+
 func (m model) chatLayout() (room int, v composerViewport) {
 	c := m.chat
 	height := max(1, m.height)
@@ -164,7 +168,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		height--
 	}
 	feedbackRows := min(2, height-1) // Status and notice, if visible.
-	if c.composerSize == composerMax || c.queueView != nil {
+	if c.composerSize == composerMax || c.composerListOpen() {
 		status, notice := m.footerLines()
 		used := 0
 		for _, line := range []string{status, notice} {
@@ -174,12 +178,13 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		}
 		feedbackRows = min(feedbackRows, used)
 	}
-	if c.queueView != nil {
+	if c.composerListOpen() {
 		feedbackRows = min(feedbackRows, max(0, height-2))
-		v.rows = min(queuePreviewRows, max(1, height-feedbackRows-1))
+		v.rows = min(composerListRows, max(1, height-feedbackRows-1))
 		v.height = v.rows
 		v.y = height - v.height
-		if e := c.queueView.edit; e != nil && e.input != nil {
+		if q := c.queueView; q != nil && q.edit != nil && q.edit.input != nil {
+			e := q.edit
 			boxed := v.rows >= 3 && m.width >= 8
 			rows := v.rows
 			if boxed {
@@ -244,6 +249,10 @@ func (m model) scrollChatAt(y, delta int) tea.Cmd {
 	if y >= v.y && y < v.y+v.height {
 		if m.chat.queueView != nil {
 			return m.scrollQueue(delta)
+		}
+		if m.chat.subs != nil {
+			m.scrollChatSubHuddles(delta)
+			return nil
 		}
 		if len(v.lines) > v.rows {
 			m.chat.composerTop = clamp(v.top+delta, 0, len(v.lines)-v.rows)

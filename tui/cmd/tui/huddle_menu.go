@@ -117,7 +117,7 @@ func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd
 	switch action {
 	case openSubHuddlesAction:
 		if h, ok := m.menuHuddle(); ok {
-			cmd := m.enterSubHuddles(h, false)
+			cmd := m.enterSubHuddles(h)
 			return m, cmd
 		}
 	case openGoAction:

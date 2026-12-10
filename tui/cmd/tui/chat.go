@@ -122,6 +122,7 @@ type chatScreen struct {
 	state             chatState
 	queue             queueSummary
 	queueView         *queueView
+	subs              *chatSubHuddles
 	privateShell      []chatMessage // Never part of the server transcript or persisted by the TUI.
 	activity          string
 	startup           *startupPreview
@@ -339,9 +340,13 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 	c.generation = m.generation
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.connecting, c.notice = true, "Connecting…"
+	dial := m.dialChat(c, huddleSocketURL(m.serverURL, c.huddle.UID))
+	return m, tea.Batch(dial, m.startDraftSync(c, false), m.loadSidebarGit())
+}
+
+func (m model) dialChat(c *chatScreen, endpoint string) tea.Cmd {
 	ctx, generation := c.ctx, c.generation
-	endpoint := huddleSocketURL(m.serverURL, c.huddle.UID)
-	dial := func() tea.Msg {
+	return func() tea.Msg {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		conn, _, err := websocket.Dial(dialCtx, endpoint, &websocket.DialOptions{HTTPClient: m.client})
@@ -353,7 +358,6 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 		}
 		return dialResult{generation, conn, err}
 	}
-	return m, tea.Batch(dial, m.startDraftSync(c, false), m.loadSidebarGit())
 }
 func readSocket(c *chatScreen) tea.Cmd {
 	ctx, conn, generation := c.ctx, c.conn, c.generation
@@ -381,8 +385,8 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 }
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
-	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax && c.queueView == nil ||
-		m.blackout.active || m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.timeline || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil {
+	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax && !c.composerListOpen() ||
+		m.blackout.active || m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.timeline || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.draftReview != nil || c.subHuddlePeek() != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -626,7 +630,7 @@ func newRequestID() string {
 
 // Positive lines scroll down; chat offsets are measured from the bottom.
 func (c *chatScreen) scrollBy(lines int) {
-	if c.composerSize == composerMax && c.queueView == nil {
+	if c.composerSize == composerMax && !c.composerListOpen() {
 		return
 	}
 	if c.showInfo || c.showHelp || c.showTools {
@@ -657,6 +661,10 @@ func (m model) completeHuddle(uid string) tea.Cmd {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
+	if c.subs != nil && key.String() != "ctrl+d" {
+		cmd := m.updateChatSubHuddles(key)
+		return m, cmd
+	}
 	pressed := key.String()
 	if key.Keystroke() == "alt+enter" {
 		pressed = "alt+enter"
@@ -813,6 +821,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
+		c.closeChatSubHuddles()
 		c.disconnect()
 		return m, tea.Quit
 	case "ctrl+q":
@@ -1153,6 +1162,137 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom int) []
 	return rows
 }
 
+func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, peek bool) ([]string, int, int, int) {
+	var lines []string
+	selectedFirst, selectedEnd := -1, -1
+	latestEntry := -1
+	appendEntry := func(entry []string) {
+		if len(entry) > 0 {
+			latestEntry = len(lines)
+			lines = append(lines, entry...)
+		}
+	}
+	if !peek {
+		lines = append(lines, "")
+		for _, line := range m.startupBanner(s, mainWidth, room-1) {
+			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
+		}
+		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "" || c.huddle.ProjectWarning != "")) {
+			lines = append(lines, "")
+		}
+		if !c.timeline && c.huddle.Lifecycle == "created" {
+			lines = append(lines, m.startupLines(s, mainWidth)...)
+		}
+	}
+	c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
+	// User blocks and assistant replies share a separator when adjacent.
+	appendGap := func() {
+		if len(lines) == 0 || lines[len(lines)-1] != "" {
+			lines = append(lines, "")
+		}
+	}
+	appendBlock := func(block []string) {
+		if len(block) == 0 {
+			return
+		}
+		appendGap()
+		appendEntry(block)
+		appendGap()
+	}
+	selected, previewRows := 0, 0
+	if c.timeline {
+		selected, previewRows = c.timelineSelected(c.timelineMessageCount()), timelinePreviewRows
+	}
+	noticeIndex, messageNumber := 0, 0
+	numberStyle := func() ansi.Style {
+		if messageNumber == selected {
+			return timelineNumberStyle
+		}
+		return messageNumberStyle
+	}
+	appendMessage := func(block []string, padding int) {
+		appendBlock(block)
+		latestEntry += padding
+		if messageNumber == selected {
+			selectedFirst = latestEntry
+			selectedEnd = latestEntry + len(block) - 2*padding
+		}
+	}
+	appendLabeledEntry := func(label, content string) {
+		appendEntry([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))})
+		lines = append(lines, toolTextLines(content, mainWidth)...)
+	}
+	privateIndex := 0
+	appendLocalEntries := func(until int64) {
+		for noticeIndex < len(c.huddle.Notices) || privateIndex < len(c.privateShell) {
+			if noticeIndex < len(c.huddle.Notices) && (privateIndex == len(c.privateShell) ||
+				c.huddle.Notices[noticeIndex].CreatedAt.UnixMilli() <= c.privateShell[privateIndex].Timestamp) {
+				notice := c.huddle.Notices[noticeIndex]
+				if notice.CreatedAt.UnixMilli() > until {
+					return
+				}
+				appendLabeledEntry("[system notice]", notice.Content)
+				noticeIndex++
+			} else {
+				result := c.privateShell[privateIndex]
+				if result.Timestamp > until {
+					return
+				}
+				appendLabeledEntry("[shell · private]", result.Content)
+				privateIndex++
+			}
+		}
+	}
+	for index, message := range c.state.Messages {
+		// Merge by time without changing durable message order or cache indexes.
+		if !c.timeline && message.Timestamp > 0 {
+			appendLocalEntries(message.Timestamp)
+		}
+		if message.Role == "assistant" {
+			if !c.timeline {
+				appendEntry(s.thinkingLines(message.Thinking, mainWidth, false))
+			}
+			if strings.TrimSpace(message.Content) == "" {
+				delete(c.markdown.entries, index)
+			} else if reply := c.markdown.render(index, message.Content); len(reply) > 0 {
+				messageNumber++
+				block := s.numberMessage(reply, messageNumber, mainWidth, numberStyle())
+				if previewRows > 0 && len(block) > previewRows {
+					block = append(slices.Clone(block[:previewRows]), timelineEllipsis(mainWidth))
+				}
+				appendMessage(block, 0)
+			}
+		} else {
+			delete(c.markdown.entries, index)
+			if message.Role == "user" {
+				messageNumber++
+				topPadding := 0
+				if s.styled {
+					topPadding = 1
+				}
+				appendMessage(s.userMessageLines(message.Content, messageNumber, mainWidth, numberStyle(), previewRows), topPadding)
+			} else if !c.timeline {
+				appendLabeledEntry("["+plain(message.Role)+"]", message.Content)
+			}
+		}
+		if !c.timeline {
+			for _, call := range message.ToolCalls {
+				appendEntry(s.toolSummaryLines(call, mainWidth))
+			}
+		}
+	}
+	if !c.timeline {
+		appendLocalEntries(1<<63 - 1)
+		if c.ghost != "" {
+			appendLabeledEntry("[system notice · ghost]", c.ghost)
+		}
+		if c.huddle.ProjectWarning != "" {
+			appendLabeledEntry("[system notice · ghost]", c.huddle.ProjectWarning)
+		}
+	}
+	return lines, selectedFirst, selectedEnd, latestEntry
+}
+
 func (m model) chatView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
@@ -1160,10 +1300,10 @@ func (m model) chatView() tea.View {
 		return m.renderExclusiveSidebar(s)
 	}
 	room, composer := m.chatLayout()
-	if !c.timeline && c.queueView == nil {
+	if !c.timeline && !c.composerListOpen() {
 		c.composerTop = composer.top
 	}
-	showTranscript := c.timeline || c.queueView != nil || c.composerSize != composerMax
+	showTranscript := c.timeline || c.composerListOpen() || c.composerSize != composerMax
 	fullPanel := !c.timeline && (c.showInfo || c.showHelp || c.showTools)
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
@@ -1175,131 +1315,9 @@ func (m model) chatView() tea.View {
 	}
 
 	var lines []string
-	selectedFirst, selectedEnd := -1, -1
-	latestEntry := -1
-	appendEntry := func(entry []string) {
-		if len(entry) > 0 {
-			latestEntry = len(lines)
-			lines = append(lines, entry...)
-		}
-	}
+	selectedFirst, selectedEnd, latestEntry := -1, -1, -1
 	if showTranscript && !fullPanel {
-		lines = append(lines, "")
-		for _, line := range m.startupBanner(s, mainWidth, room-1) {
-			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
-		}
-		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || c.ghost != "" || c.huddle.ProjectWarning != "")) {
-			lines = append(lines, "")
-		}
-		if !c.timeline && c.huddle.Lifecycle == "created" {
-			lines = append(lines, m.startupLines(s, mainWidth)...)
-		}
-		c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
-		// User blocks and assistant replies share a separator when adjacent.
-		appendGap := func() {
-			if len(lines) == 0 || lines[len(lines)-1] != "" {
-				lines = append(lines, "")
-			}
-		}
-		appendBlock := func(block []string) {
-			if len(block) == 0 {
-				return
-			}
-			appendGap()
-			appendEntry(block)
-			appendGap()
-		}
-		selected, previewRows := 0, 0
-		if c.timeline {
-			selected, previewRows = c.timelineSelected(c.timelineMessageCount()), timelinePreviewRows
-		}
-		noticeIndex, messageNumber := 0, 0
-		numberStyle := func() ansi.Style {
-			if messageNumber == selected {
-				return timelineNumberStyle
-			}
-			return messageNumberStyle
-		}
-		appendMessage := func(block []string, padding int) {
-			appendBlock(block)
-			latestEntry += padding
-			if messageNumber == selected {
-				selectedFirst = latestEntry
-				selectedEnd = latestEntry + len(block) - 2*padding
-			}
-		}
-		appendLabeledEntry := func(label, content string) {
-			appendEntry([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))})
-			lines = append(lines, toolTextLines(content, mainWidth)...)
-		}
-		privateIndex := 0
-		appendLocalEntries := func(until int64) {
-			for noticeIndex < len(c.huddle.Notices) || privateIndex < len(c.privateShell) {
-				if noticeIndex < len(c.huddle.Notices) && (privateIndex == len(c.privateShell) ||
-					c.huddle.Notices[noticeIndex].CreatedAt.UnixMilli() <= c.privateShell[privateIndex].Timestamp) {
-					notice := c.huddle.Notices[noticeIndex]
-					if notice.CreatedAt.UnixMilli() > until {
-						return
-					}
-					appendLabeledEntry("[system notice]", notice.Content)
-					noticeIndex++
-				} else {
-					result := c.privateShell[privateIndex]
-					if result.Timestamp > until {
-						return
-					}
-					appendLabeledEntry("[shell · private]", result.Content)
-					privateIndex++
-				}
-			}
-		}
-		for index, message := range c.state.Messages {
-			// Merge by time without changing durable message order or cache indexes.
-			if !c.timeline && message.Timestamp > 0 {
-				appendLocalEntries(message.Timestamp)
-			}
-			if message.Role == "assistant" {
-				if !c.timeline {
-					appendEntry(s.thinkingLines(message.Thinking, mainWidth, false))
-				}
-				if strings.TrimSpace(message.Content) == "" {
-					delete(c.markdown.entries, index)
-				} else if reply := c.markdown.render(index, message.Content); len(reply) > 0 {
-					messageNumber++
-					block := s.numberMessage(reply, messageNumber, mainWidth, numberStyle())
-					if previewRows > 0 && len(block) > previewRows {
-						block = append(slices.Clone(block[:previewRows]), timelineEllipsis(mainWidth))
-					}
-					appendMessage(block, 0)
-				}
-			} else {
-				delete(c.markdown.entries, index)
-				if message.Role == "user" {
-					messageNumber++
-					topPadding := 0
-					if s.styled {
-						topPadding = 1
-					}
-					appendMessage(s.userMessageLines(message.Content, messageNumber, mainWidth, numberStyle(), previewRows), topPadding)
-				} else if !c.timeline {
-					appendLabeledEntry("["+plain(message.Role)+"]", message.Content)
-				}
-			}
-			if !c.timeline {
-				for _, call := range message.ToolCalls {
-					appendEntry(s.toolSummaryLines(call, mainWidth))
-				}
-			}
-		}
-		if !c.timeline {
-			appendLocalEntries(1<<63 - 1)
-			if c.ghost != "" {
-				appendLabeledEntry("[system notice · ghost]", c.ghost)
-			}
-			if c.huddle.ProjectWarning != "" {
-				appendLabeledEntry("[system notice · ghost]", c.huddle.ProjectWarning)
-			}
-		}
+		lines, selectedFirst, selectedEnd, latestEntry = m.transcriptLines(s, c, mainWidth, room, false)
 	}
 	if showTranscript && fullPanel && (c.showInfo || c.showHelp) {
 		lines = nil
@@ -1399,7 +1417,7 @@ func (m model) chatView() tea.View {
 		s.line(line)
 	}
 	feedbackRows := composer.y - room
-	if c.composerSize == composerMax || c.queueView != nil {
+	if c.composerSize == composerMax || c.composerListOpen() {
 		for _, line := range []string{status, notice} {
 			if line != "" && feedbackRows > 0 {
 				s.line(line)
@@ -1425,6 +1443,8 @@ func (m model) chatView() tea.View {
 		}
 	} else if c.queueView != nil {
 		cursor = c.renderQueue(s, composer)
+	} else if c.subs != nil {
+		m.renderChatSubHuddles(s, composer)
 	} else {
 		glyphColor := composerLabelColor
 		if m.composerAnimating() {

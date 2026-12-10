@@ -33,7 +33,7 @@ var sidebarMetadataHideOrder = [...]string{"ID", "Cwd", "Context", sidebarSkills
 type sidebarFooter struct {
 	buttonRow, gitTop, modelRow int
 	hasGit                      bool
-	model, usage, queue         string
+	model, usage, counts        string
 	title                       []string
 }
 
@@ -114,21 +114,23 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 	// Fit the footer before optional metadata. Reserve the button's row
 	// regardless of focus so the stats don't jump.
 	bottom := room
-	if room >= topRows+2 {
+	if bottom >= topRows+2 {
 		f.model = sidebarModelLabel(c.huddle.Config)
 		if f.model != "" {
 			bottom--
-			if c.huddle.Config.ProjectUUID != "" && c.queue.Count > 0 && bottom >= topRows+2 {
-				f.queue = sidebarQueueLabel(c.queue.Count, c.queue.AutoAdvance)
-				f.modelRow--
-				bottom--
-			}
-			if bottom >= topRows+2 {
-				if usage := c.sessionUsageLabel(); usage != "" && ansi.StringWidth(usage) <= huddleSidebarWidth {
-					f.usage = usage
-					bottom--
-				}
-			}
+		}
+	}
+	if bottom >= topRows+2 {
+		f.counts = c.sidebarCountsLabel()
+		if f.counts != "" {
+			f.modelRow--
+			bottom--
+		}
+	}
+	if f.model != "" && bottom >= topRows+2 {
+		if usage := c.sessionUsageLabel(); usage != "" && ansi.StringWidth(usage) <= huddleSidebarWidth {
+			f.usage = usage
+			bottom--
 		}
 	}
 	gitBottom := bottom
@@ -139,7 +141,7 @@ func (c *chatScreen) sidebarFooter(room int) sidebarFooter {
 		f.hasGit = true
 		f.gitTop = gitBottom - sidebarGitHeight
 		f.buttonRow = f.gitTop - 1
-	} else if f.model != "" {
+	} else if f.model != "" || f.counts != "" {
 		f.buttonRow = bottom - 1
 	}
 	return f
@@ -161,7 +163,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 			perch, shift = false, 0
 		}
 	}
-	if footer.hasGit || footer.model != "" {
+	if footer.hasGit || footer.model != "" || footer.counts != "" {
 		shift += min(2, max(0, available-shift))
 	}
 	footer.buttonRow -= shift
@@ -204,9 +206,10 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 		case footer.model != "" && row == footer.modelRow:
 			padding := huddleSidebarWidth - ansi.StringWidth(footer.model)
 			rows[row] = strings.Repeat(" ", padding) + s.composerModelStyle(footer.model)
-		case footer.queue != "" && row == footer.modelRow+1:
-			padding := huddleSidebarWidth - ansi.StringWidth(footer.queue)
-			rows[row] = strings.Repeat(" ", padding) + s.metadataValue(footer.queue)
+		case footer.counts != "" && row == footer.modelRow+1:
+			label := ansi.Truncate(footer.counts, huddleSidebarWidth, "…")
+			padding := huddleSidebarWidth - ansi.StringWidth(label)
+			rows[row] = strings.Repeat(" ", padding) + s.metadataValue(label)
 		case metadataRow < len(metadata):
 			rows[row] = metadata[metadataRow]
 		}
@@ -249,7 +252,18 @@ func sidebarQueueLabel(count int, autoAdvance bool) string {
 	if autoAdvance {
 		icon = "\U000f040a" // nf-md-play
 	}
-	return icon + " Queue · " + strconv.Itoa(count)
+	return icon + " Queue " + strconv.Itoa(count)
+}
+
+func (c *chatScreen) sidebarCountsLabel() string {
+	var counts []string
+	if c.huddle.Config != nil && c.huddle.Config.ProjectUUID != "" && c.queue.Count > 0 {
+		counts = append(counts, sidebarQueueLabel(c.queue.Count, c.queue.AutoAdvance))
+	}
+	if c.huddle.ChildCount > 0 {
+		counts = append(counts, "Subs "+strconv.Itoa(c.huddle.ChildCount))
+	}
+	return strings.Join(counts, " · ")
 }
 
 func sidebarModelLabel(config *huddleConfig) string {

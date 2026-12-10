@@ -160,26 +160,9 @@ func (m model) fetchHuddles() tea.Cmd {
 		}
 	}
 	return func() tea.Msg {
-		response, err := m.client.Get(endpoint)
+		huddles, err := fetchHuddleList(context.Background(), m.client, endpoint)
 		if err != nil {
 			return huddlesLoaded{err: err}
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			return huddlesLoaded{err: fmt.Errorf("server returned %s", response.Status)}
-		}
-		// Bound memory use even if the server sends an unexpectedly large list.
-		const maxBody = 8 << 20
-		body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
-		if err != nil {
-			return huddlesLoaded{err: err}
-		}
-		if len(body) > maxBody {
-			return huddlesLoaded{err: fmt.Errorf("huddle list exceeds 8 MiB")}
-		}
-		var huddles []huddle
-		if err := json.Unmarshal(body, &huddles); err != nil {
-			return huddlesLoaded{err: fmt.Errorf("invalid huddle response: %w", err)}
 		}
 		if openDrafts != nil {
 			drafts, _ := m.draftStore.index()
@@ -194,6 +177,35 @@ func (m model) fetchHuddles() tea.Cmd {
 		}
 		return huddlesLoaded{huddles: huddles}
 	}
+}
+
+func fetchHuddleList(ctx context.Context, client *http.Client, endpoint string) ([]huddle, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("server returned %s", response.Status)
+	}
+	// Bound memory use even if the server sends an unexpectedly large list.
+	const maxBody = 8 << 20
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxBody {
+		return nil, fmt.Errorf("huddle list exceeds 8 MiB")
+	}
+	var huddles []huddle
+	if err := json.Unmarshal(body, &huddles); err != nil {
+		return nil, fmt.Errorf("invalid huddle response: %w", err)
+	}
+	return huddles, nil
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -367,13 +379,19 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	case historyWorkingTick:
-		if m.chat == nil && m.form == nil {
+		if m.form == nil {
 			return m, m.fetchWorkingHuddles()
 		}
 		return m, nextHistoryWorkingTick()
 	case historyWorkingLoaded:
 		wasWorking := m.selectedHuddleWorking()
 		if msg.failed {
+			return m, nextHistoryWorkingTick()
+		}
+		if c := m.chat; c != nil {
+			if msg.children != nil {
+				c.huddle.ChildCount = msg.children[c.huddle.UID]
+			}
 			return m, nextHistoryWorkingTick()
 		}
 		m.workingHuddles, m.failedHuddles = msg.huddles, msg.failures
@@ -429,6 +447,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.git.stop()
 			c.git.stats = msg.stats
 		}
+	case chatSubHuddlesLoaded:
+		m.finishChatSubHuddles(msg)
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
 	case queueLoaded[[]queuePreview]:
@@ -458,7 +478,17 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case forkResult:
 		return m.finishFork(msg)
-	case dialResult, socketEvent, writeResult:
+	case dialResult:
+		if peek := m.chat.subHuddlePeek(); peek != nil && peek.generation == msg.generation {
+			return m, updateSubHuddlePeek(peek, msg)
+		}
+		return m.updateSocket(msg)
+	case socketEvent:
+		if peek := m.chat.subHuddlePeek(); peek != nil && peek.generation == msg.generation {
+			return m, updateSubHuddlePeek(peek, msg)
+		}
+		return m.updateSocket(msg)
+	case writeResult:
 		return m.updateSocket(msg)
 	case rateLimitTick:
 		m.rateLimitTickPending = false
@@ -546,6 +576,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.rename.insertText(msg.Content)
 			}
 		} else if m.chat != nil {
+			if m.chat.subs != nil {
+				return m, nil
+			}
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
 			if q := m.chat.queueView; q != nil && q.edit != nil {
 				if !m.chat.recallingQueuedPrompt() && !q.edit.discard && q.edit.input != nil {
@@ -659,7 +692,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	case tea.MouseClickMsg:
-		if m.chat != nil && m.rename == nil {
+		if m.chat != nil && m.rename == nil && m.chat.subs == nil {
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
 			if q := m.chat.queueView; q == nil || q.edit == nil {
 				m.clickSidebar(msg)
@@ -674,7 +707,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case tea.MouseWheelDown:
 				delta = 3
 			}
-			if m.chat.showShortcuts {
+			if peek := m.chat.subHuddlePeek(); peek != nil {
+				peek.scrollBy(delta)
+			} else if m.chat.showShortcuts {
 				m.scrollShortcuts(delta)
 			} else if delta != 0 && !m.sidebarExclusive() {
 				return m, m.scrollChatAt(msg.Y, delta)
@@ -845,6 +880,9 @@ func (m model) View() tea.View {
 		if m.chat.draftReview != nil {
 			return m.draftReviewView()
 		}
+		if peek := m.chat.subHuddlePeek(); peek != nil {
+			return m.subHuddlePeekView(peek)
+		}
 		view := m.chatView()
 		view.MouseMode = tea.MouseModeCellMotion
 		return view
@@ -901,6 +939,7 @@ func run() error {
 	if final, ok := result.(model); ok {
 		final.closeGitloom()
 		if final.chat != nil {
+			final.chat.closeChatSubHuddles()
 			final.chat.disconnect()
 		}
 		final.flushDrafts()

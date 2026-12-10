@@ -16,8 +16,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const queuePreviewRows = 10
-
 type queuePreview struct {
 	ID, Preview string
 	Version     int
