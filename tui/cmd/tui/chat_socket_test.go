@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+func TestSocketStateEventRevisionGate(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		kind       string
+		revision   uint64
+		ready      bool
+		wantAccept bool
+	}{
+		{"update before snapshot", "update", 11, false, false},
+		{"stale update", "update", 9, true, false},
+		{"duplicate update", "update", 10, true, false},
+		{"newer update", "update", 11, true, true},
+		{"snapshot before ready", "snapshot", 0, false, true},
+		{"snapshot with older revision", "snapshot", 9, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &chatScreen{
+				conn: &websocket.Conn{}, ready: tc.ready, revision: 10,
+				state: chatState{Status: "idle", FinishedReplyID: 2}, notice: "Waiting",
+			}
+			m := model{chat: c}
+			e := serverEvent{Type: tc.kind, Revision: tc.revision, State: chatState{Status: "error", FinishedReplyID: 3}}
+			_, cmd := m.updateSocket(socketEvent{event: e})
+			if cmd == nil {
+				t.Fatal("expected the next socket read even when the frame is ignored")
+			}
+			if tc.wantAccept {
+				if !c.ready || c.revision != e.Revision || c.state.Status != e.State.Status || c.state.FinishedReplyID != e.State.FinishedReplyID || c.notice != "" {
+					t.Fatalf("frame not applied: ready=%v revision=%d status=%q reply=%d notice=%q", c.ready, c.revision, c.state.Status, c.state.FinishedReplyID, c.notice)
+				}
+			} else if c.ready != tc.ready || c.revision != 10 || c.state.Status != "idle" || c.state.FinishedReplyID != 2 || c.notice != "Waiting" {
+				t.Fatalf("ignored frame changed chat: ready=%v revision=%d status=%q reply=%d notice=%q", c.ready, c.revision, c.state.Status, c.state.FinishedReplyID, c.notice)
+			}
+		})
+	}
+}
+
+func TestSocketSnapshotAndReplyCompletion(t *testing.T) {
+	// Use a placeholder connection: inspect the scheduled work without running I/O.
+	c := &chatScreen{
+		conn: &websocket.Conn{}, ctx: context.Background(),
+		huddle: huddle{UID: "chat", Lifecycle: "started", CWD: "/workspace"},
+		queue:  queueSummary{Count: 1}, queueView: &queueView{},
+	}
+	t.Cleanup(c.queueView.stop)
+	t.Cleanup(c.stopComposerBusyTimer)
+	t.Cleanup(c.git.stop)
+	m := model{chat: c, client: http.DefaultClient, terminalBlurred: true}
+
+	m.updateSocket(socketEvent{event: serverEvent{
+		Type: "snapshot", Revision: 1, State: chatState{Status: "running", FinishedReplyID: 4},
+	}})
+	queueRequest := c.queueView.request
+	if queueRequest == nil || c.seenReplyID != 4 || c.followFinishedID != 0 {
+		t.Fatalf("snapshot: queue refresh=%v seen reply=%d followed reply=%d", queueRequest != nil, c.seenReplyID, c.followFinishedID)
+	}
+	if c.composerBusySince.IsZero() {
+		t.Fatal("running snapshot did not start the busy timer")
+	}
+
+	c.steerUntil = time.Now().Add(time.Minute)
+	m.updateSocket(socketEvent{event: serverEvent{
+		Type: "update", Revision: 2, State: chatState{Status: "idle", FinishedReplyID: 5},
+	}})
+	if c.queueView.request != queueRequest || c.seenReplyID != 4 || c.followFinishedID != 5 {
+		t.Fatalf("update: queue refresh replaced=%v seen reply=%d followed reply=%d", c.queueView.request != queueRequest, c.seenReplyID, c.followFinishedID)
+	}
+	if !c.steerRunEnded || c.git.request != 1 || !c.composerBusySince.IsZero() {
+		t.Fatalf("reply completion: steer ended=%v git requests=%d busy since=%v", c.steerRunEnded, c.git.request, c.composerBusySince)
+	}
+}

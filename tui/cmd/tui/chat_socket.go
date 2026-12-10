@@ -253,33 +253,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		case "snapshot", "update":
-			if e.Type == "snapshot" || c.ready && e.Revision > c.revision {
-				newReply := e.State.FinishedReplyID > c.state.FinishedReplyID
-				turnEnded := c.ready && (c.composerBusy() && e.State.Status != "running" || newReply)
-				if m.fantailEnabled && e.Type == "update" {
-					if newReply && m.terminalBlurred {
-						m.fantail.SetFinishedWhileBlurred(true)
-					}
-					m.fantail.ObserveFailures(fantailTools(c.state, false), fantailTools(e.State, false))
-				}
-				if !c.steerUntil.IsZero() && (turnEnded || e.State.Status != "running") {
-					// Suppress the second tap even if another run starts before it.
-					c.steerRunEnded = true
-				}
-				c.observeFollowState(e.State, e.Type == "update" && newReply)
-				c.state, c.revision, c.ready = e.State, e.Revision, true
-				if turnEnded {
-					c.interruptDisarmed = true
-					gitRefresh = m.loadSidebarGit()
-				}
-				if e.Type == "snapshot" {
-					queueRefresh = m.loadQueuePreviews()
-					// Normal opens already acknowledge the snapshot on the server.
-					c.seenReplyID = max(c.seenReplyID, e.State.FinishedReplyID)
-				}
-				busyTimer = c.syncComposerBusyTimer()
-				c.notice = ""
-			}
+			busyTimer, gitRefresh, queueRefresh = m.applySocketState(e)
 		case "worker_history":
 			c.workers = e.Workers
 			for _, entry := range c.workers {
@@ -442,6 +416,41 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+func (m model) applySocketState(e serverEvent) (busyTimer, gitRefresh, queueRefresh tea.Cmd) {
+	c := m.chat
+	if e.Type != "snapshot" && (!c.ready || e.Revision <= c.revision) {
+		return nil, nil, nil
+	}
+
+	newReply := e.State.FinishedReplyID > c.state.FinishedReplyID
+	turnEnded := c.ready && (c.composerBusy() && e.State.Status != "running" || newReply)
+	if m.fantailEnabled && e.Type == "update" {
+		if newReply && m.terminalBlurred {
+			m.fantail.SetFinishedWhileBlurred(true)
+		}
+		m.fantail.ObserveFailures(fantailTools(c.state, false), fantailTools(e.State, false))
+	}
+	if !c.steerUntil.IsZero() && (turnEnded || e.State.Status != "running") {
+		// Suppress the second tap even if another run starts before it.
+		c.steerRunEnded = true
+	}
+	c.observeFollowState(e.State, e.Type == "update" && newReply)
+	c.state, c.revision, c.ready = e.State, e.Revision, true
+	if turnEnded {
+		c.interruptDisarmed = true
+		gitRefresh = m.loadSidebarGit()
+	}
+	if e.Type == "snapshot" {
+		queueRefresh = m.loadQueuePreviews()
+		// Normal opens already acknowledge the snapshot on the server.
+		c.seenReplyID = max(c.seenReplyID, e.State.FinishedReplyID)
+	}
+	busyTimer = c.syncComposerBusyTimer()
+	c.notice = ""
+	return busyTimer, gitRefresh, queueRefresh
+}
+
 func newRequestID() string {
 	var b [16]byte
 	// crypto/rand.Read never returns an error on supported Go platforms.
