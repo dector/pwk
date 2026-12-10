@@ -1,9 +1,11 @@
 package gitstats
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -129,5 +131,26 @@ func TestLinkedWorktreeAndEmptyRepository(t *testing.T) {
 	}
 	if s := snapshot(t, root); s.Added != 0 || s.Removed != 0 {
 		t.Fatalf("main worktree should be clean: %+v", s)
+	}
+}
+
+func TestTrackedBinaryAndOversizedFiles(t *testing.T) {
+	root, git := gitFixture(t)
+	const limit = 4 << 20
+	put(t, root, "large.txt", strings.Repeat("x", limit+1))
+	put(t, root, "binary.dat", "\x00before")
+	git(root, "add", ".")
+	git(root, "commit", "-m", "initial")
+	put(t, root, "binary.dat", "\x00after\n")
+	if s := snapshot(t, root); s.Added != 0 || s.Removed != 0 {
+		t.Fatalf("binary change counted as lines: %+v", s)
+	}
+	sidebar, err := ReadSidebar(t.Context(), root)
+	if err != nil || sidebar.Added != 0 || sidebar.Removed != 0 || sidebar.Sidebar.Modified != 1 {
+		t.Fatalf("binary sidebar stats: %+v, %v", sidebar, err)
+	}
+	put(t, root, "large.txt", strings.Repeat("y", limit+1))
+	if _, err := Read(t.Context(), root); !errors.Is(err, errLargeText) {
+		t.Fatalf("changed oversized text: %v", err)
 	}
 }
