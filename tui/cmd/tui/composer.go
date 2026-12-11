@@ -154,6 +154,7 @@ type composerViewport struct {
 	boxed, actionFeedback   bool
 	label                   string
 	edited                  bool
+	tone                    chatTone
 	toneBadge               string
 	toneLoading             bool
 }

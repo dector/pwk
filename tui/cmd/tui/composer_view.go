@@ -9,10 +9,32 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}        // #D9A441
-var composerMutedGold = ansi.RGBColor{R: 138, G: 108, B: 57}   // #8A6C39
+var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}      // #D9A441
+var composerLavender = ansi.RGBColor{R: 184, G: 160, B: 240} // #B8A0F0
+var composerTeal = ansi.RGBColor{R: 92, G: 205, B: 184}      // #5CCDB8
+var composerMutedGold = mutedComposerColor(composerGold)
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
+
+func mutedComposerColor(accent ansi.RGBColor) ansi.RGBColor {
+	// Blend 60% accent with 40% dark blue, preserving the original muted RAW gold.
+	blend := func(base, shade uint8) uint8 {
+		return uint8((3*int(base) + 2*int(shade) + 2) / 5)
+	}
+	return ansi.RGBColor{R: blend(accent.R, 20), G: blend(accent.G, 24), B: blend(accent.B, 45)}
+}
+
+func composerToneColors(tone chatTone) (accent, muted ansi.RGBColor) {
+	switch tone {
+	case toneIterate:
+		accent = composerLavender
+	case toneTell:
+		accent = composerTeal
+	default:
+		return composerGold, composerMutedGold
+	}
+	return accent, mutedComposerColor(accent)
+}
 
 func composerWavePeriod(width int) int { return 2 * (width / 2) }
 
@@ -46,9 +68,10 @@ func composerCursorLine(before, after string, width int) (content string, column
 }
 
 func (s *screen) composer(v composerViewport, config *huddleConfig, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
-	borderColor := composerGold
+	accent, muted := composerToneColors(v.tone)
+	borderColor := accent
 	if v.boxed && dimBorder {
-		borderColor = composerMutedGold
+		borderColor = muted
 	}
 	borderStyle := ansi.NewStyle().ForegroundColor(borderColor)
 	paint := func(text string) string {
@@ -93,7 +116,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 			badge := v.toneBadge
 			if badge != "" && s.styled {
 				if v.toneLoading {
-					badge = ansi.NewStyle().ForegroundColor(composerGold).Styled(badge)
+					badge = ansi.NewStyle().ForegroundColor(accent).Styled(badge)
 				} else {
 					badge = paint(badge)
 				}
@@ -116,7 +139,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 			cursor = tea.NewCursor(ansi.StringWidth(prefix)+column, y+row)
 			cursor.Shape, cursor.Blink = tea.CursorBar, false
 			if s.styled && v.boxed {
-				cursor.Color = composerGold
+				cursor.Color = accent
 			}
 		} else {
 			content = ansi.Truncate(line, available, "")
