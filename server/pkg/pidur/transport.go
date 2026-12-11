@@ -73,7 +73,7 @@ type process struct {
 	live        map[string]bool // Includes huddles recovered by project-wide scheduling.
 }
 
-// Called with mu held; exec.Start does no protocol or network IO.
+// Called with mu held; preparing and starting the child uses only local resources.
 func (w *Worker) startLocked() (*process, error) {
 	if w.closed || w.ctx.Err() != nil {
 		return nil, errors.New("engine is closed")
@@ -86,10 +86,12 @@ func (w *Worker) startLocked() (*process, error) {
 			return w.process, nil
 		}
 	}
-	cmd := exec.CommandContext(w.ctx, "bun", "run", w.path)
-	// Let the server coordinate terminal Ctrl+C instead of interrupting Bun too.
+	cmd, err := w.workerCommandLocked()
+	if err != nil {
+		return nil, err
+	}
+	// Let the server coordinate terminal Ctrl+C instead of interrupting the worker too.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Dir = filepath.Dir(w.path)
 	cmd.Env = append(os.Environ(), "ENGINE_DATA_DIR="+w.dataDir)
 	cmd.Stderr = os.Stderr
 	cmd.WaitDelay = 2 * time.Second
@@ -105,7 +107,10 @@ func (w *Worker) startLocked() (*process, error) {
 	if err := cmd.Start(); err != nil {
 		input.Close()
 		output.Close()
-		return nil, err
+		if w.runtimeDir != "" && errors.Is(err, os.ErrPermission) {
+			return nil, fmt.Errorf("start embedded worker (use PWK_WORKER_RUNTIME_DIR on an executable filesystem): %w", err)
+		}
+		return nil, fmt.Errorf("start worker: %w", err)
 	}
 	p := &process{cmd: cmd, input: input, writes: make(chan []byte, 128), done: make(chan struct{}), pending: make(map[string]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
 	w.process = p
@@ -135,6 +140,36 @@ func (w *Worker) startLocked() (*process, error) {
 	}()
 	return p, nil
 }
+
+func (w *Worker) workerCommandLocked() (*exec.Cmd, error) {
+	if len(w.embeddedWorker) == 0 {
+		info, err := os.Stat(w.path)
+		if err != nil {
+			return nil, fmt.Errorf("locate worker source (check WORKER_PATH): %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("worker source %q is not a regular file (check WORKER_PATH)", w.path)
+		}
+		cmd := exec.CommandContext(w.ctx, "bun", "run", w.path)
+		cmd.Dir = filepath.Dir(w.path)
+		return cmd, nil
+	}
+
+	const name = "pwk-worker"
+	if w.runtimeDir == "" {
+		dir, err := os.MkdirTemp(w.runtimeRoot, "pwk-worker-")
+		if err != nil {
+			return nil, fmt.Errorf("create embedded worker directory under %q: %w", w.runtimeRoot, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), w.embeddedWorker, 0700); err != nil {
+			_ = os.RemoveAll(dir)
+			return nil, fmt.Errorf("extract embedded worker: %w", err)
+		}
+		w.runtimeDir = dir
+	}
+	return exec.CommandContext(w.ctx, filepath.Join(w.runtimeDir, name)), nil
+}
+
 func (w *Worker) writeLoop(p *process) {
 	for {
 		select {
@@ -321,5 +356,10 @@ func (w *Worker) Close() error {
 		}
 	}
 	w.cancel()
+	if w.runtimeDir != "" {
+		if err := os.RemoveAll(w.runtimeDir); err != nil {
+			return fmt.Errorf("clean up embedded worker: %w", err)
+		}
+	}
 	return nil
 }

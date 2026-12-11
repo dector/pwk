@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/dector/pwk/server/internal/huddles"
-	"github.com/dector/pwk/server/pkg/pidur"
 )
 
 func main() {
@@ -51,11 +50,16 @@ func run() error {
 	}
 	defer store.Close()
 
-	worker, err := pidur.NewWorker(ctx, os.Getenv("WORKER_PATH"), os.Getenv("ENGINE_DATA_DIR"))
+	worker, err := newServerWorker(ctx)
 	if err != nil {
 		return err
 	}
-	defer worker.Close()
+	closeWorker := func() {
+		if err := worker.Close(); err != nil {
+			slog.Warn("close worker", "error", err)
+		}
+	}
+	defer closeWorker()
 	api := http.NewServeMux()
 	huddles.Register(api, store, worker)
 	chat := huddles.RegisterChat(api, store, worker)
@@ -138,6 +142,6 @@ func run() error {
 		active = remaining
 	}
 	chat.Close()
-	_ = worker.Close()
+	closeWorker()
 	return <-shutdownErr
 }
