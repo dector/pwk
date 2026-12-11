@@ -63,6 +63,9 @@ func (c *chatScreen) editDraftKey(key tea.KeyPressMsg) {
 		}
 	case "ctrl+k":
 		end := draftLineEnd(r, c.cursor)
+		if end == c.cursor && end < len(r) {
+			end++
+		}
 		c.draft = string(r[:c.cursor]) + string(r[end:])
 	case "ctrl+w":
 		c.deletePreviousWord(r)
