@@ -211,6 +211,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.git.stop()
 			c.git.stats = msg.stats
 		}
+	case filePickerLoaded:
+		if m.chat != nil && m.chat.filePicker == msg.picker {
+			msg.picker.entries, msg.picker.err, msg.picker.loading = msg.entries, msg.err, false
+		}
 	case chatSubHuddlesLoaded:
 		m.finishChatSubHuddles(msg)
 	case subHuddlePreviewLoaded:
@@ -343,7 +347,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.rename.insertText(msg.Content)
 			}
 		} else if m.chat != nil {
-			if m.chat.subs != nil {
+			if m.chat.subs != nil || m.chat.filePicker != nil {
 				return m, nil
 			}
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
@@ -429,14 +433,14 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case huddlesLoaded:
 		return m.updateHuddlesLoaded(msg)
 	case tea.MouseClickMsg:
-		if m.chat != nil && m.rename == nil && m.chat.subs == nil {
+		if m.chat != nil && m.rename == nil && m.chat.subs == nil && m.chat.filePicker == nil {
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
 			if q := m.chat.queueView; q == nil || q.edit == nil {
 				m.clickSidebar(msg)
 			}
 		}
 	case tea.MouseWheelMsg:
-		if m.chat != nil && !m.chat.timeline && m.rename == nil && m.chat.palette == nil && !m.chat.sidebarDialog {
+		if m.chat != nil && !m.chat.timeline && m.rename == nil && m.chat.palette == nil && m.chat.filePicker == nil && !m.chat.sidebarDialog {
 			delta := 0
 			switch msg.Button {
 			case tea.MouseWheelUp:

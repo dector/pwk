@@ -128,6 +128,7 @@ type chatScreen struct {
 	showShortcuts        bool
 	shortcutsTop         int
 	palette              *chatPalette
+	filePicker           *filePicker
 	stash                stashedDraft
 
 	interruptUntil       time.Time

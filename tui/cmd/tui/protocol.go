@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // Keep in sync with the server. Bump only for breaking changes to HTTP or chat.
@@ -42,6 +44,15 @@ func (protocolTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("cannot verify protocol %s: server sent multiple %s headers", protocolVersion, protocolVersionHeader)
 	}
 	return nil, fmt.Errorf("incompatible protocol: client uses %s, server uses %q; update the older client or server", protocolVersion, versions[0])
+}
+
+func isLoopbackServer(serverURL string) bool {
+	u, err := url.Parse(serverURL)
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
 }
 
 // serverURL is validated at startup.

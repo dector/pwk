@@ -34,6 +34,11 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Restore draft", hotkey: "r", run: restoreDraft},
 	}}},
 	{label: "Models", hotkey: "m", group: "INPUT", buildSubmenu: modelsPalette},
+	{label: "Attach", hotkey: "a", group: "INPUT", available: func(c *chatScreen) bool {
+		return !c.timeline && c.queueView == nil
+	}, submenu: &chatPaletteLevel{section: "Attach", items: []chatAction{
+		{label: "File", hotkey: "f", run: openFilePicker},
+	}}},
 	{label: "Drafts", hotkey: "d", group: "INPUT", available: func(c *chatScreen) bool {
 		return c.canReviewDraft() || c.canReviewRecovery()
 	}, submenu: &chatPaletteLevel{section: "Drafts", items: []chatAction{

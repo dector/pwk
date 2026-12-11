@@ -63,6 +63,9 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.updateQueueEditor(key)
 	}
+	if c.filePicker != nil {
+		return m, c.updateFilePicker(key.Keystroke())
+	}
 	if c.sidebarDialog {
 		switch key.String() {
 		case "enter", "esc":
