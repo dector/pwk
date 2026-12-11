@@ -1,6 +1,6 @@
 package main
 
-import "github.com/dector/pwk-api"
+import "github.com/dector/pwk/api"
 
 type chatTone = pwkapi.ChatTone
 

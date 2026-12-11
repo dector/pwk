@@ -10,6 +10,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/dector/git-loom v0.0.0-20261210224407-259c2a4a6824
 	github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c
+	github.com/dector/pwk/api v0.0.0
 	mvdan.cc/sh/v3 v3.13.1
 )
 
@@ -28,6 +29,7 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/cyphar/filepath-securejoin v0.6.1 // indirect
 	github.com/dlclark/regexp2 v1.11.5 // indirect
 	github.com/emirpasic/gods v1.18.1 // indirect
@@ -60,3 +62,5 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
+
+replace github.com/dector/pwk/api => ../api

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 func TestChatToolSummaryFollowsSnapshot(t *testing.T) {

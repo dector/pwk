@@ -8,7 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 
 	"pwk/tui/internal/fantail"
 )

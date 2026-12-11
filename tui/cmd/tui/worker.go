@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 type workerEntry = pwkapi.WorkerEntry

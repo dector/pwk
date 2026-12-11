@@ -6,7 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 type toolCall = pwkapi.ToolCall

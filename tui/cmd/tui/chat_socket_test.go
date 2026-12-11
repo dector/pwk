@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 func TestSocketStateEventRevisionGate(t *testing.T) {

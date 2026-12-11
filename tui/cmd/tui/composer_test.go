@@ -6,7 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 func TestChatComposerNewlineAndSubmit(t *testing.T) {

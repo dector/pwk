@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 func TestDraftSyncAppliesOnlyCurrentJob(t *testing.T) {

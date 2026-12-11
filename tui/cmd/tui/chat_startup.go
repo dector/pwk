@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 type startupPreview = pwkapi.StartupPreview

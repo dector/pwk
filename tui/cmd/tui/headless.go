@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dector/pwk-api"
+	"github.com/dector/pwk/api"
 )
 
 type headlessOutput struct {
