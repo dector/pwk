@@ -31,7 +31,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Esc", "Close panel"},
 	{"Ctrl+X twice", "Interrupt current run"},
 	{"Ctrl+R", "Reconnect"},
-	{"Ctrl+T", "Toggle RAW / ITERATE tone"},
+	{"Ctrl+T", "Cycle chat mode: RAW / ITERATE / TELL"},
 	{"Alt+R", "Retry unacknowledged request"},
 	{"Ctrl+P", "Switch preset before /start"},
 	{"Ctrl+Q", "Return to huddle history"},

@@ -118,7 +118,7 @@ func discoverUserSkills(home string) (names []string, prompt string, err error) 
 			slog.Warn("skipping invalid skill", "path", path, "error", err)
 			return nil
 		}
-		if meta.DisableModelInvocation || meta.Name == "lets" {
+		if meta.DisableModelInvocation || meta.Name == "lets" || meta.Name == "why" {
 			return nil
 		}
 		location := filepath.Join(home, filepath.FromSlash(path))

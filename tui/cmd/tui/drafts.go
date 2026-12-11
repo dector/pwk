@@ -82,7 +82,7 @@ func (d localDraft) restore(c *chatScreen) {
 	c.draft, c.cursor = d.Text, len([]rune(d.Text))
 	c.draftSync.revision, c.draftSync.pending = d.Revision, d.needsSync()
 	c.recoveryCopy = d.Recovery
-	if d.Tone == toneRaw || d.Tone == toneIterate {
+	if d.Tone.valid() {
 		c.toneSelection = d.Tone
 	}
 }

@@ -87,7 +87,7 @@ type ModelThinkingLevels struct {
 
 type Tone string
 
-func (t Tone) Valid() bool { return t == "raw" || t == "iterate" }
+func (t Tone) Valid() bool { return t == "raw" || t == "iterate" || t == "tell" }
 
 type SubmissionReceipt struct {
 	ID   string

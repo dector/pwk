@@ -1,14 +1,14 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineDoc, type Conversation, type EntryRecord } from "@earendil-works/pi-durable";
 
-export type Tone = "raw" | "iterate";
+export type Tone = "raw" | "iterate" | "tell";
 export const ToneDoc = defineDoc<{ active: Tone }>({
   kind: "pwk.tone", version: 1, scope: "conversation", history: "rewindable", fork: "asOf",
   initial: () => ({ active: "raw" }), checkpointWhen: () => true,
 });
 const transitionKind = "pwk.tone-input";
 
-const iterate = `The user switched this conversation to ITERATE mode. Apply the following workflow to their message and subsequent turns until the user switches back to RAW. It does not grant tool permissions. The next text part is the actual user request; check any “do” prefix against that part.
+const iterate = `The user switched this conversation to ITERATE mode. This replaces any previous chat mode workflow. Apply the following workflow to their message and subsequent turns until the user switches modes again. It does not grant tool permissions or approve previously discussed work. The next text part is the actual user request; check any “do” prefix against that part.
 
 1. Establish a shared vision.
 - If no change is requested, ask what the user wants to build or change. If they only ask for an explanation, do not treat it as a request to change anything.
@@ -29,12 +29,24 @@ Commit only when the user asks. Use scoped Conventional Commits where possible a
 
 If the conversation is summarized, retain the active mode and any important pending scope or approval decisions.`;
 
-const raw = `The user switched this conversation back to RAW. ITERATE is no longer active: stop applying its clarification and approval workflow. Handle the following message and subsequent turns normally. Keep the conversation context and honor all still-applicable instructions and explicit user constraints. The switch is not approval for any work previously discussed. If the conversation is summarized, do not carry ITERATE forward as an active instruction.`;
+const tell = `The user switched this conversation to TELL mode. This replaces any previous chat mode workflow and stays active until the user switches modes again. The next text part is the actual user request.
+
+Answer the user's question directly. When useful, investigate first with read-only tools: read relevant files, trace behavior, and verify claims without changing anything. Explain what the evidence supports and what remains uncertain. Suggest next steps if useful, but do not steer the conversation into implementation.
+
+Do not edit files or run commands that change project or system state. If asked to make a change, explain that TELL is read-only and ask the user to switch modes instead. No approval or “do” prefix overrides this mode. This mode does not grant tool permissions. If the conversation is summarized, retain TELL as the active mode.`;
+
+const raw = `The user switched this conversation back to RAW mode. Stop applying any previous chat mode workflow. Handle the following message and subsequent turns normally. Keep the conversation context and honor all still-applicable instructions and explicit user constraints. The switch is not approval for any work previously discussed. If the conversation is summarized, do not carry the previous mode forward as an active instruction.`;
+
+const instructions: Record<Tone, string> = { raw, iterate, tell };
+
+export function isTone(value: unknown): value is Tone {
+  return typeof value === "string" && Object.hasOwn(instructions, value);
+}
 
 export function toneInput(entry: EntryRecord): { tone: Tone; text: string } | undefined {
   const data = entry.data;
   if (entry.kind === transitionKind && data && typeof data === "object" && !Array.isArray(data) &&
-      (data.tone === "raw" || data.tone === "iterate") && typeof data.text === "string") {
+      isTone(data.tone) && typeof data.text === "string") {
     return { tone: data.tone, text: data.text };
   }
 }
@@ -49,7 +61,7 @@ export async function submitWithTone(conversation: Conversation, requestId: stri
     const changed = tone !== state.active;
     const id = await conversation.admit(tx, {
       type: "input", requestId, whenBusy: "reject",
-      content: changed ? [{ type: "text", text: tone === "iterate" ? iterate : raw }, { type: "text", text }] : text,
+      content: changed ? [{ type: "text", text: instructions[tone] }, { type: "text", text }] : text,
       ...(changed ? { entry: { kind: transitionKind, data: { tone, text } } } : {}),
     });
     if (changed) state.active = tone;

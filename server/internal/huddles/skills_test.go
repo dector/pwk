@@ -24,6 +24,8 @@ func TestDiscoverUserSkills(t *testing.T) {
 	write("e/SKILL.md", "---\nname: invalid-yaml\ndescription: [invalid\n---\n")
 	write("f/SKILL.md", "---\nname: too-large\ndescription: "+strings.Repeat("x", maxSkillFrontmatter)+"\n---\n")
 	write(".hidden/SKILL.md", "---\nname: hidden-dir\ndescription: Hidden directory\n---\n")
+	write("g/SKILL.md", "---\nname: lets\ndescription: Lets workflow\n---\n")
+	write("h/SKILL.md", "---\nname: why\ndescription: Why workflow\n---\n")
 	outside := filepath.Join(home, ".pi", "agent", "skills", "outside")
 	writeModeTestFile(t, filepath.Join(outside, "SKILL.md"), "---\nname: outside\ndescription: Outside skills directory\n---\n")
 	if err := os.Symlink(outside, filepath.Join(base, "linked")); err != nil {
@@ -39,7 +41,7 @@ func TestDiscoverUserSkills(t *testing.T) {
 			t.Errorf("catalog missing %q: %s", want, prompt)
 		}
 	}
-	for _, unwanted := range []string{"Duplicate description", "Private body text", "Hidden from model", "Outside skills directory"} {
+	for _, unwanted := range []string{"Duplicate description", "Private body text", "Hidden from model", "Outside skills directory", "Lets workflow", "Why workflow"} {
 		if strings.Contains(prompt, unwanted) {
 			t.Errorf("catalog unexpectedly contains %q: %s", unwanted, prompt)
 		}

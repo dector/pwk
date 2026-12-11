@@ -135,7 +135,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 		}
 		content := strings.TrimSpace(cmd.Content)
 		if cmd.Tone != "" && (cmd.Type != "submit" || peek || !cmd.Tone.Valid() || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "tone requires a direct chat message and must be raw or iterate"})
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "tone requires a direct chat message and must be raw, iterate, or tell"})
 			continue
 		}
 		if cmd.Type == "steer" && (content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {

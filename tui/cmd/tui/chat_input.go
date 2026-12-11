@@ -128,7 +128,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key.Keystroke() {
 	case "ctrl+t":
 		if !key.IsRepeat {
-			c.toggleTone()
+			c.cycleTone()
 		}
 		return m, nil
 	case "alt+t":
@@ -415,7 +415,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	if kind == "submit" && !strings.HasPrefix(text, "/") {
 		cmd.Tone = c.toneSelection
 		if cmd.Tone != "" && c.state.Tone == "" {
-			c.notice = "Server does not support tones; switch back or update the server. Draft kept."
+			c.notice = "Server does not support chat modes; switch back or update the server. Draft kept."
 			return nil
 		}
 	}

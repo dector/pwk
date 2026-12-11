@@ -5,7 +5,12 @@ type chatTone string
 const (
 	toneRaw     chatTone = "raw"
 	toneIterate chatTone = "iterate"
+	toneTell    chatTone = "tell"
 )
+
+func (tone chatTone) valid() bool {
+	return tone == toneRaw || tone == toneIterate || tone == toneTell
+}
 
 func (c *chatScreen) selectedTone() chatTone {
 	if c.toneSelection != "" {
@@ -15,15 +20,18 @@ func (c *chatScreen) selectedTone() chatTone {
 }
 
 func (c *chatScreen) activeTone() chatTone {
-	if c.state.Tone == toneIterate {
-		return toneIterate
+	if c.state.Tone.valid() {
+		return c.state.Tone
 	}
 	return toneRaw
 }
 
-func (c *chatScreen) toggleTone() {
+func (c *chatScreen) cycleTone() {
 	next := toneIterate
-	if c.selectedTone() == toneIterate {
+	switch c.selectedTone() {
+	case toneIterate:
+		next = toneTell
+	case toneTell:
 		next = toneRaw
 	}
 	if next == c.activeTone() && (c.pending == nil || c.pending.Tone == "" || c.pending.Tone == next) {
@@ -34,10 +42,14 @@ func (c *chatScreen) toggleTone() {
 }
 
 func (tone chatTone) label() string {
-	if tone == toneIterate {
+	switch tone {
+	case toneIterate:
 		return "ITERATE"
+	case toneTell:
+		return "TELL"
+	default:
+		return "RAW"
 	}
-	return "RAW"
 }
 
 func (c *chatScreen) toneBadge() string {
