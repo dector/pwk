@@ -3,47 +3,21 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/coder/websocket"
+	"github.com/dector/pwk-api"
 
 	"pwk/tui/internal/fantail"
 )
 
-type serverEvent struct {
-	queueSummary
-	Lifecycle    string          `json:"lifecycle"`
-	Commands     []helpCommand   `json:"commands"`
-	Type         string          `json:"type"`
-	Huddle       huddle          `json:"huddle"`
-	Revision     uint64          `json:"revision"`
-	State        chatState       `json:"state"`
-	RequestID    string          `json:"requestId"`
-	SubmissionID string          `json:"submissionId"`
-	Tone         chatTone        `json:"tone"`
-	Code         string          `json:"code"`
-	Message      string          `json:"message"`
-	Content      string          `json:"content"`
-	Timestamp    int64           `json:"timestamp"`
-	Activity     string          `json:"activity"`
-	Startup      *startupPreview `json:"startup"`
-	Worker       workerEntry     `json:"worker"`
-	Workers      []workerEntry   `json:"workers"`
-}
+type serverEvent = pwkapi.ChatEvent
+type wireCommand = pwkapi.ChatCommand
+
 type command struct {
-	ReplyID      uint64   `json:"replyId,omitempty"`
-	Type         string   `json:"type"`
-	RequestID    string   `json:"requestId"`
-	Content      string   `json:"content,omitempty"`
-	Tone         chatTone `json:"tone,omitempty"`
-	Tool         string   `json:"tool,omitempty"`
-	Private      bool     `json:"private,omitempty"`
-	QueueItemID  string   `json:"queueItemId,omitempty"`
-	QueueVersion int      `json:"queueVersion,omitempty"`
+	wireCommand
 
 	recalledDraft string // Client-only: edited queue text to restore after acknowledgement.
 	shellDraft    string // Original composer text, including the prefix.
@@ -54,7 +28,7 @@ type command struct {
 
 type dialResult struct {
 	generation uint64
-	conn       *websocket.Conn
+	conn       *pwkapi.ChatConn
 	err        error
 }
 type socketEvent struct {
@@ -134,18 +108,17 @@ func (m model) connectChat() (tea.Model, tea.Cmd) {
 	c.generation = m.generation
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.connecting, c.notice = true, "Connecting…"
-	dial := m.dialChat(c, huddleSocketURL(m.serverURL, c.huddle.UID))
+	dial := m.dialChat(c, false)
 	return m, tea.Batch(dial, m.startDraftSync(c, false), m.loadSidebarGit())
 }
 
-func (m model) dialChat(c *chatScreen, endpoint string) tea.Cmd {
-	ctx, generation := c.ctx, c.generation
+func (m model) dialChat(c *chatScreen, peek bool) tea.Cmd {
+	ctx, generation, uid := c.ctx, c.generation, c.huddle.UID
 	return func() tea.Msg {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		conn, _, err := websocket.Dial(dialCtx, endpoint, &websocket.DialOptions{HTTPClient: m.client})
+		conn, err := m.client.DialChat(dialCtx, uid, peek)
 		if conn != nil {
-			conn.SetReadLimit(16 << 20)
 			// Also cover a successful dial whose result arrives after leaving
 			// the screen (or after the program has stopped processing messages).
 			go func() { <-ctx.Done(); _ = conn.CloseNow() }()
@@ -156,11 +129,7 @@ func (m model) dialChat(c *chatScreen, endpoint string) tea.Cmd {
 func readSocket(c *chatScreen) tea.Cmd {
 	ctx, conn, generation := c.ctx, c.conn, c.generation
 	return func() tea.Msg {
-		_, data, err := conn.Read(ctx)
-		var event serverEvent
-		if err == nil {
-			err = json.Unmarshal(data, &event)
-		}
+		event, err := conn.Read(ctx)
 		return socketEvent{generation, event, err}
 	}
 }
@@ -170,10 +139,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 	return func() tea.Msg {
 		writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		data, err := json.Marshal(cmd)
-		if err == nil {
-			err = conn.Write(writeCtx, websocket.MessageText, data)
-		}
+		err := conn.Write(writeCtx, cmd.wireCommand)
 		return writeResult{generation, cmd, err}
 	}
 }
@@ -188,7 +154,7 @@ func (m model) markVisibleReplySeen() tea.Cmd {
 		return nil
 	}
 	c.seenReplyID = id
-	return writeSocket(c, command{Type: "mark_reply_seen", RequestID: newRequestID(), ReplyID: id})
+	return writeSocket(c, command{wireCommand: wireCommand{Type: "mark_reply_seen", RequestID: newRequestID(), ReplyID: id}})
 }
 
 func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -231,14 +197,14 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "activity":
 			c.activity = e.Activity
 		case "queue":
-			c.queue = e.queueSummary
+			c.queue = e.QueueSummary
 			if c.ready {
 				queueRefresh = m.loadQueuePreviews()
 			}
 		case "huddle":
 			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
 			cwdChanged := c.huddle.CWD != e.Huddle.CWD
-			c.huddle, c.startup = e.Huddle, e.Startup
+			c.huddle, c.startup = huddle{wireHuddle: e.Huddle}, e.Startup
 			if cwdChanged {
 				c.git.stop()
 				gitRefresh = m.loadSidebarGit()
@@ -247,7 +213,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				for i := range huddles {
 					if huddles[i].UID == e.Huddle.UID {
 						presence := huddles[i].hasMessages
-						huddles[i] = e.Huddle
+						huddles[i] = huddle{wireHuddle: e.Huddle}
 						huddles[i].hasMessages = presence
 						break
 					}

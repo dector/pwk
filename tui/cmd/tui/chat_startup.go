@@ -6,20 +6,10 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
-type startupPreview struct {
-	Instructions []struct {
-		Path  string `json:"path"`
-		Lines int    `json:"lines"`
-	} `json:"instructions"`
-	SkillsPath        string   `json:"skillsPath"`
-	SkillsCount       int      `json:"skillsCount"`
-	SkillNames        []string `json:"skillNames"`
-	SkillPromptLines  *int     `json:"skillPromptLines"`
-	InstructionsError bool     `json:"instructionsError"`
-	SkillsError       bool     `json:"skillsError"`
-}
+type startupPreview = pwkapi.StartupPreview
 
 func (m model) startupLines(s *screen, width int) []string {
 	c := m.chat

@@ -3,61 +3,19 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/http"
-	"net/url"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/coder/websocket"
+	"github.com/dector/pwk-api"
 
 	"pwk/tui/internal/fantail"
 )
 
-type chatMessage struct {
-	ID          string     `json:"id"`
-	ForkEntryID string     `json:"forkEntryId"`
-	Role        string     `json:"role"`
-	Content     string     `json:"content"`
-	ToneChange  chatTone   `json:"toneChange"`
-	Thinking    string     `json:"thinking"`
-	Timestamp   int64      `json:"timestamp"`
-	ToolCalls   []toolCall `json:"toolCalls,omitempty"`
-}
-type contextUsage struct {
-	Tokens        int64 `json:"tokens"`
-	ContextWindow int64 `json:"contextWindow"`
-}
-type sessionUsage struct {
-	Input     int64  `json:"input"`
-	Output    int64  `json:"output"`
-	CacheRead *int64 `json:"cacheRead"`
-}
-type modelThinkingLevels struct {
-	Model  string   `json:"model"`
-	Levels []string `json:"levels"`
-}
-
-type chatState struct {
-	Tone                  chatTone             `json:"tone"`
-	FinishedReplyID       uint64               `json:"finishedReplyId"`
-	SteeringQueued        bool                 `json:"steeringQueued"`
-	Messages              []chatMessage        `json:"messages"`
-	Status                string               `json:"status"`
-	Error                 string               `json:"error"`
-	UsageLimitResetAtUnix int64                `json:"usageLimitResetAtUnix"`
-	ContextUsage          *contextUsage        `json:"contextUsage"`
-	SessionUsage          *sessionUsage        `json:"sessionUsage"`
-	RateLimits            *rateLimits          `json:"rateLimits"`
-	ThinkingLevels        *modelThinkingLevels `json:"thinkingLevels"`
-}
-type helpCommand struct {
-	Command     string `json:"command"`
-	Description string `json:"description"`
-}
-type queueSummary struct {
-	Count       int  `json:"count"`
-	AutoAdvance bool `json:"autoAdvance"`
-}
+type chatMessage = pwkapi.ChatMessage
+type contextUsage = pwkapi.ContextUsage
+type chatState = pwkapi.ChatState
+type helpCommand = pwkapi.HelpCommand
+type queueSummary = pwkapi.QueueSummary
 
 type scrollMode uint8
 
@@ -109,7 +67,7 @@ type chatScreen struct {
 	ready             bool
 	seenReplyID       uint64 // Highest reply acknowledged on this connection.
 	connecting        bool
-	conn              *websocket.Conn
+	conn              *pwkapi.ChatConn
 	ctx               context.Context
 	cancel            context.CancelFunc
 	generation        uint64
@@ -188,7 +146,7 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 	}
 	c.animationPending = false
 	if m.composerAnimating() {
-		c.animationFrame = (c.animationFrame + 1) % composerWavePeriod(c.selectedTone().waveCells())
+		c.animationFrame = (c.animationFrame + 1) % composerWavePeriod(toneWaveCells(c.selectedTone()))
 	}
 	return m, m.syncComposerAnimation()
 }
@@ -200,14 +158,10 @@ type huddleCompleted struct {
 
 func (m model) completeHuddle(uid string) tea.Cmd {
 	return func() tea.Msg {
-		res, err := m.client.Post(m.serverURL+"/huddles/"+url.PathEscape(uid)+"/complete", "application/json", nil)
+		err := m.client.CompleteHuddle(context.Background(), uid)
 		if err != nil {
-			return huddleCompleted{uid, fmt.Errorf("complete huddle: %w", err)}
+			err = fmt.Errorf("complete huddle: %w", err)
 		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusNoContent {
-			return huddleCompleted{uid, fmt.Errorf("complete huddle: server returned %s", res.Status)}
-		}
-		return huddleCompleted{uid, nil}
+		return huddleCompleted{uid, err}
 	}
 }

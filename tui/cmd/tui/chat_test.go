@@ -9,7 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/coder/websocket"
+	"github.com/dector/pwk-api"
 )
 
 func TestChatComposerBorder(t *testing.T) {
@@ -41,9 +41,9 @@ func TestChatComposerBorder(t *testing.T) {
 
 func TestChatComposerModelLabel(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := &chatScreen{huddle: huddle{Config: &huddleConfig{
+	c := &chatScreen{huddle: huddle{wireHuddle: wireHuddle{Config: &huddleConfig{
 		Provider: "example", Model: "test-model", ThinkingLevel: "medium",
-	}}}
+	}}}}
 	for _, tc := range []struct {
 		width int
 		left  string
@@ -72,8 +72,8 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &chatScreen{
-		conn: &websocket.Conn{}, generation: 1,
-		huddle: huddle{Config: &huddleConfig{Model: "test-model", ThinkingLevel: "medium"}},
+		conn: &pwkapi.ChatConn{}, generation: 1,
+		huddle: huddle{wireHuddle: wireHuddle{Config: &huddleConfig{Model: "test-model", ThinkingLevel: "medium"}}},
 	}
 	m := model{chat: c, width: 53, height: 7}
 	if !m.View().ReportFocus {
@@ -168,7 +168,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 
 func TestChatFooterOmitsRoutineStatus(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := &chatScreen{ready: true, huddle: huddle{Lifecycle: "started"}}
+	c := &chatScreen{ready: true, huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "started"}}}
 	m := model{chat: c, width: 65, height: 12}
 	for _, status := range []string{"idle", "running"} {
 		c.state.Status = status
@@ -295,7 +295,7 @@ func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 	const motto = "finish a thought, not a marathon"
 	const banner = " ✧ /pwk · " + motto
 	c := &chatScreen{
-		huddle: huddle{UID: "huddle-id", Title: "Old header title", CWD: "/workspace", Lifecycle: "started"},
+		huddle: huddle{wireHuddle: wireHuddle{UID: "huddle-id", Title: "Old header title", CWD: "/workspace", Lifecycle: "started"}},
 		motto:  motto,
 	}
 	m := model{chat: c, width: 70, height: 12}
@@ -314,7 +314,7 @@ func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 
 func TestStartupMottoIsKeptWhenReopeningHuddle(t *testing.T) {
 	m := model{serverURL: "http://localhost"}
-	s := huddle{UID: "huddle-id"}
+	s := huddle{wireHuddle: wireHuddle{UID: "huddle-id"}}
 	opened, _ := m.openHuddle(s)
 	m = opened.(model)
 	defer m.chat.disconnect()
@@ -332,9 +332,9 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	message := strings.Repeat("界", 30)
 	c := &chatScreen{
-		huddle: huddle{UID: "huddle-id", Lifecycle: "started", CWD: "/workspace", Config: &huddleConfig{
+		huddle: huddle{wireHuddle: wireHuddle{UID: "huddle-id", Lifecycle: "started", CWD: "/workspace", Config: &huddleConfig{
 			Provider: "example", Model: "test-model", ThinkingLevel: "medium",
-		}},
+		}}},
 		state: chatState{
 			Messages:     []chatMessage{{Role: "user", Content: message}},
 			ContextUsage: &contextUsage{Tokens: 24_000, ContextWindow: 128_000},
@@ -379,7 +379,7 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 
 func TestSidebarContextFollowsState(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := &chatScreen{huddle: huddle{Lifecycle: "started"}, conn: &websocket.Conn{}}
+	c := &chatScreen{huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "started"}}, conn: &pwkapi.ChatConn{}}
 	m := model{chat: c, width: 100, height: 14}
 	for _, tc := range []struct {
 		event string
@@ -407,7 +407,7 @@ func TestSidebarContextFollowsState(t *testing.T) {
 
 func TestSidebarSkillsFollowHuddleConfig(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	c := &chatScreen{conn: &websocket.Conn{}}
+	c := &chatScreen{conn: &pwkapi.ChatConn{}}
 	m := model{chat: c, width: 100, height: 24}
 	for _, tc := range []struct {
 		huddle string
@@ -434,7 +434,7 @@ func TestHuddleInfoRemainsFullWidth(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	prompt := strings.Repeat("x", 55)
 	c := &chatScreen{
-		huddle: huddle{UID: "huddle-id", Lifecycle: "started", Config: &huddleConfig{SystemPrompt: prompt}},
+		huddle: huddle{wireHuddle: wireHuddle{UID: "huddle-id", Lifecycle: "started", Config: &huddleConfig{SystemPrompt: prompt}}},
 		draft:  "/info",
 		cursor: len("/info"),
 	}
@@ -456,8 +456,8 @@ func TestHuddleInfoRemainsFullWidth(t *testing.T) {
 func TestPreviewPresetShortcut(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	c := &chatScreen{
-		huddle: huddle{Lifecycle: "created", Config: &huddleConfig{Model: "default-model"}},
-		ready:  true, conn: &websocket.Conn{}, draft: "keep this draft", cursor: 4,
+		huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "created", Config: &huddleConfig{Model: "default-model"}}},
+		ready:  true, conn: &pwkapi.ChatConn{}, draft: "keep this draft", cursor: 4,
 	}
 	m := model{chat: c, width: 100, height: 24}
 	key := tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}
@@ -472,7 +472,7 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	m.updateSocket(socketEvent{event: serverEvent{Type: "ack", RequestID: c.pending.RequestID}})
 	next := c.huddle
 	next.Config = &huddleConfig{Mode: "normal", Model: "sol", Tools: []string{"read", "bash", "edit", "write"}, ThinkingLevel: "medium"}
-	m.updateSocket(socketEvent{event: serverEvent{Type: "huddle", Huddle: next}})
+	m.updateSocket(socketEvent{event: serverEvent{Type: "huddle", Huddle: next.wireHuddle}})
 	view := m.chatView().Content
 	for _, want := range []string{"Model:      sol · medium", "Tools:      read, bash, edit, write"} {
 		if !strings.Contains(view, want) {

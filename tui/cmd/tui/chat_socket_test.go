@@ -2,11 +2,10 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
+	"github.com/dector/pwk-api"
 )
 
 func TestSocketStateEventRevisionGate(t *testing.T) {
@@ -26,7 +25,7 @@ func TestSocketStateEventRevisionGate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &chatScreen{
-				conn: &websocket.Conn{}, ready: tc.ready, revision: 10,
+				conn: &pwkapi.ChatConn{}, ready: tc.ready, revision: 10,
 				state: chatState{Status: "idle", FinishedReplyID: 2}, notice: "Waiting",
 			}
 			m := model{chat: c}
@@ -49,13 +48,13 @@ func TestSocketStateEventRevisionGate(t *testing.T) {
 func TestSocketSnapshotAndReplyCompletion(t *testing.T) {
 	// Use a placeholder connection: inspect the scheduled work without running I/O.
 	c := &chatScreen{
-		conn: &websocket.Conn{}, ctx: context.Background(),
-		huddle: huddle{UID: "chat", Lifecycle: "started", CWD: "/workspace"},
+		conn: &pwkapi.ChatConn{}, ctx: context.Background(),
+		huddle: huddle{wireHuddle: wireHuddle{UID: "chat", Lifecycle: "started", CWD: "/workspace"}},
 		queue:  queueSummary{Count: 1}, queueView: &queueView{},
 	}
 	t.Cleanup(c.queueView.stop)
 	t.Cleanup(c.git.stop)
-	m := model{chat: c, client: http.DefaultClient, terminalBlurred: true}
+	m := model{chat: c, client: testAPIClient(t, "http://localhost"), terminalBlurred: true}
 
 	m.updateSocket(socketEvent{event: serverEvent{
 		Type: "snapshot", Revision: 1, State: chatState{Status: "running", FinishedReplyID: 4},
@@ -93,8 +92,8 @@ func TestSocketAckPreservesUnrelatedAndEditedDrafts(t *testing.T) {
 		{"matching ack with unchanged draft", requestID, submitted, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pending := &command{Type: "submit", RequestID: requestID, Content: submitted}
-			c := &chatScreen{conn: &websocket.Conn{}, pending: pending, draft: tc.draft, cursor: len(tc.draft), notice: "Sending"}
+			pending := &command{wireCommand: wireCommand{Type: "submit", RequestID: requestID, Content: submitted}}
+			c := &chatScreen{conn: &pwkapi.ChatConn{}, pending: pending, draft: tc.draft, cursor: len(tc.draft), notice: "Sending"}
 			m := model{chat: c}
 			m.updateSocket(socketEvent{event: serverEvent{Type: "ack", RequestID: tc.ackID}})
 
@@ -125,8 +124,8 @@ func TestSocketErrorPendingRequest(t *testing.T) {
 		{"shell timeout is not retried", "shell", requestID, "timeout", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pending := &command{Type: tc.commandType, RequestID: requestID, Content: draft}
-			c := &chatScreen{conn: &websocket.Conn{}, pending: pending, draft: draft, cursor: len(draft)}
+			pending := &command{wireCommand: wireCommand{Type: tc.commandType, RequestID: requestID, Content: draft}}
+			c := &chatScreen{conn: &pwkapi.ChatConn{}, pending: pending, draft: draft, cursor: len(draft)}
 			m := model{chat: c}
 			m.updateSocket(socketEvent{event: serverEvent{Type: "error", RequestID: tc.errorID, Code: tc.code, Message: "failed"}})
 

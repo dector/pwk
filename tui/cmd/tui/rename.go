@@ -2,11 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,10 +34,8 @@ type renamePreviewLoaded struct {
 func (m model) loadRenamePreview() tea.Cmd {
 	d := m.rename
 	d.previewLoading = true
-	endpoint := m.serverURL + "/huddles/" + url.PathEscape(d.uid) + "/history-preview"
 	return func() tea.Msg {
-		var preview historyPreview
-		err := fetchHistoryPreview(context.Background(), m.client, endpoint, &preview)
+		preview, err := m.client.HistoryPreview(context.Background(), d.uid)
 		return renamePreviewLoaded{dialog: d, first: preview.First, err: err}
 	}
 }
@@ -123,38 +117,8 @@ func (m model) renameHuddle(uid, title string) tea.Cmd {
 }
 
 func (m model) patchHuddleTitle(uid, title string) (huddle, error) {
-	body, err := json.Marshal(struct {
-		Title string `json:"title"`
-	}{Title: title})
-	if err != nil {
-		return huddle{}, err
-	}
-	endpoint := m.serverURL + "/huddles/" + url.PathEscape(uid)
-	req, err := http.NewRequest(http.MethodPatch, endpoint, strings.NewReader(string(body)))
-	if err != nil {
-		return huddle{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := m.client.Do(req)
-	if err != nil {
-		return huddle{}, err
-	}
-	defer res.Body.Close()
-	decoder := json.NewDecoder(io.LimitReader(res.Body, 8<<20))
-	if res.StatusCode != http.StatusOK {
-		var problem struct {
-			Error string `json:"error"`
-		}
-		if decoder.Decode(&problem) == nil && problem.Error != "" {
-			return huddle{}, fmt.Errorf("%s", problem.Error)
-		}
-		return huddle{}, fmt.Errorf("rename failed: server returned %s", res.Status)
-	}
-	var renamed huddle
-	if err := decoder.Decode(&renamed); err != nil {
-		return huddle{}, fmt.Errorf("rename response unreadable: %w", err)
-	}
-	return renamed, nil
+	renamed, err := m.client.RenameHuddle(context.Background(), uid, title)
+	return huddle{wireHuddle: renamed}, err
 }
 
 func (m model) renderRenameDialog(s *screen, view tea.View) tea.View {

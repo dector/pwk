@@ -2,34 +2,17 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/dector/pwk-api"
 )
 
-type historyExcerpt struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
-}
+type historyExcerpt = pwkapi.HistoryExcerpt
 
-type historyActivity struct {
-	Thinking string    `json:"thinking"`
-	ToolCall *toolCall `json:"toolCall"`
-}
-
-type historyPreview struct {
-	First       *historyExcerpt  `json:"first"`
-	Last        *historyExcerpt  `json:"last"`
-	Activity    *historyActivity `json:"activity"`
-	HasMessages *bool            `json:"hasMessages"`
-}
+type historyPreview = pwkapi.HistoryPreview
 
 type historySelection struct {
 	historyPreview
@@ -72,7 +55,7 @@ func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
 	m.preview.request++
 	request := m.preview.request
 	client := m.client
-	endpoint := m.serverURL + "/huddles/" + url.PathEscape(m.huddles[m.selected].UID) + "/history-preview"
+	uid := m.huddles[m.selected].UID
 	return func() tea.Msg {
 		if !refresh {
 			// Holding down a navigation key should not fetch every intermediate row.
@@ -85,25 +68,9 @@ func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
 			}
 		}
 		result := historyPreviewLoaded{request: request}
-		result.err = fetchHistoryPreview(ctx, client, endpoint, &result.preview)
+		result.preview, result.err = client.HistoryPreview(ctx, uid)
 		return result
 	}
-}
-
-func fetchHistoryPreview(ctx context.Context, client *http.Client, endpoint string, preview *historyPreview) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return err
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("history preview: server returned %s", res.Status)
-	}
-	return json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(preview)
 }
 
 // Only huddles with drafts need a history check. Keep those requests bounded so
@@ -126,9 +93,7 @@ func (m model) checkDraftHistories(huddles []huddle, drafts map[string]string) {
 		pending.Go(func() {
 			for idx := worker; idx < len(candidates) && ctx.Err() == nil; idx += workers {
 				h := &huddles[candidates[idx]]
-				endpoint := m.serverURL + "/huddles/" + url.PathEscape(h.UID) + "/history-preview"
-				var preview historyPreview
-				if fetchHistoryPreview(ctx, m.client, endpoint, &preview) == nil {
+				if preview, err := m.client.HistoryPreview(ctx, h.UID); err == nil {
 					h.hasMessages = preview.HasMessages
 					if h.hasMessages == nil {
 						// Older servers only expose excerpts and live activity.
@@ -158,13 +123,8 @@ func nextHistoryWorkingTick() tea.Cmd {
 
 func (m model) fetchWorkingHuddles() tea.Cmd {
 	return func() tea.Msg {
-		res, err := m.client.Get(m.serverURL + "/huddles/working?attention=true&queue=true&children=true")
+		status, err := m.client.WorkingHuddles(context.Background())
 		if err != nil {
-			return historyWorkingLoaded{failed: true}
-		}
-		defer res.Body.Close()
-		var payload json.RawMessage
-		if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&payload) != nil {
 			return historyWorkingLoaded{failed: true}
 		}
 		asSet := func(ids []string) map[string]bool {
@@ -174,22 +134,8 @@ func (m model) fetchWorkingHuddles() tea.Cmd {
 			}
 			return set
 		}
-		if payload[0] == '[' { // Older servers only return the working IDs.
-			var ids []string
-			if json.Unmarshal(payload, &ids) != nil {
-				return historyWorkingLoaded{failed: true}
-			}
-			return historyWorkingLoaded{huddles: asSet(ids)}
-		}
-		var status struct {
-			Working   []string       `json:"working"`
-			Failed    []string       `json:"failed"`
-			Attention []string       `json:"needs_attention"`
-			Queues    map[string]int `json:"queue_counts"`
-			Children  map[string]int `json:"child_counts"`
-		}
-		if json.Unmarshal(payload, &status) != nil || status.Attention == nil {
-			return historyWorkingLoaded{failed: true}
+		if status.Attention == nil { // Older servers only return the working IDs.
+			return historyWorkingLoaded{huddles: asSet(status.Working)}
 		}
 		return historyWorkingLoaded{huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed), queues: status.Queues, children: status.Children}
 	}

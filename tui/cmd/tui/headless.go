@@ -5,15 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
+	"github.com/dector/pwk-api"
 )
 
 type headlessOutput struct {
@@ -90,14 +88,14 @@ func runHeadless(options headlessOptions) (string, string, error) {
 		}
 		tuning = parsed
 	}
-	serverURL, config, client, err := loadClientConfig()
+	_, config, client, err := loadClientConfig()
 	if err != nil {
 		return "", "", headlessRunError{"configuration_error", err}
 	}
 	if fields[0] == "/mode" {
 		return "", "", headlessRunError{"invalid_prompt", errors.New("-p takes a prompt, not the /mode command")}
 	}
-	submit := command{Type: "submit", RequestID: newRequestID(), Content: options.prompt}
+	submit := wireCommand{Type: pwkapi.CommandSubmit, RequestID: newRequestID(), Content: options.prompt}
 	payload, err := json.Marshal(submit)
 	if err != nil {
 		return "", "", headlessRunError{"invalid_prompt", err}
@@ -111,7 +109,7 @@ func runHeadless(options headlessOptions) (string, string, error) {
 	if err != nil {
 		return "", "", headlessRunError{"create_failed", fmt.Errorf("get working directory: %w", err)}
 	}
-	h, err := postHuddle(ctx, client, serverURL, createHuddleRequest{
+	h, err := client.CreateHuddle(ctx, createHuddleRequest{
 		CWD: cwd, Preset: config.DefaultPreset, Headless: true, ParentUID: options.parentUID,
 		Model: tuning.model, ThinkingLevel: tuning.reason,
 	})
@@ -121,19 +119,18 @@ func runHeadless(options headlessOptions) (string, string, error) {
 	if h.UID == "" {
 		return "", "", headlessRunError{"create_failed", errors.New("server did not return a huddle ID")}
 	}
-	reply, err := headlessReply(ctx, client, huddleSocketURL(serverURL, h.UID), submit.RequestID, payload)
+	reply, err := headlessReply(ctx, client, h.UID, submit)
 	return h.UID, reply, err
 }
 
-func headlessReply(ctx context.Context, client *http.Client, endpoint, requestID string, payload []byte) (string, error) {
+func headlessReply(ctx context.Context, client *pwkapi.Client, uid string, submit wireCommand) (string, error) {
 	dialCtx, stopDial := context.WithTimeout(ctx, 10*time.Second)
-	conn, _, err := websocket.Dial(dialCtx, endpoint, &websocket.DialOptions{HTTPClient: client})
+	conn, err := client.DialChat(dialCtx, uid, false)
 	stopDial()
 	if err != nil {
 		return "", fmt.Errorf("connect: %w", err)
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(16 << 20)
 	// Canceling a WebSocket read closes the socket. Keep reading during Ctrl+C
 	// so we can send an interrupt and wait briefly for the server to accept it.
 	readCtx, stopReading := context.WithCancel(context.WithoutCancel(ctx))
@@ -147,7 +144,7 @@ func headlessReply(ctx context.Context, client *http.Client, endpoint, requestID
 		return "", err
 	}
 	writeCtx, stopWrite := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	err = conn.Write(writeCtx, websocket.MessageText, payload)
+	err = conn.Write(writeCtx, submit)
 	stopWrite()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -155,7 +152,7 @@ func headlessReply(ctx context.Context, client *http.Client, endpoint, requestID
 		}
 		return "", fmt.Errorf("send prompt (delivery unconfirmed): %w", err)
 	}
-	reply, err := waitForHeadlessReply(ctx, events, requestID, baseline)
+	reply, err := waitForHeadlessReply(ctx, events, submit.RequestID, baseline)
 	if ctx.Err() != nil {
 		if err := interruptHeadless(conn, events); err != nil {
 			return "", fmt.Errorf("%w: could not confirm the server interrupted the run: %v", ctx.Err(), err)
@@ -170,13 +167,12 @@ type headlessEvent struct {
 	err   error
 }
 
-func readHeadlessEvents(ctx context.Context, conn *websocket.Conn) <-chan headlessEvent {
+func readHeadlessEvents(ctx context.Context, conn *pwkapi.ChatConn) <-chan headlessEvent {
 	events := make(chan headlessEvent)
 	go func() {
 		defer close(events)
 		for {
-			var frame serverEvent
-			err := wsjson.Read(ctx, conn, &frame)
+			frame, err := conn.Read(ctx)
 			select {
 			case events <- headlessEvent{frame, err}:
 			case <-ctx.Done():
@@ -217,7 +213,7 @@ func nextHeadlessEvent(ctx context.Context, events <-chan headlessEvent, request
 	}
 }
 
-func startHeadless(ctx context.Context, conn *websocket.Conn, events <-chan headlessEvent) (uint64, error) {
+func startHeadless(ctx context.Context, conn *pwkapi.ChatConn, events <-chan headlessEvent) (uint64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
 	for {
@@ -230,7 +226,7 @@ func startHeadless(ctx context.Context, conn *websocket.Conn, events <-chan head
 		}
 	}
 	id := newRequestID()
-	if err := wsjson.Write(ctx, conn, command{Type: "start", RequestID: id}); err != nil {
+	if err := conn.Write(ctx, wireCommand{Type: pwkapi.CommandStart, RequestID: id}); err != nil {
 		return 0, err
 	}
 	// Wait for both the command ack and the started subscription's snapshot.
@@ -300,12 +296,12 @@ func waitForHeadlessReply(ctx context.Context, events <-chan headlessEvent, requ
 	return "", errors.New("the run ended without a final reply")
 }
 
-func interruptHeadless(conn *websocket.Conn, events <-chan headlessEvent) error {
+func interruptHeadless(conn *pwkapi.ChatConn, events <-chan headlessEvent) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for {
 		id := newRequestID()
-		if err := wsjson.Write(ctx, conn, command{Type: "interrupt", RequestID: id}); err != nil {
+		if err := conn.Write(ctx, wireCommand{Type: pwkapi.CommandInterrupt, RequestID: id}); err != nil {
 			return err
 		}
 		for {

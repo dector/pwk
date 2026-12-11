@@ -2,36 +2,16 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/dector/pwk-api"
 )
 
-type toolCall struct {
-	ID                 string                     `json:"id"`
-	Name               string                     `json:"name"`
-	Arguments          map[string]json.RawMessage `json:"arguments"`
-	ArgumentsTruncated bool                       `json:"argumentsTruncated,omitempty"`
-	Status             string                     `json:"status"`
-	ResultEntryID      string                     `json:"resultEntryId,omitempty"`
-}
+type toolCall = pwkapi.ToolCall
 
-type toolResult struct {
-	EntryID string `json:"entryId"`
-	CallID  string `json:"callId"`
-	Name    string `json:"name"`
-	Content []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	} `json:"content"`
-	IsError bool `json:"isError"`
-}
+type toolResult = pwkapi.ToolResult
 
 type toolPanel struct {
 	selected     string
@@ -134,39 +114,12 @@ func (m model) expandTool() tea.Cmd {
 	delete(c.tools.errors, id)
 	ctx, generation, uid := c.ctx, c.generation, c.huddle.UID
 	client := m.client
-	endpoint := strings.TrimRight(m.serverURL, "/") + "/huddles/" + url.PathEscape(uid) + "/tool-results/" + url.PathEscape(id)
 	return func() tea.Msg {
 		msg := toolResultLoaded{huddle: uid, generation: generation, entryID: id, callID: call.ID}
 		requestCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			msg.err = err
-			return msg
-		}
-		response, err := client.Do(req)
-		if err != nil {
-			msg.err = err
-			return msg
-		}
-		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			msg.err = fmt.Errorf("server returned %s", response.Status)
-			return msg
-		}
-		const maxBody = 8 << 20
-		body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
-		if err != nil {
-			msg.err = err
-			return msg
-		}
-		if len(body) > maxBody {
-			msg.err = fmt.Errorf("tool result exceeds 8 MiB")
-			return msg
-		}
-		if err := json.Unmarshal(body, &msg.result); err != nil {
-			msg.err = fmt.Errorf("invalid tool result: %w", err)
-		} else if msg.result.EntryID != id || msg.result.CallID != call.ID {
+		msg.result, msg.err = client.ToolResult(requestCtx, uid, id)
+		if msg.err == nil && msg.result.CallID != call.ID {
 			msg.err = fmt.Errorf("tool result identity mismatch")
 		}
 		return msg

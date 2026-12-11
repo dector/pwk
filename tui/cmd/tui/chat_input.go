@@ -323,7 +323,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		return nil
 	}
 	if key == "ctrl+p" {
-		c.pending = &command{Type: "toggle_preset", RequestID: newRequestID()}
+		c.pending = &command{wireCommand: wireCommand{Type: "toggle_preset", RequestID: newRequestID()}}
 		c.notice = "Switching preset…"
 		return writeSocket(c, *c.pending)
 	}
@@ -408,7 +408,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		return nil
 	}
 	cmd := command{
-		Type: kind, RequestID: newRequestID(), Content: input, Tool: tool,
+		wireCommand:  wireCommand{Type: kind, RequestID: newRequestID(), Content: input, Tool: tool},
 		keepDraft:    keepDraft,
 		startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
 	}
@@ -424,7 +424,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	} else if kind == "worker" {
 		cmd.Content, cmd.workerDraft = strings.TrimSpace(strings.TrimPrefix(text, "/worker")), input
 	}
-	encoded, err := json.Marshal(cmd)
+	encoded, err := json.Marshal(cmd.wireCommand)
 	if err != nil || len(encoded) > 64<<10 {
 		c.notice = "Message is too large (64 KiB limit); shorten the draft before sending"
 		return nil

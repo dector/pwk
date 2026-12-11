@@ -237,7 +237,7 @@ func (s *screen) composerContextLabel(usage *contextUsage) (label string, trackC
 		return "", 0
 	}
 	const minTrackCells, maxTrackCells = 8, 12
-	percent := usage.percent()
+	percent := contextUsagePercent(usage)
 	shown := math.Round(percent)
 	// Don't round up into the next color band.
 	if (shown == 20 || shown == 30 || shown == 40) && percent < shown {

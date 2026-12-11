@@ -1,14 +1,16 @@
 package main
 
-type chatTone string
+import "github.com/dector/pwk-api"
+
+type chatTone = pwkapi.ChatTone
 
 const (
-	toneRaw     chatTone = "raw"
-	toneIterate chatTone = "iterate"
-	toneTell    chatTone = "tell"
+	toneRaw     = pwkapi.ToneRaw
+	toneIterate = pwkapi.ToneIterate
+	toneTell    = pwkapi.ToneTell
 )
 
-func (tone chatTone) valid() bool {
+func validTone(tone chatTone) bool {
 	return tone == toneRaw || tone == toneIterate || tone == toneTell
 }
 
@@ -20,7 +22,7 @@ func (c *chatScreen) selectedTone() chatTone {
 }
 
 func (c *chatScreen) activeTone() chatTone {
-	if c.state.Tone.valid() {
+	if validTone(c.state.Tone) {
 		return c.state.Tone
 	}
 	return toneRaw
@@ -41,7 +43,7 @@ func (c *chatScreen) cycleTone() {
 	c.toneSelection = next
 }
 
-func (tone chatTone) label() string {
+func toneLabel(tone chatTone) string {
 	switch tone {
 	case toneIterate:
 		return "ITERATE"
@@ -55,9 +57,9 @@ func (tone chatTone) label() string {
 func (c *chatScreen) toneBadge() string {
 	tone := c.selectedTone()
 	if tone != c.activeTone() {
-		return ">" + tone.label() + "<"
+		return ">" + toneLabel(tone) + "<"
 	}
-	return "(" + tone.label() + ")"
+	return "(" + toneLabel(tone) + ")"
 }
 
-func (tone chatTone) waveCells() int { return len(tone.label()) + 2 }
+func toneWaveCells(tone chatTone) int { return len(toneLabel(tone)) + 2 }

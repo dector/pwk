@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
 type subHuddleScope struct {
@@ -98,12 +98,11 @@ func (m model) loadChatSubHuddles() tea.Cmd {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	request := &subHuddleListRequest{cancel}
 	list.request, list.err = request, nil
-	query := url.Values{"parent_uid": {c.huddle.UID}, "archived": {"all"}}
-	endpoint := m.serverURL + "/huddles?" + query.Encode()
+	options := pwkapi.ListHuddlesOptions{ParentUID: c.huddle.UID, Archived: pwkapi.ArchivedAll}
 	client := m.client
 	return func() tea.Msg {
 		defer cancel()
-		items, err := fetchHuddleList(ctx, client, endpoint)
+		items, err := fetchHuddleList(ctx, client, options)
 		return chatSubHuddlesLoaded{request, items, err}
 	}
 }
@@ -352,7 +351,6 @@ func (m model) loadVisibleSubHuddlePreviews() tea.Cmd {
 		if _, ok := list.previews[uid]; ok || item.unstarted() {
 			continue
 		}
-		endpoint := m.serverURL + "/huddles/" + url.PathEscape(uid) + "/history-preview"
 		cmds = append(cmds, func() tea.Msg {
 			// Don't fetch every interim page when scrolling quickly.
 			timer := time.NewTimer(120 * time.Millisecond)
@@ -362,11 +360,11 @@ func (m model) loadVisibleSubHuddlePreviews() tea.Cmd {
 			case <-ctx.Done():
 				return nil
 			}
-			msg := subHuddlePreviewLoaded{page: page, uid: uid}
-			if fetchHistoryPreview(ctx, client, endpoint, &msg.preview) != nil {
+			preview, err := client.HistoryPreview(ctx, uid)
+			if err != nil {
 				return nil
 			}
-			return msg
+			return subHuddlePreviewLoaded{page: page, uid: uid, preview: preview}
 		})
 	}
 	return tea.Batch(cmds...)

@@ -73,7 +73,7 @@ func (c *chatScreen) visibleContextUsage() *contextUsage {
 	return u
 }
 
-func (u *contextUsage) percent() float64 {
+func contextUsagePercent(u *contextUsage) float64 {
 	return 100 * float64(u.Tokens) / float64(u.ContextWindow)
 }
 
@@ -126,7 +126,7 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueW
 	var usage string
 	if u := c.visibleContextUsage(); u != nil {
 		usage = fmt.Sprintf("~%s / %s", compactTokens(u.Tokens), compactTokens(u.ContextWindow))
-		withPercent := fmt.Sprintf("%s (%.0f%%)", usage, u.percent())
+		withPercent := fmt.Sprintf("%s (%.0f%%)", usage, contextUsagePercent(u))
 		if ansi.StringWidth(withPercent) <= valueWidth {
 			usage = withPercent
 		}

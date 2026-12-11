@@ -1,16 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
 type createForm struct {
@@ -97,54 +94,14 @@ func (m model) updateCreateForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m model) createHuddle(cwd, title string) tea.Cmd {
 	return func() tea.Msg {
-		created, err := postHuddle(context.Background(), m.client, m.serverURL, createHuddleRequest{
+		created, err := m.client.CreateHuddle(context.Background(), createHuddleRequest{
 			CWD: cwd, Title: title, Preset: m.config.DefaultPreset,
 		})
-		return huddleCreated{huddle: created, err: err}
+		return huddleCreated{huddle: huddle{wireHuddle: created}, err: err}
 	}
 }
 
-type createHuddleRequest struct {
-	CWD           string `json:"cwd"`
-	Title         string `json:"title"`
-	Preset        string `json:"preset,omitempty"`
-	ParentUID     string `json:"parent_uid,omitempty"`
-	Headless      bool   `json:"headless,omitempty"`
-	Model         string `json:"model,omitempty"`
-	ThinkingLevel string `json:"thinking_level,omitempty"`
-}
-
-func postHuddle(ctx context.Context, client *http.Client, serverURL string, input createHuddleRequest) (huddle, error) {
-	body, err := json.Marshal(input)
-	if err != nil {
-		return huddle{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, serverURL+"/huddles", bytes.NewReader(body))
-	if err != nil {
-		return huddle{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	response, err := client.Do(req)
-	if err != nil {
-		return huddle{}, fmt.Errorf("creation could not be confirmed; refresh before retrying: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusCreated {
-		var problem struct {
-			Error string `json:"error"`
-		}
-		_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&problem)
-		if problem.Error != "" {
-			return huddle{}, fmt.Errorf("%s: %s", response.Status, problem.Error)
-		}
-		return huddle{}, fmt.Errorf("server returned %s", response.Status)
-	}
-	var created huddle
-	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&created); err != nil {
-		return huddle{}, fmt.Errorf("created, but response unreadable; cancel and refresh: %w", err)
-	}
-	return created, nil
-}
+type createHuddleRequest = pwkapi.CreateHuddleRequest
 
 func (m model) createFormView() tea.View {
 	f := m.form

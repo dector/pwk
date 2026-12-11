@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/coder/websocket"
+	"github.com/dector/pwk-api"
 )
 
 func TestChatToolSummaryFollowsSnapshot(t *testing.T) {
@@ -16,7 +16,7 @@ func TestChatToolSummaryFollowsSnapshot(t *testing.T) {
 	if err := os.Unsetenv("NO_COLOR"); err != nil {
 		t.Fatal(err)
 	}
-	c := &chatScreen{conn: &websocket.Conn{}}
+	c := &chatScreen{conn: &pwkapi.ChatConn{}}
 	m := model{chat: c, width: 70, height: 24}
 	const path = "internal/pages/styles/components_next.templ"
 	for i, tc := range []struct{ status, marker string }{

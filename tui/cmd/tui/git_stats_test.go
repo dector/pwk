@@ -9,11 +9,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
 func TestGitStatsFollowUnstartedSelection(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		switch r.URL.Path {
 		case "/huddles/two/git-stats":
 			io.WriteString(w, `{"git":{"added":7,"removed":3,"ahead":2,"behind":0}}`)
@@ -24,8 +26,8 @@ func TestGitStatsFollowUnstartedSelection(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	m := model{serverURL: server.URL, client: server.Client(), width: 90, height: 24}
-	next, stale := m.Update(huddlesLoaded{huddles: []huddle{{UID: "one", Lifecycle: "created"}, {UID: "two", Lifecycle: "created"}}})
+	m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), width: 90, height: 24}
+	next, stale := m.Update(huddlesLoaded{huddles: []huddle{{wireHuddle: wireHuddle{UID: "one", Lifecycle: "created"}}, {wireHuddle: wireHuddle{UID: "two", Lifecycle: "created"}}}})
 	m = next.(model)
 	old := m.git.request
 	next, fetch := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})

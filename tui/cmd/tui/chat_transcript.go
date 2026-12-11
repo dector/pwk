@@ -96,7 +96,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 				privateIndex++
 			case workerTime:
 				worker := c.workers[workerIndex]
-				appendEntry([]string{s.muted(ansi.Truncate(worker.label(), mainWidth, "…"))})
+				appendEntry([]string{s.muted(ansi.Truncate(workerLabel(worker), mainWidth, "…"))})
 				if worker.Output != "" {
 					lines = append(lines, toolTextLines(worker.Output, mainWidth)...)
 				}
@@ -135,8 +135,8 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 					topPadding = 1
 				}
 				appendMessage(s.userMessageLines(message.Content, messageNumber, mainWidth, numberStyle(), previewRows), topPadding)
-				if !c.timeline && message.ToneChange.valid() {
-					lines = append(lines, s.muted(ansi.Truncate("Tone: "+message.ToneChange.label(), mainWidth, "…")))
+				if !c.timeline && validTone(message.ToneChange) {
+					lines = append(lines, s.muted(ansi.Truncate("Tone: "+toneLabel(message.ToneChange), mainWidth, "…")))
 					appendGap()
 				}
 			} else if !c.timeline {

@@ -1,30 +1,20 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strings"
 	"time"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/dector/pwk-api"
 )
 
 const (
 	draftSyncInterval = 3 * time.Second
 	draftSyncTimeout  = 2 * time.Second
-	maxDraftText      = 64 << 10
+	maxDraftText      = pwkapi.MaxDraftText
 )
 
-type draftVersion struct {
-	Text     string `json:"text"`
-	Revision int64  `json:"revision"`
-}
+type draftVersion = pwkapi.DraftVersion
 
 type draftSyncState struct {
 	revision int64
@@ -112,55 +102,19 @@ func (m model) requestDraft(ctx context.Context, job *draftSyncJob) draftSyncRes
 }
 
 func (m model) exchangeDraft(ctx context.Context, job *draftSyncJob) (draftExchange, error) {
-	endpoint := m.serverURL + "/huddles/" + url.PathEscape(job.uid) + "/draft"
-	method := http.MethodGet
-	var body io.Reader
-	if job.put {
-		method = http.MethodPut
-		data, err := json.Marshal(struct {
-			Text         string `json:"text"`
-			BaseRevision int64  `json:"base_revision"`
-		}{job.text, job.revision})
-		if err != nil {
-			return draftExchange{}, err
-		}
-		body = bytes.NewReader(data)
+	if !job.put {
+		version, err := m.client.GetDraft(ctx, job.uid)
+		return draftExchange{kind: draftRead, version: version}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+	version, conflict, err := m.client.PutDraft(ctx, job.uid, pwkapi.PutDraftRequest{Text: job.text, BaseRevision: job.revision})
 	if err != nil {
 		return draftExchange{}, err
 	}
-	if job.put {
-		req.Header.Set("Content-Type", "application/json")
+	kind := draftWriteAccepted
+	if conflict {
+		kind = draftWriteConflict
 	}
-	res, err := m.client.Do(req)
-	if err != nil {
-		return draftExchange{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK && !(job.put && res.StatusCode == http.StatusConflict) {
-		return draftExchange{}, fmt.Errorf("server returned %s", res.Status)
-	}
-	var data struct {
-		Text     *string `json:"text"`
-		Revision *int64  `json:"revision"`
-	}
-	decoder := json.NewDecoder(io.LimitReader(res.Body, 6*maxDraftText+1024))
-	if err := decoder.Decode(&data); err != nil {
-		return draftExchange{}, err
-	}
-	if data.Text == nil || data.Revision == nil || *data.Revision < 0 || len(*data.Text) > maxDraftText ||
-		strings.ContainsFunc(*data.Text, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) {
-		return draftExchange{}, fmt.Errorf("invalid draft response")
-	}
-	kind := draftRead
-	if job.put {
-		kind = draftWriteAccepted
-		if res.StatusCode == http.StatusConflict {
-			kind = draftWriteConflict
-		}
-	}
-	return draftExchange{kind: kind, version: draftVersion{Text: *data.Text, Revision: *data.Revision}}, nil
+	return draftExchange{kind: kind, version: version}, nil
 }
 
 func (m *model) finishDraftSync(result draftSyncResult) {

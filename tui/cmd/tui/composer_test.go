@@ -6,11 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/coder/websocket"
+	"github.com/dector/pwk-api"
 )
 
 func TestChatComposerNewlineAndSubmit(t *testing.T) {
-	c := &chatScreen{draft: "界world", cursor: 1, ready: true, conn: &websocket.Conn{}}
+	c := &chatScreen{draft: "界world", cursor: 1, ready: true, conn: &pwkapi.ChatConn{}}
 	m := model{chat: c, width: 80, height: 24}
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
 	if cmd != nil || c.pending != nil || c.draft != "界\nworld" || c.cursor != 2 {

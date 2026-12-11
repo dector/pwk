@@ -2,33 +2,17 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
-type gitStats struct {
-	Added   int              `json:"added"`
-	Removed int              `json:"removed"`
-	Ahead   *int             `json:"ahead"`
-	Behind  *int             `json:"behind"`
-	Sidebar *gitSidebarStats `json:"sidebar"`
-}
-
-type gitSidebarStats struct {
-	Branch   string `json:"branch"`
-	Added    int    `json:"added"`
-	Removed  int    `json:"removed"`
-	Modified int    `json:"modified"`
-}
+type gitStats pwkapi.GitStats
 
 type gitStatsSelection struct {
 	stats   *gitStats
@@ -61,10 +45,12 @@ func (m model) loadSidebarGit() tea.Cmd {
 	c.git.cancel = cancel
 	c.git.request++
 	result := sidebarGitLoaded{generation: c.generation, request: c.git.request}
-	endpoint := m.serverURL + "/huddles/" + url.PathEscape(c.huddle.UID) + "/git-stats?view=sidebar"
+	uid := c.huddle.UID
 	client := m.client
 	return func() tea.Msg {
-		result.stats = fetchGitStats(ctx, client, endpoint)
+		if stats, err := client.GitStats(ctx, uid, true); err == nil {
+			result.stats = (*gitStats)(stats)
+		}
 		return result
 	}
 }
@@ -84,7 +70,7 @@ func (m *model) loadGitStats() tea.Cmd {
 	m.git.request++
 	result := gitStatsLoaded{request: m.git.request}
 	client := m.client
-	endpoint := m.serverURL + "/huddles/" + url.PathEscape(m.huddles[m.selected].UID) + "/git-stats"
+	uid := m.huddles[m.selected].UID
 	return func() tea.Msg {
 		// Avoid scanning repos for intermediate rows when scrolling quickly.
 		timer := time.NewTimer(120 * time.Millisecond)
@@ -94,28 +80,11 @@ func (m *model) loadGitStats() tea.Cmd {
 		case <-ctx.Done():
 			return nil
 		}
-		result.stats = fetchGitStats(ctx, client, endpoint)
+		if stats, err := client.GitStats(ctx, uid, false); err == nil {
+			result.stats = (*gitStats)(stats)
+		}
 		return result
 	}
-}
-
-func fetchGitStats(ctx context.Context, client *http.Client, endpoint string) *gitStats {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer res.Body.Close()
-	var payload struct {
-		Git *gitStats `json:"git"`
-	}
-	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(&payload) != nil {
-		return nil
-	}
-	return payload.Git
 }
 
 func (g *gitStats) badge(s *screen) string {

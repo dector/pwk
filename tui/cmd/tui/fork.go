@@ -1,24 +1,18 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/dector/pwk-api"
 )
 
-type forkSelection struct {
-	EntryID   string `json:"entryId"`
-	Role      string `json:"role"`
-	RequestID string `json:"requestId"`
-}
+type forkSelection = pwkapi.ForkRequest
 
 type forkRequest struct {
 	forkSelection
@@ -45,7 +39,7 @@ func (m model) startFork() tea.Cmd {
 	}
 	op := &forkRequest{forkSelection: selection, source: c, generation: c.generation}
 	c.forking, c.notice = op, "Forking…"
-	endpoint := m.serverURL + "/huddles/" + url.PathEscape(c.huddle.UID) + "/fork"
+	uid := c.huddle.UID
 	project := c.huddle.Config.ProjectUUID
 	return func() tea.Msg {
 		result := forkResult{request: op}
@@ -53,36 +47,18 @@ func (m model) startFork() tea.Cmd {
 		// handler, not cancellation of the HTTP request, controls navigation.
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		body, _ := json.Marshal(selection)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		forked, err := m.client.ForkHuddle(ctx, uid, selection)
 		if err != nil {
+			var status *pwkapi.HTTPError
 			result.err = err
+			result.uncertain = !errors.As(err, &status) || status.StatusCode >= 500 || status.StatusCode == http.StatusRequestTimeout
 			return result
 		}
-		req.Header.Set("Content-Type", "application/json")
-		res, err := m.client.Do(req)
-		if err != nil {
-			result.err, result.uncertain = err, true
-			return result
-		}
-		defer res.Body.Close()
-		decoder := json.NewDecoder(io.LimitReader(res.Body, 2<<20))
-		if res.StatusCode != http.StatusCreated && res.StatusCode != http.StatusOK {
-			var detail struct {
-				Error string `json:"error"`
-			}
-			_ = decoder.Decode(&detail)
-			if detail.Error == "" {
-				detail.Error = res.Status
-			}
-			result.err = fmt.Errorf("%s", detail.Error)
-			result.uncertain = res.StatusCode >= 500 || res.StatusCode == http.StatusRequestTimeout
-			return result
-		}
-		if err := decoder.Decode(&result.huddle); err != nil || !strings.HasPrefix(result.huddle.UID, "fork-") ||
-			result.huddle.Config == nil || result.huddle.Config.ProjectUUID != project {
+		if !strings.HasPrefix(forked.UID, "fork-") || forked.Config == nil || forked.Config.ProjectUUID != project {
 			result.err, result.uncertain = fmt.Errorf("invalid fork response"), true
+			return result
 		}
+		result.huddle.wireHuddle = forked
 		return result
 	}
 }

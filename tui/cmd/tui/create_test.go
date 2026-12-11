@@ -9,11 +9,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
 func TestCreatedHuddleVisibleAfterClosingChat(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		if r.Method == http.MethodGet && r.URL.Path == "/huddles/new/git-stats" {
 			fmt.Fprint(w, `{"git":{"added":1,"removed":0}}`)
 			return
@@ -30,10 +32,10 @@ func TestCreatedHuddleVisibleAfterClosingChat(t *testing.T) {
 
 	m := model{
 		serverURL: server.URL,
-		client:    server.Client(),
+		client:    testAPIClient(t, server.URL),
 		width:     80,
 		height:    11,
-		huddles:   []huddle{{UID: "first"}, {UID: "second"}},
+		huddles:   []huddle{{wireHuddle: wireHuddle{UID: "first"}}, {wireHuddle: wireHuddle{UID: "second"}}},
 		selected:  1,
 		offset:    1,
 		form:      &createForm{cwd: "project"},
@@ -143,4 +145,13 @@ func TestCreateFormFitsNarrowTerminal(t *testing.T) {
 	if view.Cursor != nil || !strings.Contains(view.Content, "Starting chat…") || strings.Contains(view.Content, "Enter Start chat") {
 		t.Fatalf("expected only the progress state, got %q", view.Content)
 	}
+}
+
+func testAPIClient(t *testing.T, baseURL string) *pwkapi.Client {
+	t.Helper()
+	client, err := pwkapi.NewClient(baseURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }

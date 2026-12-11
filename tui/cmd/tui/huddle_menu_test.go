@@ -8,10 +8,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
 func TestHuddleMenuKeys(t *testing.T) {
-	m := model{huddles: []huddle{{UID: "one"}, {UID: "two", Title: "Second huddle"}}, selected: 1}
+	m := model{huddles: []huddle{{wireHuddle: wireHuddle{UID: "one"}}, {wireHuddle: wireHuddle{UID: "two", Title: "Second huddle"}}}, selected: 1}
 	press := func(key tea.KeyPressMsg) tea.Cmd {
 		updated, cmd := m.Update(key)
 		m = updated.(model)
@@ -49,13 +50,14 @@ func TestHuddleMenuKeys(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		if r.Method != http.MethodPost || r.URL.Path != "/huddles/two/archive" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	m.client, m.serverURL = server.Client(), server.URL
+	m.client, m.serverURL = testAPIClient(t, server.URL), server.URL
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
 	archive := tea.KeyPressMsg{Code: 'a', Text: "a"}
 	press(toggle)
@@ -87,7 +89,7 @@ func TestHuddleMenuKeys(t *testing.T) {
 
 func TestHuddleMenuOverlay(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	m := model{width: 90, height: 24, huddles: []huddle{{UID: "one", Title: "  Terminal setup  "}}}
+	m := model{width: 90, height: 24, huddles: []huddle{{wireHuddle: wireHuddle{UID: "one", Title: "  Terminal setup  "}}}}
 	base := strings.Split(m.View().Content, "\n")
 	m.menuUID = "one"
 	content := m.View().Content
@@ -146,8 +148,8 @@ func TestHuddleMenuSelectionBackground(t *testing.T) {
 
 func TestHuddleMenuTitleKeepsWholeGraphemes(t *testing.T) {
 	m := model{menuUID: "target", huddles: []huddle{
-		{UID: "other", Title: "Other huddle"},
-		{UID: "target", Title: "  123456789👩‍💻extra  "},
+		{wireHuddle: wireHuddle{UID: "other", Title: "Other huddle"}},
+		{wireHuddle: wireHuddle{UID: "target", Title: "  123456789👩‍💻extra  "}},
 	}}
 	if got := m.huddleMenuTitle(); got != "123456789👩‍💻 · target" {
 		t.Fatalf("expected the first ten characters of the target huddle, got %q", got)

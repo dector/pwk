@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/dector/pwk-api"
 )
 
 func TestDraftSyncAppliesOnlyCurrentJob(t *testing.T) {
@@ -23,6 +25,7 @@ func TestDraftSyncAppliesOnlyCurrentJob(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 				method := http.MethodGet
 				if tc.put {
 					method = http.MethodPut
@@ -41,8 +44,8 @@ func TestDraftSyncAppliesOnlyCurrentJob(t *testing.T) {
 			if tc.stale {
 				current = &draftSyncJob{uid: "chat"}
 			}
-			c := &chatScreen{huddle: huddle{UID: "chat"}, draft: "edited", draftDirty: tc.dirty, draftSync: draftSyncState{revision: 1, pending: tc.put, job: current}}
-			m := model{serverURL: server.URL, client: server.Client(), draftStore: draftStore(t.TempDir()), drafts: map[string]*chatScreen{"chat": c}}
+			c := &chatScreen{huddle: huddle{wireHuddle: wireHuddle{UID: "chat"}}, draft: "edited", draftDirty: tc.dirty, draftSync: draftSyncState{revision: 1, pending: tc.put, job: current}}
+			m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), draftStore: draftStore(t.TempDir()), drafts: map[string]*chatScreen{"chat": c}}
 			m.finishDraftSync(m.requestDraft(t.Context(), job))
 			s := c.draftSync
 			if c.draft != "edited" || s.revision != tc.wantRevision || s.pending != tc.wantPending || (s.conflict != nil) != tc.wantConflict {

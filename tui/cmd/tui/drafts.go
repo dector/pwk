@@ -82,7 +82,7 @@ func (d localDraft) restore(c *chatScreen) {
 	c.draft, c.cursor = d.Text, len([]rune(d.Text))
 	c.draftSync.revision, c.draftSync.pending = d.Revision, d.needsSync()
 	c.recoveryCopy = d.Recovery
-	if d.Tone.valid() {
+	if validTone(d.Tone) {
 		c.toneSelection = d.Tone
 	}
 }
@@ -165,7 +165,7 @@ func (s draftStore) recoveryHuddles() ([]huddle, error) {
 		if info, err := entry.Info(); err == nil {
 			savedAt = info.ModTime()
 		}
-		huddles = append(huddles, huddle{UID: draft.UID, Title: draft.Title, CWD: draft.CWD, UpdatedAt: savedAt})
+		huddles = append(huddles, huddle{wireHuddle: wireHuddle{UID: draft.UID, Title: draft.Title, CWD: draft.CWD, UpdatedAt: savedAt}})
 	}
 	slices.SortStableFunc(huddles, func(a, b huddle) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
 	return huddles, readErr
@@ -191,7 +191,7 @@ func (m *model) indexDrafts() {
 			m.drafts = make(map[string]*chatScreen)
 		}
 		c := &chatScreen{
-			huddle: huddle{UID: draft.UID, Title: draft.Title, CWD: draft.CWD},
+			huddle: huddle{wireHuddle: wireHuddle{UID: draft.UID, Title: draft.Title, CWD: draft.CWD}},
 			motto:  pickStartupMotto(),
 		}
 		draft.restore(c)

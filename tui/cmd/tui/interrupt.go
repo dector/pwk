@@ -64,9 +64,9 @@ func (c *chatScreen) interrupt() tea.Cmd {
 	c.interruptNoticeUntil = time.Time{}
 	c.interruptRequestID = newRequestID()
 	if worker := c.activeWorker(); worker != "" {
-		return writeSocket(c, command{Type: "cancel_worker", RequestID: c.interruptRequestID, Content: worker})
+		return writeSocket(c, command{wireCommand: wireCommand{Type: "cancel_worker", RequestID: c.interruptRequestID, Content: worker}})
 	}
-	return writeSocket(c, command{Type: "interrupt", RequestID: c.interruptRequestID})
+	return writeSocket(c, command{wireCommand: wireCommand{Type: "interrupt", RequestID: c.interruptRequestID}})
 }
 
 func interruptFromPalette(m *model) tea.Cmd {

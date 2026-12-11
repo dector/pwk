@@ -58,7 +58,7 @@ func TestKittyLogoInChatAndSidebar(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TERM", "xterm-kitty")
-	m := model{kittyLogo: true, width: 90, height: 24, chat: &chatScreen{huddle: huddle{UID: "test-id"}}}
+	m := model{kittyLogo: true, width: 90, height: 24, chat: &chatScreen{huddle: huddle{wireHuddle: wireHuddle{UID: "test-id"}}}}
 	pending := ansi.Strip(m.chatView().Content)
 	pendingRows := strings.SplitN(pending, "\n", 4)
 	if !strings.HasPrefix(pendingRows[2], strings.Repeat(" ", 8)+"/pwk") || strings.ContainsAny(pending, "✧\U0010EEEE") {

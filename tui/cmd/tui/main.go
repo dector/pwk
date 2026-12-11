@@ -2,60 +2,26 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"strings"
-	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 
 	"pwk/tui/internal/fantail"
 )
 
-type huddleConfig struct {
-	Provider      string   `json:"provider"`
-	Model         string   `json:"model"`
-	BaseURL       string   `json:"base_url"`
-	CWD           string   `json:"cwd"`
-	ProjectName   string   `json:"project_name"`
-	ProjectUUID   string   `json:"project_uuid"`
-	Tools         []string `json:"tools"`
-	Skills        []string `json:"skills"`
-	Mode          string   `json:"mode"`
-	SystemPrompt  string   `json:"system_prompt"`
-	ThinkingLevel string   `json:"thinking_level"`
-}
+type huddleConfig = pwkapi.HuddleConfig
 
-type systemNotice struct {
-	ID        string    `json:"id"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"created_at"`
-}
+type wireHuddle = pwkapi.Huddle
 
 type huddle struct {
-	UID            string         `json:"uid"`
-	Title          string         `json:"title"`
-	CWD            string         `json:"cwd"`
-	Lifecycle      string         `json:"lifecycle"`
-	Completed      bool           `json:"completed"`
-	ParentUID      string         `json:"parent_uid"`
-	ChildCount     int            `json:"child_count"`
-	Archived       bool           `json:"archived"`
-	Headless       bool           `json:"headless"`
-	NeedsAttention bool           `json:"needs_attention"`
-	Config         *huddleConfig  `json:"config"`
-	ProjectWarning string         `json:"project_warning"`
-	Notices        []systemNotice `json:"notices"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
-	hasMessages    *bool          // Known from a history preview or chat snapshot.
+	wireHuddle
+	hasMessages *bool // Known from a history preview or chat snapshot.
 }
 
 type huddlesLoaded struct {
@@ -66,7 +32,7 @@ type huddlesLoaded struct {
 type model struct {
 	config             userConfig
 	serverURL          string
-	client             *http.Client
+	client             *pwkapi.Client
 	huddles            []huddle
 	subHuddleTrail     []subHuddleScope
 	historyCandidates  []huddle // After repo/headless filtering, before attention and drafts.
@@ -141,19 +107,18 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) fetchHuddles() tea.Cmd {
-	query := url.Values{}
+	options := pwkapi.ListHuddlesOptions{}
 	if parent := m.subHuddleParent(); parent != "" {
-		query.Set("parent_uid", parent)
-		query.Set("archived", "all")
+		options.ParentUID = parent
+		options.Archived = pwkapi.ArchivedAll
 	} else {
-		query.Set("top_level", "true")
+		options.TopLevel = true
 		if m.showArchived {
-			query.Set("archived", "true")
+			options.Archived = pwkapi.ArchivedOnly
 		} else if m.showCompleted {
-			query.Set("completed", "true")
+			options.Completed = true
 		}
 	}
-	endpoint := m.serverURL + "/huddles?" + query.Encode()
 	var openDrafts map[string]string
 	if m.subHuddleParent() == "" && !m.showArchived && !m.showCompleted {
 		openDrafts = make(map[string]string, len(m.drafts))
@@ -162,7 +127,7 @@ func (m model) fetchHuddles() tea.Cmd {
 		}
 	}
 	return func() tea.Msg {
-		huddles, err := fetchHuddleList(context.Background(), m.client, endpoint)
+		huddles, err := fetchHuddleList(context.Background(), m.client, options)
 		if err != nil {
 			return huddlesLoaded{err: err}
 		}
@@ -181,31 +146,17 @@ func (m model) fetchHuddles() tea.Cmd {
 	}
 }
 
-func fetchHuddleList(ctx context.Context, client *http.Client, endpoint string) ([]huddle, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+func fetchHuddleList(ctx context.Context, client *pwkapi.Client, options pwkapi.ListHuddlesOptions) ([]huddle, error) {
+	items, err := client.ListHuddles(ctx, options)
 	if err != nil {
 		return nil, err
 	}
-	response, err := client.Do(req)
-	if err != nil {
-		return nil, err
+	if items == nil {
+		return nil, nil
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("server returned %s", response.Status)
-	}
-	// Bound memory use even if the server sends an unexpectedly large list.
-	const maxBody = 8 << 20
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxBody {
-		return nil, fmt.Errorf("huddle list exceeds 8 MiB")
-	}
-	var huddles []huddle
-	if err := json.Unmarshal(body, &huddles); err != nil {
-		return nil, fmt.Errorf("invalid huddle response: %w", err)
+	huddles := make([]huddle, len(items))
+	for i, item := range items {
+		huddles[i].wireHuddle = item
 	}
 	return huddles, nil
 }
@@ -321,20 +272,19 @@ func run() error {
 	return err
 }
 
-func loadClientConfig() (string, userConfig, *http.Client, error) {
+func loadClientConfig() (string, userConfig, *pwkapi.Client, error) {
 	serverURL := strings.TrimRight(os.Getenv("SERVER_URL"), "/")
 	if serverURL == "" {
 		serverURL = "http://localhost:10789"
 	}
-	u, err := url.Parse(serverURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+	client, err := pwkapi.NewClient(serverURL, nil)
+	if err != nil {
 		return "", userConfig{}, nil, fmt.Errorf("SERVER_URL must be an HTTP(S) URL without a query or fragment")
 	}
 	config, err := loadUserConfig()
 	if err != nil {
 		return "", userConfig{}, nil, err
 	}
-	client := &http.Client{Timeout: 10 * time.Second, Transport: protocolTransport{}}
 	return serverURL, config, client, nil
 }
 

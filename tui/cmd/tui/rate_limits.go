@@ -8,18 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
-type rateLimitWindow struct {
-	UsedPercent   float64 `json:"usedPercent"`
-	WindowMinutes int     `json:"windowMinutes"`
-	ResetAtUnix   int64   `json:"resetAtUnix"`
-}
-
-type rateLimits struct {
-	Model   string            `json:"model"`
-	Windows []rateLimitWindow `json:"windows"`
-}
+type rateLimitWindow = pwkapi.RateLimitWindow
 
 func (c *chatScreen) visibleRateLimits(now time.Time) []rateLimitWindow {
 	if c == nil || !c.ready || c.huddle.Config == nil || c.state.RateLimits == nil || c.state.RateLimits.Model != c.huddle.Config.Model {

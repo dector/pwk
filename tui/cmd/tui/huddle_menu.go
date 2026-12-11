@@ -1,9 +1,7 @@
 package main
 
 import (
-	"fmt"
-	"net/http"
-	"net/url"
+	"context"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,15 +18,7 @@ func (m model) archiveHuddle(uid string) tea.Cmd {
 }
 
 func (m model) postArchive(uid string) huddleArchived {
-	response, err := m.client.Post(m.serverURL+"/huddles/"+url.PathEscape(uid)+"/archive", "application/json", nil)
-	if err != nil {
-		return huddleArchived{uid: uid, err: err}
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return huddleArchived{uid: uid, err: fmt.Errorf("archive failed: server returned %s", response.Status)}
-	}
-	return huddleArchived{uid: uid}
+	return huddleArchived{uid: uid, err: m.client.ArchiveHuddle(context.Background(), uid)}
 }
 
 type huddleMenuAction int

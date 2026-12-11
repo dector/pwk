@@ -19,7 +19,7 @@ func (m *model) connectSubHuddlePeek(peek *chatScreen) tea.Cmd {
 	peek.generation = m.generation
 	peek.ctx, peek.cancel = context.WithCancel(context.Background())
 	peek.connecting, peek.notice = true, "Connecting…"
-	return m.dialChat(peek, huddleSocketURL(m.serverURL, peek.huddle.UID)+"?peek=true")
+	return m.dialChat(peek, true)
 }
 
 func updateSubHuddlePeek(peek *chatScreen, msg tea.Msg) tea.Cmd {
@@ -44,7 +44,7 @@ func updateSubHuddlePeek(peek *chatScreen, msg tea.Msg) tea.Cmd {
 		e := msg.event
 		switch e.Type {
 		case "huddle":
-			peek.huddle = e.Huddle
+			peek.huddle = huddle{wireHuddle: e.Huddle}
 		case "snapshot", "update":
 			if e.Type == "snapshot" || peek.ready && e.Revision > peek.revision {
 				peek.state, peek.revision, peek.ready, peek.notice = e.State, e.Revision, true, ""

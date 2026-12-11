@@ -4,16 +4,11 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/dector/pwk-api"
 )
 
-type workerEntry struct {
-	RequestID string `json:"requestId"`
-	Prompt    string `json:"prompt"`
-	Timestamp int64  `json:"timestamp"`
-	ChildUID  string `json:"childUid"`
-	Status    string `json:"status"`
-	Output    string `json:"output"`
-}
+type workerEntry = pwkapi.WorkerEntry
 
 func (c *chatScreen) activeWorker() string {
 	for _, worker := range c.workers {
@@ -50,7 +45,7 @@ func (c *chatScreen) acknowledgeWorker(entry workerEntry) {
 	c.notice = ""
 }
 
-func (w workerEntry) label() string {
+func workerLabel(w workerEntry) string {
 	var marker string
 	switch w.Status {
 	case "running":

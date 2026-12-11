@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,17 +11,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
-type queuePreview struct {
-	ID, Preview string
-	Version     int
-}
+type queuePreview = pwkapi.QueuePreview
 
-type queueItem struct {
-	Content string
-	Version int
-}
+type queueItem = pwkapi.QueueItem
 
 type queueView struct {
 	offset, selection int
@@ -160,32 +152,11 @@ func (m model) loadQueuePreviews() tea.Cmd {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 	q.request = &queueRequest{cancel: cancel, selectedID: item.ID}
-	return fetchQueue[[]queuePreview](m, ctx, q.request, "?offset="+strconv.Itoa(q.offset), 64<<10)
-}
-
-func fetchQueue[T any](m model, ctx context.Context, request *queueRequest, path string, limit int64) tea.Cmd {
-	endpoint := strings.TrimRight(m.serverURL, "/") + "/huddles/" + url.PathEscape(m.chat.huddle.UID) + "/queue" + path
-	client := m.client
+	request, uid, offset := q.request, c.huddle.UID, q.offset
 	return func() tea.Msg {
 		defer request.cancel()
-		msg := queueLoaded[T]{request: request}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			msg.err = err
-			return msg
-		}
-		res, err := client.Do(req)
-		if err != nil {
-			msg.err = err
-			return msg
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			msg.err = fmt.Errorf("server returned %s", res.Status)
-			return msg
-		}
-		msg.err = json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&msg.value)
-		return msg
+		value, err := m.client.QueuePreviews(ctx, uid, offset)
+		return queueLoaded[[]queuePreview]{request: request, value: value, err: err}
 	}
 }
 
@@ -198,7 +169,12 @@ func (m model) openQueuedPrompt() tea.Cmd {
 		ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)
 		edit := &queueEdit{id: item.ID, number: q.selection + 1, request: &queueRequest{cancel: cancel}}
 		q.edit = edit
-		return fetchQueue[queueItem](m, ctx, edit.request, "/"+url.PathEscape(item.ID), 128<<10)
+		uid, request := c.huddle.UID, edit.request
+		return func() tea.Msg {
+			defer cancel()
+			value, err := m.client.QueueItem(ctx, uid, item.ID)
+			return queueLoaded[queueItem]{request: request, value: value, err: err}
+		}
 	}
 	return nil
 }
@@ -214,7 +190,7 @@ func (c *chatScreen) queueCommand(cmd command, notice string) tea.Cmd {
 		return nil
 	}
 	cmd.RequestID, cmd.keepDraft = newRequestID(), true
-	if encoded, err := json.Marshal(cmd); err != nil || len(encoded) > 64<<10 {
+	if encoded, err := json.Marshal(cmd.wireCommand); err != nil || len(encoded) > 64<<10 {
 		q.notice = "Prompt exceeds the 64 KiB request limit"
 		return nil
 	}
@@ -225,7 +201,7 @@ func (c *chatScreen) queueCommand(cmd command, notice string) tea.Cmd {
 func (m model) sendQueuedPrompt() tea.Cmd {
 	c := m.chat
 	if item, ok := c.queueView.selected(); ok {
-		return c.queueCommand(command{Type: "send_queued", QueueItemID: item.ID, QueueVersion: item.Version}, "Sending queued prompt…")
+		return c.queueCommand(command{wireCommand: wireCommand{Type: "send_queued", QueueItemID: item.ID, QueueVersion: item.Version}}, "Sending queued prompt…")
 	}
 	return nil
 }
@@ -240,7 +216,8 @@ func (c *chatScreen) recallQueuedPrompt(e *queueEdit) tea.Cmd {
 		c.queueView.notice = "Empty the chat input before moving a queued prompt"
 	case e.input != nil && strings.TrimSpace(e.input.draft) != "":
 		return c.queueCommand(command{
-			Type: "recall_queued", QueueItemID: e.id, QueueVersion: e.version, recalledDraft: e.input.draft,
+			wireCommand:   wireCommand{Type: "recall_queued", QueueItemID: e.id, QueueVersion: e.version},
+			recalledDraft: e.input.draft,
 		}, "Moving prompt to input…")
 	case e.input != nil:
 		c.queueView.notice = "The queued prompt is empty"
@@ -302,7 +279,7 @@ func (m model) updateQueueEditor(key tea.KeyPressMsg) tea.Cmd {
 				q.notice = "Only plain prompts can be queued"
 				return nil
 			}
-			return c.queueCommand(command{Type: "edit_queued", Content: e.input.draft, QueueItemID: e.id, QueueVersion: e.version}, "Saving queued prompt…")
+			return c.queueCommand(command{wireCommand: wireCommand{Type: "edit_queued", Content: e.input.draft, QueueItemID: e.id, QueueVersion: e.version}}, "Saving queued prompt…")
 		}
 	case "alt+r":
 		if key.IsRepeat {

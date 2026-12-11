@@ -9,18 +9,20 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk-api"
 )
 
 func TestHistoryPreviewFollowsSelection(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		if r.URL.Path != "/huddles/two/history-preview" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
 		io.WriteString(w, `{"first":{"role":"user","text":"Second huddle prompt"}}`)
 	}))
 	defer server.Close()
-	m := model{serverURL: server.URL, client: server.Client(), width: 90, height: 24}
-	updated, first := m.Update(huddlesLoaded{huddles: []huddle{{UID: "one"}, {UID: "two"}}})
+	m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), width: 90, height: 24}
+	updated, first := m.Update(huddlesLoaded{huddles: []huddle{{wireHuddle: wireHuddle{UID: "one"}}, {wireHuddle: wireHuddle{UID: "two"}}}})
 	m = updated.(model)
 	old := m.preview.request
 	updated, second := m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
@@ -49,7 +51,7 @@ func TestHistoryLayout(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for _, size := range [][2]int{{100, 24}, {49, 16}, {10, 7}, {1, 1}} {
 		m := model{width: size[0], height: size[1], huddles: make([]huddle, 20), selected: 19}
-		m.huddles[19] = huddle{Title: "Selected huddle", CWD: "/selected"}
+		m.huddles[19] = huddle{wireHuddle: wireHuddle{Title: "Selected huddle", CWD: "/selected"}}
 		m.preview.First = &historyExcerpt{Role: "user", Text: "First\n  \x1b[31mprompt\x1b[0m"}
 		m.preview.Last = &historyExcerpt{Role: "assistant", Text: "Latest reply"}
 		m.keepSelectionVisible()
@@ -114,6 +116,7 @@ func TestHistoryEmptyState(t *testing.T) {
 
 func TestHistoryViewArchivedShortcut(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		if r.URL.Path != "/huddles" {
 			t.Errorf("unexpected request: %s", r.URL)
 		}
@@ -124,7 +127,7 @@ func TestHistoryViewArchivedShortcut(t *testing.T) {
 		io.WriteString(w, `[]`)
 	}))
 	defer server.Close()
-	m := model{serverURL: server.URL, client: server.Client(), width: 80, height: 24}
+	m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), width: 80, height: 24}
 	press := func(code rune) tea.Cmd {
 		next, cmd := m.Update(tea.KeyPressMsg{Code: code})
 		m = next.(model)
@@ -183,14 +186,15 @@ func TestHistoryServerLabel(t *testing.T) {
 func TestHistoryMarksOnlyWorkingHuddles(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		if r.URL.Path != "/huddles/working" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
 		io.WriteString(w, `["one"]`)
 	}))
 	defer server.Close()
-	m := model{serverURL: server.URL, client: server.Client(), width: 70, height: 24,
-		huddles: []huddle{{UID: "one", Title: "First huddle"}, {UID: "two", Title: "Second huddle"}},
+	m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), width: 70, height: 24,
+		huddles: []huddle{{wireHuddle: wireHuddle{UID: "one", Title: "First huddle"}}, {wireHuddle: wireHuddle{UID: "two", Title: "Second huddle"}}},
 	}
 	_, poll := m.Update(historyWorkingTick{})
 	updated, nextTick := m.Update(poll())
@@ -208,14 +212,15 @@ func TestHistoryMarksOnlyWorkingHuddles(t *testing.T) {
 func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		if r.URL.Path != "/huddles/one/history-preview" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
 		io.WriteString(w, `{"first":{"role":"user","text":"Prompt"},"last":{"role":"assistant","text":"Latest reply"},"activity":{"toolCall":{"name":"read","status":"running","arguments":{"path":"file"}}}}`)
 	}))
 	defer server.Close()
-	m := model{serverURL: server.URL, client: server.Client(), width: 100, height: 24,
-		huddles: []huddle{{UID: "one", Lifecycle: "started"}},
+	m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), width: 100, height: 24,
+		huddles: []huddle{{wireHuddle: wireHuddle{UID: "one", Lifecycle: "started"}}},
 	}
 	m.preview.Last = &historyExcerpt{Role: "assistant", Text: "Prior reply"}
 	updated, batch := m.Update(historyWorkingLoaded{huddles: map[string]bool{"one": true}})
@@ -234,7 +239,7 @@ func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 	}
 	check(16, "· read file")
 	check(4, "· read file")
-	m.preview.Activity = &historyActivity{Thinking: "**Checking results**"}
+	m.preview.Activity = &pwkapi.HistoryActivity{Thinking: "**Checking results**"}
 	check(16, "· Checking results")
 	updated, _ = m.Update(historyWorkingLoaded{})
 	if view := updated.(model).View().Content; strings.Contains(view, "Checking results") {

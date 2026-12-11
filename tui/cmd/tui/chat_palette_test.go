@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/coder/websocket"
+	"github.com/dector/pwk-api"
 )
 
 var toggleChatPalette = tea.KeyPressMsg{Code: ',', Mod: tea.ModCtrl}
@@ -26,7 +26,7 @@ func TestChatPaletteStashAndRestore(t *testing.T) {
 	const draft = "  first line\n第二行\n"
 	c := &chatScreen{
 		draft: draft, cursor: 15, composerManualScroll: true,
-		huddle: huddle{Lifecycle: "created"}, ready: true, conn: &websocket.Conn{},
+		huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "created"}}, ready: true, conn: &pwkapi.ChatConn{},
 	}
 	m := model{chat: c, width: 80, height: 24}
 	n := tea.KeyPressMsg{Code: 'n', Text: "n"}
@@ -94,14 +94,15 @@ func TestChatPaletteNavigationAndSearch(t *testing.T) {
 func TestChatPaletteArchive(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
 		if r.Method != http.MethodPost || r.URL.Path != "/huddles/current/archive" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	c := &chatScreen{huddle: huddle{UID: "current"}, draft: "keep this", cursor: 3}
-	m := model{chat: c, client: server.Client(), serverURL: server.URL, width: 80, height: 24}
+	c := &chatScreen{huddle: huddle{wireHuddle: wireHuddle{UID: "current"}}, draft: "keep this", cursor: 3}
+	m := model{chat: c, client: testAPIClient(t, server.URL), serverURL: server.URL, width: 80, height: 24}
 	huddleKey := tea.KeyPressMsg{Code: 'h', Text: "h"}
 	archiveKey := tea.KeyPressMsg{Code: 'a', Text: "a"}
 	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
