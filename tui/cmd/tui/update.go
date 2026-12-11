@@ -68,8 +68,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	wasBusy := c.composerBusy()
 	var before string
+	var beforeTone chatTone
 	if c != nil {
-		before = c.draft
+		before, beforeTone = c.draft, c.toneSelection
 	}
 	next, cmd := m.update(msg)
 	if updated, ok := next.(model); ok {
@@ -83,8 +84,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Compare around the whole update so paste, commands, and server
 		// acknowledgements are persisted just like keyboard edits.
-		if c != nil && c.draft != before && updated.draftStore != "" {
-			c.draftSync.pending = true
+		if c != nil && updated.draftStore != "" && (c.draft != before || c.toneSelection != beforeTone) {
+			if c.draft != before {
+				c.draftSync.pending = true
+			}
 			updated.saveDraft(c)
 		}
 		if tick := updated.syncFantail(c, wasBusy); tick != nil {

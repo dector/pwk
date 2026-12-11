@@ -210,7 +210,7 @@ func (c *chatScreen) queueCommand(cmd command, notice string) tea.Cmd {
 		return nil
 	}
 	if c.writing || c.pending != nil {
-		q.notice = "Wait for the current request or Ctrl+T to retry"
+		q.notice = "Wait for the current request or Alt+R to retry"
 		return nil
 	}
 	cmd.RequestID, cmd.keepDraft = newRequestID(), true
@@ -280,7 +280,7 @@ func (m model) updateQueueEditor(key tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	// Keep both inputs unchanged until the queue removal is acknowledged.
-	if c.recallingQueuedPrompt() && pressed != "ctrl+t" {
+	if c.recallingQueuedPrompt() && pressed != "alt+r" {
 		return nil
 	}
 	switch pressed {
@@ -304,9 +304,12 @@ func (m model) updateQueueEditor(key tea.KeyPressMsg) tea.Cmd {
 			}
 			return c.queueCommand(command{Type: "edit_queued", Content: e.input.draft, QueueItemID: e.id, QueueVersion: e.version}, "Saving queued prompt…")
 		}
-	case "ctrl+t":
+	case "alt+r":
+		if key.IsRepeat {
+			return nil
+		}
 		q.notice = ""
-		return c.sendChatInput("ctrl+t", "", true)
+		return c.sendChatInput("alt+r", "", true)
 	default:
 		if e.input != nil {
 			if pressed == "enter" {

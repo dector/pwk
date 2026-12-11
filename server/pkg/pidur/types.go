@@ -84,7 +84,17 @@ type ModelThinkingLevels struct {
 	Levels []string `json:"levels"`
 }
 
+type Tone string
+
+func (t Tone) Valid() bool { return t == "raw" || t == "iterate" }
+
+type SubmissionReceipt struct {
+	ID   string
+	Tone Tone // Current active tone when the submission requested a tone, including replays.
+}
+
 type State struct {
+	Tone                  Tone                 `json:"tone,omitempty"`
 	FinishedReplyID       uint64               `json:"finishedReplyId,omitempty"`
 	SteeringQueued        bool                 `json:"steeringQueued,omitempty"`
 	Messages              []Message            `json:"messages"`

@@ -14,14 +14,15 @@ import (
 )
 
 type chatCommand struct {
-	ReplyID      uint64 `json:"replyId,omitempty"`
-	Type         string `json:"type"`
-	RequestID    string `json:"requestId"`
-	Content      string `json:"content"`
-	Tool         string `json:"tool,omitempty"`
-	Private      bool   `json:"private,omitempty"`
-	QueueItemID  string `json:"queueItemId,omitempty"`
-	QueueVersion int    `json:"queueVersion,omitempty"`
+	ReplyID      uint64     `json:"replyId,omitempty"`
+	Type         string     `json:"type"`
+	RequestID    string     `json:"requestId"`
+	Content      string     `json:"content"`
+	Tone         pidur.Tone `json:"tone,omitempty"`
+	Tool         string     `json:"tool,omitempty"`
+	Private      bool       `json:"private,omitempty"`
+	QueueItemID  string     `json:"queueItemId,omitempty"`
+	QueueVersion int        `json:"queueVersion,omitempty"`
 }
 
 func validQueueItemID(id string) bool {
@@ -39,9 +40,10 @@ type shellResultFrame struct {
 	Timestamp int64  `json:"timestamp,omitempty"`
 }
 type ackFrame struct {
-	Type         string `json:"type"`
-	RequestID    string `json:"requestId"`
-	SubmissionID string `json:"submissionId,omitempty"`
+	Type         string     `json:"type"`
+	RequestID    string     `json:"requestId"`
+	SubmissionID string     `json:"submissionId,omitempty"`
+	Tone         pidur.Tone `json:"tone,omitempty"`
 }
 type errorFrame struct {
 	Type      string `json:"type"`
@@ -132,6 +134,10 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			continue
 		}
 		content := strings.TrimSpace(cmd.Content)
+		if cmd.Tone != "" && (cmd.Type != "submit" || peek || !cmd.Tone.Valid() || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "tone requires a direct chat message and must be raw or iterate"})
+			continue
+		}
 		if cmd.Type == "steer" && (content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "steer requires a chat message, not a slash command or shell input"})
 			continue
@@ -317,12 +323,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(frame)
 		return
 	}
-	var submissionID string
+	var submission pidur.SubmissionReceipt
 	switch cmd.Type {
 	case "submit":
-		submissionID, err = h.engine.Submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
+		submission, err = h.engine.Submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, cmd.Tone)
 	case "steer":
-		submissionID, err = h.engine.Steer(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
+		submission.ID, err = h.engine.Steer(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
 	case "interrupt":
 		err = h.engine.Interrupt(callCtx, uid, *huddle.Config, cmd.RequestID)
 	}
@@ -337,5 +343,5 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		}
 		h.notifyChanged(uid)
 	}
-	send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submissionID})
+	send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submission.ID, Tone: submission.Tone})
 }

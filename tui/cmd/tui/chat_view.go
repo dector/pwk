@@ -170,7 +170,7 @@ func (m model) chatView() tea.View {
 	} else if c.subs != nil {
 		m.renderChatSubHuddles(s, composer)
 	} else {
-		toneBadge := "·  RAW  ·"
+		toneBadge := c.selectedTone().badge()
 		composer.toneLoading = c.composerBusy()
 		if composer.toneLoading {
 			toneBadge = composerWave(c.animationFrame)
@@ -247,7 +247,7 @@ func (m model) footerLines() (string, string) {
 		} else if c.activity == "preparing" {
 			statusParts = append(statusParts, "validating settings and initializing")
 		} else {
-			statusParts = append(statusParts, "unacknowledged request (Ctrl+T retry)")
+			statusParts = append(statusParts, "unacknowledged request (Alt+R retry)")
 		}
 	}
 	if c.activeWorker() != "" {

@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AssistantEntry, CompactionEntry, ResetEntry, SystemEntry, UserEntry, type Conversation, type EntryId, type EntryRecord } from "@earendil-works/pi-durable";
+import { toneInput } from "./tone.ts";
 
 export function finalReply(entry: EntryRecord): boolean {
   const message = entry.model?.[0];
@@ -10,8 +11,9 @@ export function finalReply(entry: EntryRecord): boolean {
 
 export function originalDraft(entry: EntryRecord): string | undefined {
   const message = entry.model?.[0];
-  if (!UserEntry.is(entry) || entry.model?.length !== 1 || message?.role !== "user") return;
-  const text = message.content;
+  const transition = toneInput(entry);
+  if ((!UserEntry.is(entry) && !transition) || entry.model?.length !== 1 || message?.role !== "user") return;
+  const text = transition?.text ?? message.content;
   // PWK's persisted draft is plain text. Don't silently convert or truncate it.
   if (typeof text === "string" && text.trim() && Buffer.byteLength(text) <= 64 * 1024 &&
       !/[\x00-\x09\x0b-\x1f\x7f-\x9f]/u.test(text)) return text;

@@ -180,7 +180,7 @@ func TestChatFooterOmitsRoutineStatus(t *testing.T) {
 	}
 	c.pending = &command{}
 	c.state.Error = "Huddle failed"
-	const detail = "unacknowledged request (Ctrl+T retry) · Huddle failed"
+	const detail = "unacknowledged request (Alt+R retry) · Huddle failed"
 	if view := m.chatView().Content; !strings.Contains(view, "\n"+detail+"\n") {
 		t.Fatalf("expected retry and error details in the footer:\n%s", view)
 	}

@@ -40,10 +40,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	pressed := key.String()
-	if key.Keystroke() == "alt+enter" {
-		pressed = "alt+enter"
+	if stroke := key.Keystroke(); stroke == "alt+enter" || stroke == "alt+r" {
+		pressed = stroke
 	}
-	if (pressed == "ctrl+enter" || pressed == "alt+enter") && key.IsRepeat {
+	if (pressed == "ctrl+enter" || pressed == "alt+enter" || pressed == "alt+r") && key.IsRepeat {
 		return m, nil
 	}
 	if pressed != "ctrl+x" {
@@ -119,13 +119,18 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "pgdown":
 			c.scrollBy(max(1, m.height/3))
 			return m, nil
-		case "ctrl+d", "ctrl+q", "ctrl+r", "ctrl+t":
+		case "ctrl+d", "ctrl+q", "ctrl+r", "alt+r":
 			// Keep normal quit, reconnect and retry shortcuts.
 		default:
 			return m, nil
 		}
 	}
 	switch key.Keystroke() {
+	case "ctrl+t":
+		if !key.IsRepeat {
+			c.toggleTone()
+		}
+		return m, nil
 	case "alt+t":
 		return m, openTimeline(&m)
 	case "alt+e":
@@ -252,7 +257,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				c.scrollToBottom(autoScroll)
 			}
 		}
-	case "enter", "ctrl+enter", "alt+enter", "ctrl+t", "ctrl+p":
+	case "enter", "ctrl+enter", "alt+enter", "alt+r", "ctrl+p":
 		return m, c.sendChatInput(pressed, c.draft, false)
 	default:
 		c.editDraftKey(key)
@@ -304,7 +309,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		c.notice = "Waiting for Bash to finish"
 		return nil
 	}
-	if key == "ctrl+t" {
+	if key == "alt+r" {
 		if c.pending == nil {
 			c.notice = "No uncertain request to retry"
 			return nil
@@ -314,7 +319,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		return writeSocket(c, *c.pending)
 	}
 	if c.pending != nil {
-		c.notice = "Awaiting acknowledgement; Ctrl+T retries the same request"
+		c.notice = "Awaiting acknowledgement; Alt+R retries the same request"
 		return nil
 	}
 	if key == "ctrl+p" {
@@ -406,6 +411,13 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		Type: kind, RequestID: newRequestID(), Content: input, Tool: tool,
 		keepDraft:    keepDraft,
 		startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
+	}
+	if kind == "submit" && !strings.HasPrefix(text, "/") {
+		cmd.Tone = c.toneSelection
+		if cmd.Tone != "" && c.state.Tone == "" {
+			c.notice = "Server does not support tones; switch back or update the server. Draft kept."
+			return nil
+		}
 	}
 	if kind == "shell" {
 		cmd.Content, cmd.Private, cmd.shellDraft = script, private, input

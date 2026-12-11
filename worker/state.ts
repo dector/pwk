@@ -1,6 +1,7 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { InboxDoc, UsageDoc, type ConversationView, type InboxState, type LiveState, type UsageState } from "@earendil-works/pi-durable";
 
+import { toneInput, type Tone } from "./tone.ts";
 import { finalReply, originalDraft, turnBoundary } from "./fork.ts";
 
 export type ToolCall = {
@@ -16,7 +17,7 @@ export type ContextUsage = { tokens: number; contextWindow: number };
 export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
 export type RateLimits = { model: string; windows: RateLimitWindow[] };
-export type State = { messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; thinkingLevels?: { model: string; levels: ModelThinkingLevel[] }; finishedReplyId?: number; steeringQueued?: boolean };
+export type State = { tone?: Tone; messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; thinkingLevels?: { model: string; levels: ModelThinkingLevel[] }; finishedReplyId?: number; steeringQueued?: boolean };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
@@ -104,6 +105,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage, ca
   for (const entry of view.entries) {
     const forkEntryId = canFork && (finalReply(entry) || (safeBefore && originalDraft(entry) !== undefined)) ? String(entry.id) : undefined;
     if (canFork) safeBefore = turnBoundary(entry) ?? safeBefore;
+    const transition = toneInput(entry);
     for (const [index, model] of (entry.model ?? []).entries()) {
       if (model.role === "toolResult") {
         if (entry.kind === "pi.tool-result") {
@@ -128,7 +130,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage, ca
       const data = entry.kind === "pwk.shell" ? entry.data : undefined;
       const shellContent = data && typeof data === "object" && !Array.isArray(data) && typeof data.content === "string" ? data.content : undefined;
       messages.push({
-        id: `${entry.id}:${index}`, forkEntryId, role: shellContent === undefined ? role : "shell", content: shellContent ?? messageText(model.content),
+        id: `${entry.id}:${index}`, forkEntryId, role: shellContent === undefined ? role : "shell", content: shellContent ?? transition?.text ?? messageText(model.content),
         thinking: role === "assistant" ? thinking(model.content) : undefined,
         latestActivity: role === "assistant" ? latestActivity(model.content) : undefined,
         toolCalls: role === "assistant" ? toolCalls(model.content) : undefined,

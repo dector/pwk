@@ -213,21 +213,22 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 	}
 	return &Subscription{Snapshot: initial, Frames: l.frames, Done: l.done, Cancel: cancel}, nil
 }
-func (w *Worker) Submit(ctx context.Context, id string, config Config, requestID, content string) (string, error) {
-	return w.submit(ctx, id, config, requestID, content, "submit")
+func (w *Worker) Submit(ctx context.Context, id string, config Config, requestID, content string, tone Tone) (SubmissionReceipt, error) {
+	return w.submit(ctx, id, config, requestID, content, "submit", tone)
 }
 
 func (w *Worker) Steer(ctx context.Context, id string, config Config, requestID, content string) (string, error) {
-	return w.submit(ctx, id, config, requestID, content, "steer")
+	r, err := w.submit(ctx, id, config, requestID, content, "steer", "")
+	return r.ID, err
 }
 
-func (w *Worker) submit(ctx context.Context, id string, config Config, requestID, content, method string) (string, error) {
+func (w *Worker) submit(ctx context.Context, id string, config Config, requestID, content, method string, tone Tone) (SubmissionReceipt, error) {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {
-		return "", err
+		return SubmissionReceipt{}, err
 	}
-	r, err := w.call(ctx, p, command{Method: method, HuddleID: id, Config: &config, RequestID: requestID, Content: content})
-	return r.SubmissionID, err
+	r, err := w.call(ctx, p, command{Method: method, HuddleID: id, Config: &config, RequestID: requestID, Content: content, Tone: tone})
+	return SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, err
 }
 func (w *Worker) RunShell(ctx context.Context, id string, config Config, script string, private bool) (string, error) {
 	p, err := w.activate(ctx, id, config)

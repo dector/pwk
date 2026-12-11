@@ -15,13 +15,14 @@ import (
 type draftStore string
 
 type localDraft struct {
-	UID      string  `json:"uid"`
-	Title    string  `json:"title"`
-	CWD      string  `json:"cwd"`
-	Text     string  `json:"text"`
-	Revision int64   `json:"revision,omitempty"`
-	Pending  bool    `json:"pending,omitempty"`
-	Recovery *string `json:"recovery,omitempty"`
+	UID      string   `json:"uid"`
+	Title    string   `json:"title"`
+	CWD      string   `json:"cwd"`
+	Text     string   `json:"text"`
+	Tone     chatTone `json:"tone,omitempty"`
+	Revision int64    `json:"revision,omitempty"`
+	Pending  bool     `json:"pending,omitempty"`
+	Recovery *string  `json:"recovery,omitempty"`
 }
 
 func draftKey(value string) string {
@@ -81,6 +82,9 @@ func (d localDraft) restore(c *chatScreen) {
 	c.draft, c.cursor = d.Text, len([]rune(d.Text))
 	c.draftSync.revision, c.draftSync.pending = d.Revision, d.needsSync()
 	c.recoveryCopy = d.Recovery
+	if d.Tone == toneRaw || d.Tone == toneIterate {
+		c.toneSelection = d.Tone
+	}
 }
 
 func readLocalDraft(path string) (localDraft, error) {
@@ -108,7 +112,7 @@ func (s draftStore) load(uid string) (localDraft, error) {
 
 func (s draftStore) save(draft localDraft) error {
 	path := s.filename(draft.UID)
-	if draft.Text == "" && draft.Revision == 0 && !draft.Pending && draft.Recovery == nil {
+	if draft.Text == "" && draft.Tone == "" && draft.Revision == 0 && !draft.Pending && draft.Recovery == nil {
 		err := os.Remove(path)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -200,7 +204,7 @@ func (m *model) saveDraft(c *chatScreen) {
 		return
 	}
 	c.draftErr = m.draftStore.save(localDraft{
-		UID: c.huddle.UID, Title: c.huddle.Title, CWD: c.huddle.CWD, Text: c.draft,
+		UID: c.huddle.UID, Title: c.huddle.Title, CWD: c.huddle.CWD, Text: c.draft, Tone: c.toneSelection,
 		Revision: c.draftSync.revision, Pending: c.draftSync.pending, Recovery: c.recoveryCopy,
 	})
 	c.draftDirty = c.draftErr != nil

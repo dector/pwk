@@ -24,6 +24,7 @@ type serverEvent struct {
 	State        chatState       `json:"state"`
 	RequestID    string          `json:"requestId"`
 	SubmissionID string          `json:"submissionId"`
+	Tone         chatTone        `json:"tone"`
 	Code         string          `json:"code"`
 	Message      string          `json:"message"`
 	Content      string          `json:"content"`
@@ -34,14 +35,15 @@ type serverEvent struct {
 	Workers      []workerEntry   `json:"workers"`
 }
 type command struct {
-	ReplyID      uint64 `json:"replyId,omitempty"`
-	Type         string `json:"type"`
-	RequestID    string `json:"requestId"`
-	Content      string `json:"content,omitempty"`
-	Tool         string `json:"tool,omitempty"`
-	Private      bool   `json:"private,omitempty"`
-	QueueItemID  string `json:"queueItemId,omitempty"`
-	QueueVersion int    `json:"queueVersion,omitempty"`
+	ReplyID      uint64   `json:"replyId,omitempty"`
+	Type         string   `json:"type"`
+	RequestID    string   `json:"requestId"`
+	Content      string   `json:"content,omitempty"`
+	Tone         chatTone `json:"tone,omitempty"`
+	Tool         string   `json:"tool,omitempty"`
+	Private      bool     `json:"private,omitempty"`
+	QueueItemID  string   `json:"queueItemId,omitempty"`
+	QueueVersion int      `json:"queueVersion,omitempty"`
 
 	recalledDraft string // Client-only: edited queue text to restore after acknowledgement.
 	shellDraft    string // Original composer text, including the prefix.
@@ -334,7 +336,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else if msg.command.Type == "shell" {
 				c.notice = "Shell result unknown; check before running again · Ctrl+R reconnect"
 			} else {
-				c.notice = "Send uncertain: " + msg.err.Error() + " · reconnect then Ctrl+T to retry same request"
+				c.notice = "Send uncertain: " + msg.err.Error() + " · reconnect then Alt+R to retry same request"
 			}
 		}
 	}
@@ -384,6 +386,13 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 		return interruptTimer
 	}
 
+	if c.pending.Tone != "" && e.Tone != "" {
+		// The worker commits the tone with the prompt, before acknowledging it.
+		c.state.Tone = e.Tone
+		if c.toneSelection == c.pending.Tone {
+			c.toneSelection = ""
+		}
+	}
 	if c.pending.matchesDraft(c.draft) {
 		c.draft, c.cursor = "", 0
 	}
@@ -459,7 +468,7 @@ func (m model) applySocketError(e serverEvent) tea.Cmd {
 	default:
 		// A timeout or worker failure can follow a durable admission.
 		// Retrying must retain the original id, even after reconnect.
-		c.notice += " · Ctrl+T retry original request"
+		c.notice += " · Alt+R retry original request"
 	}
 	if queueCommand && c.queueView != nil {
 		c.queueView.notice = c.notice

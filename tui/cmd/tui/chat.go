@@ -37,6 +37,7 @@ type modelThinkingLevels struct {
 }
 
 type chatState struct {
+	Tone                  chatTone             `json:"tone"`
 	FinishedReplyID       uint64               `json:"finishedReplyId"`
 	SteeringQueued        bool                 `json:"steeringQueued"`
 	Messages              []chatMessage        `json:"messages"`
@@ -68,6 +69,7 @@ const (
 type chatScreen struct {
 	huddle            huddle
 	motto             string
+	toneSelection     chatTone // Local override until a direct send is acknowledged.
 	draft             string
 	draftErr          error
 	draftDirty        bool // The most recent edit has not been backed up.

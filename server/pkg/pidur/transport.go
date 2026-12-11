@@ -23,6 +23,7 @@ type command struct {
 	CWD             string              `json:"cwd,omitempty"`
 	Config          *Config             `json:"config,omitempty"`
 	Content         string              `json:"content,omitempty"`
+	Tone            Tone                `json:"tone,omitempty"`
 	RequestID       string              `json:"requestId,omitempty"`
 	EntryID         string              `json:"entryId,omitempty"`
 	Role            string              `json:"role,omitempty"`
@@ -42,6 +43,7 @@ type reply struct {
 	ID              string          `json:"id"`
 	OK              bool            `json:"ok"`
 	SubmissionID    string          `json:"submissionId"`
+	Tone            Tone            `json:"tone"`
 	Code            string          `json:"code"`
 	Error           string          `json:"error"`
 	Event           string          `json:"event"`

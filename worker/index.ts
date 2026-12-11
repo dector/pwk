@@ -9,6 +9,7 @@ import { executePromptQueue } from "./prompt-queue-command.ts";
 import { readQueueCounts } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
+import { submitWithTone, ToneDoc } from "./tone.ts";
 import { snapshot, type RateLimitWindow } from "./state.ts";
 import { DelegationBridge } from "./delegation.ts";
 import { CommandError, parse, parseConfig, parseEntryId, type Command, type Config } from "./protocol.ts";
@@ -76,7 +77,10 @@ function contextTokens(huddle: Huddle, tail: EntryId): Promise<number | undefine
 async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const view = huddle.watch.value;
   const tail = view.entries[view.entries.length - 1]?.id;
-  const tokens = tail === undefined ? 0 : await contextTokens(huddle, tail);
+  const [tokens, tone] = await Promise.all([
+    tail === undefined ? 0 : contextTokens(huddle, tail),
+    huddle.workspace.harness.snapshot(ToneDoc, huddle.conversation.id, context),
+  ]);
   // A command-triggered publish can overlap the watch. Never emit an older
   // transcript after the watch has advanced.
   if (view !== huddle.watch.value) return;
@@ -84,6 +88,7 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const contextWindow = huddle.workspace.models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   huddle.state = snapshot(view, usage, Boolean(huddle.config.project_uuid));
+  huddle.state.tone = tone?.active ?? "raw";
   if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
   if (huddle.advertisedThinkingLevels.length) {
     huddle.state.thinkingLevels = { model, levels: huddle.advertisedThinkingLevels };
@@ -271,6 +276,11 @@ async function execute(command: Command): Promise<void> {
     if (command.method === "interrupt") {
       await huddle.conversation.abort(context);
       await emit({ id: command.id, ok: true });
+      return;
+    }
+    if (command.tone !== undefined) {
+      const { id, tone } = await submitWithTone(huddle.conversation, command.requestId!, command.content!, command.tone);
+      await emit({ id: command.id, ok: true, submissionId: String(id), tone });
       return;
     }
     // Durable deduplicates before checking whether the conversation is busy or idle.

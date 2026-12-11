@@ -139,7 +139,7 @@ func TestSocketErrorPendingRequest(t *testing.T) {
 			}
 			wantNotice := tc.code + ": failed"
 			if tc.wantRetry {
-				wantNotice += " · Ctrl+T retry original request"
+				wantNotice += " · Alt+R retry original request"
 			}
 			if c.notice != wantNotice {
 				t.Errorf("notice=%q; want %q", c.notice, wantNotice)

@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AssistantEntry, ROOT_CONVERSATION_ID, UserEntry, type ConversationId, type Cursor, type Storage } from "@earendil-works/pi-durable";
+import { toneInput } from "./tone.ts";
 import { messageText } from "./state.ts";
 
 const MAX_EXCERPT = 640;
@@ -42,10 +43,11 @@ async function readHistory(storage: Storage, conversationId: ConversationId): Pr
       const page = await storage.scanEntries({ conversationId, order: first ? "ascending" : "descending" }, 16, cursor, context);
       for (const entry of page.items) {
         hasMessages ||= entry.model?.some((model) => model.role === "user" || model.role === "assistant") ?? false;
-        const role: Excerpt["role"] | undefined = UserEntry.is(entry) ? "user" : !first && AssistantEntry.is(entry) ? "assistant" : undefined;
+        const transition = toneInput(entry);
+        const role: Excerpt["role"] | undefined = (transition || UserEntry.is(entry)) ? "user" : !first && AssistantEntry.is(entry) ? "assistant" : undefined;
         if (!role) continue;
         const message = entry.model?.find((model) => model.role === role);
-        const text = excerpt(messageText(message?.content));
+        const text = excerpt(transition?.text ?? messageText(message?.content));
         if (text) return { id: entry.id, excerpt: { role, text } };
       }
       cursor = page.next;

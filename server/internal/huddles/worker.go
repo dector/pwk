@@ -240,7 +240,7 @@ func (h *Chat) workerReply(ctx context.Context, parent Huddle, entry *workerEntr
 		// cancellation could race admission and leave a child running.
 		callCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		_, err = h.engine.Submit(callCtx, child.UID, config, entry.RequestID, entry.Prompt)
+		_, err = h.engine.Submit(callCtx, child.UID, config, entry.RequestID, entry.Prompt, "")
 		if err != nil {
 			sub.Cancel()
 			if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
