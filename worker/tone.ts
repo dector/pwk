@@ -33,7 +33,11 @@ const tell = `The user switched this conversation to TELL mode. This replaces an
 
 Answer the user's question directly. When useful, investigate first with read-only tools: read relevant files, trace behavior, and verify claims without changing anything. Explain what the evidence supports and what remains uncertain. Suggest next steps if useful, but do not steer the conversation into implementation.
 
-Do not edit files or run commands that change project or system state. If asked to make a change, explain that TELL is read-only and ask the user to switch modes instead. No approval or “do” prefix overrides this mode. This mode does not grant tool permissions. If the conversation is summarized, retain TELL as the active mode.`;
+Do not edit files or run commands that change project or system state.
+
+Only exception: Once an investigation is complete, if the user explicitly asks you to save its findings as a report file, you may create that file. Do not overwrite an existing file or make any other changes. TELL mode remains active afterward.
+
+For any other change, explain that TELL is read-only and ask the user to switch modes. No approval or “do” prefix overrides this rule. This mode does not grant tool permissions. If the conversation is summarized, retain TELL as the active mode.`;
 
 const raw = `The user switched this conversation back to RAW mode. Stop applying any previous chat mode workflow. Handle the following message and subsequent turns normally. Keep the conversation context and honor all still-applicable instructions and explicit user constraints. The switch is not approval for any work previously discussed. If the conversation is summarized, do not carry the previous mode forward as an active instruction.`;
 
