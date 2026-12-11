@@ -14,14 +14,30 @@ var composerMutedGold = ansi.RGBColor{R: 138, G: 108, B: 57}   // #8A6C39
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
 
-var composerRainbow = [...]ansi.RGBColor{
-	{R: 255, G: 92, B: 92},   // Red
-	{R: 255, G: 153, B: 72},  // Orange
-	{R: 247, G: 220, B: 83},  // Yellow
-	{R: 106, G: 214, B: 104}, // Green
-	{R: 73, G: 211, B: 227},  // Cyan
-	{R: 107, G: 152, B: 255}, // Blue
-	{R: 201, G: 112, B: 255}, // Violet
+const (
+	composerScanCells  = 7
+	composerScanPeriod = 2 * (composerScanCells - 1)
+)
+
+func composerScan(frame int) string {
+	head, tail := frame, -1
+	if frame >= composerScanCells-1 {
+		head, tail = composerScanPeriod-frame, 1
+	}
+	var cells [composerScanCells]rune
+	for x := range cells {
+		switch x {
+		case head:
+			cells[x] = '█'
+		case head + tail:
+			cells[x] = '▓'
+		case head + 2*tail:
+			cells[x] = '░'
+		default:
+			cells[x] = '·'
+		}
+	}
+	return string(cells[:])
 }
 
 func composerCursorLine(before, after string, width int) (content string, column int) {
@@ -36,7 +52,7 @@ func composerCursorLine(before, after string, width int) (content string, column
 	return before + ansi.Truncate(after, width-column, ""), column
 }
 
-func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor ansi.RGBColor, working bool, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
+func (s *screen) composer(v composerViewport, config *huddleConfig, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
 	borderColor := composerGold
 	if v.boxed && dimBorder {
 		borderColor = composerMutedGold
@@ -70,12 +86,26 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 		thumbStart = v.top * (v.rows - thumbSize) / (len(v.lines) - v.rows)
 	}
 	y := v.y
+	var context string
 	if v.boxed {
+		var trackCells int
+		context, trackCells = s.composerContextLabel(usage)
+		if v.edited && s.width >= 3+composerLabelCapsWidth+len("Edited") {
+			context, trackCells = s.metadataValue("Edited"), 0
+		}
 		if v.label != "" {
 			label := ansi.Truncate(v.label, max(0, s.width-3-composerLabelCapsWidth), "…")
-			s.composerBorder("╭", "╮", s.composerModelStyle(label), "", paint)
+			s.composerBorder("╭", "╮", s.composerModelStyle(label), "", 0, paint)
 		} else {
-			s.composerTopBorder(config, glyphColor, working, modelInSidebar, paint)
+			badge := v.toneBadge
+			if badge != "" && s.styled {
+				if v.toneLoading {
+					badge = ansi.NewStyle().ForegroundColor(composerGold).Styled(badge)
+				} else {
+					badge = paint(badge)
+				}
+			}
+			s.composerTopBorder(config, modelInSidebar, badge, trackCells, paint)
 		}
 		y++
 	}
@@ -113,10 +143,6 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 		s.line(prefix + content + suffix + paint(edge))
 	}
 	if v.boxed {
-		context := s.composerContextLabel(usage)
-		if v.edited && s.width >= 3+composerLabelCapsWidth+len("Edited") {
-			context = s.metadataValue("Edited")
-		}
 		// Reserve both corners and at least one stroke between the labels.
 		available := s.width - 3 - composerLabelCapsWidth
 		if context != "" {
@@ -125,18 +151,18 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, glyphColor a
 		if ansi.StringWidth(usageLabel) > available {
 			usageLabel = ""
 		}
-		s.composerBorder("╰", "╯", context, s.metadataValue(usageLabel), paint)
+		s.composerBorder("╰", "╯", context, s.metadataValue(usageLabel), 0, paint)
 	}
 	return cursor
 }
 
 const composerLabelCapsWidth = 5
 
-func (s *screen) composerBorder(start, end, left, right string, paint func(string) string) {
+func (s *screen) composerBorder(start, end, left, right string, leftInset int, paint func(string) string) {
 	gap := s.width - 2
 	if left != "" {
-		start = paint(start+"━╾ ") + left + paint(" ╼")
-		gap -= composerLabelCapsWidth + ansi.StringWidth(left)
+		start = paint(start+strings.Repeat("━", 1+leftInset)+"╾ ") + left + paint(" ╼")
+		gap -= leftInset + composerLabelCapsWidth + ansi.StringWidth(left)
 	} else {
 		start = paint(start)
 	}
@@ -158,48 +184,41 @@ func (s *screen) composerModelStyle(text string) string {
 	return ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(text)
 }
 
-func (s *screen) composerTopBorder(config *huddleConfig, glyphColor ansi.RGBColor, working, modelInSidebar bool, paint func(string) string) {
-	const sparkle = "󰙴" // Nerd Font glyph from reference.txt.
-	const workingLabel = sparkle + " [working]"
+func (s *screen) composerTopBorder(config *huddleConfig, modelInSidebar bool, badge string, trackCells int, paint func(string) string) {
 	// Reserve two corners and at least one stroke between the labels.
 	labelWidth := s.width - 3 - composerLabelCapsWidth
 	modelWidth := labelWidth
-	model := composerModelLabel(config, modelWidth)
-	var indicator string
-	if working {
-		glyphColor = composerAlertColor
-		if ansi.StringWidth(workingLabel) <= labelWidth {
-			indicator = workingLabel
-		} else if ansi.StringWidth(sparkle) <= labelWidth {
-			indicator = sparkle
-		}
-	} else if modelInSidebar || model != "" {
-		idleWidth := ansi.StringWidth(sparkle)
-		if !modelInSidebar {
-			idleWidth += composerLabelCapsWidth + 2
-		}
-		if idleWidth <= labelWidth {
-			indicator = sparkle
-		}
-	}
-	if modelInSidebar {
-		model = ""
-	} else if indicator != "" {
-		modelWidth -= composerLabelCapsWidth + ansi.StringWidth(indicator)
+	var model string
+	if !modelInSidebar {
 		model = composerModelLabel(config, modelWidth)
+	}
+	leftInset := 0
+	if badge != "" {
+		badgeWidth := ansi.StringWidth(badge)
+		width := badgeWidth
+		if model != "" {
+			width += composerLabelCapsWidth + 2
+		}
+		if width > labelWidth {
+			badge = ""
+		} else {
+			// Both labels start from the left border. Shift only the badge to center it above the track.
+			leftInset = min(max(0, (trackCells-badgeWidth)/2), labelWidth-width)
+			if model != "" {
+				modelWidth -= composerLabelCapsWidth + badgeWidth + leftInset
+				model = composerModelLabel(config, modelWidth)
+			}
+		}
 	}
 	if model != "" && ansi.StringWidth(composerModelIcon+model) <= modelWidth {
 		model = composerModelIcon + model
 	}
-	if s.styled && indicator != "" {
-		indicator = ansi.NewStyle().ForegroundColor(glyphColor).Styled(indicator)
-	}
-	s.composerBorder("╭", "╮", indicator, s.composerModelStyle(model), paint)
+	s.composerBorder("╭", "╮", badge, s.composerModelStyle(model), leftInset, paint)
 }
 
-func (s *screen) composerContextLabel(usage *contextUsage) string {
+func (s *screen) composerContextLabel(usage *contextUsage) (label string, trackCells int) {
 	if usage == nil {
-		return ""
+		return "", 0
 	}
 	const minTrackCells, maxTrackCells = 8, 12
 	percent := usage.percent()
@@ -226,18 +245,18 @@ func (s *screen) composerContextLabel(usage *contextUsage) string {
 		value, marker = style.Styled(value), style.Styled(marker)
 	}
 	width := s.width - 3 - composerLabelCapsWidth
-	trackCells := min(maxTrackCells, width-ansi.StringWidth(value)-1)
+	trackCells = min(maxTrackCells, width-ansi.StringWidth(value)-1)
 	if trackCells < minTrackCells {
 		label := s.muted("Ctx") + " " + value
 		if ansi.StringWidth(label) > width {
-			return ""
+			return "", 0
 		}
-		return label
+		return label, 0
 	}
 	position := int(math.Round(min(100, percent) * float64(trackCells-1) / 100))
 	before := strings.Repeat("━", position)
 	after := strings.Repeat("━", trackCells-1-position)
-	return paintTrack(before) + marker + paintTrack(after) + " " + value
+	return paintTrack(before) + marker + paintTrack(after) + " " + value, trackCells
 }
 
 func composerModelLabel(config *huddleConfig, width int) string {

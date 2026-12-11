@@ -54,7 +54,6 @@ func TestSocketSnapshotAndReplyCompletion(t *testing.T) {
 		queue:  queueSummary{Count: 1}, queueView: &queueView{},
 	}
 	t.Cleanup(c.queueView.stop)
-	t.Cleanup(c.stopComposerBusyTimer)
 	t.Cleanup(c.git.stop)
 	m := model{chat: c, client: http.DefaultClient, terminalBlurred: true}
 
@@ -65,8 +64,8 @@ func TestSocketSnapshotAndReplyCompletion(t *testing.T) {
 	if queueRequest == nil || c.seenReplyID != 4 || c.followFinishedID != 0 {
 		t.Fatalf("snapshot: queue refresh=%v seen reply=%d followed reply=%d", queueRequest != nil, c.seenReplyID, c.followFinishedID)
 	}
-	if c.composerBusySince.IsZero() {
-		t.Fatal("running snapshot did not start the busy timer")
+	if !c.composerBusy() {
+		t.Fatal("running snapshot did not mark the composer busy")
 	}
 
 	c.steerUntil = time.Now().Add(time.Minute)
@@ -76,8 +75,8 @@ func TestSocketSnapshotAndReplyCompletion(t *testing.T) {
 	if c.queueView.request != queueRequest || c.seenReplyID != 4 || c.followFinishedID != 5 {
 		t.Fatalf("update: queue refresh replaced=%v seen reply=%d followed reply=%d", c.queueView.request != queueRequest, c.seenReplyID, c.followFinishedID)
 	}
-	if !c.steerRunEnded || c.git.request != 1 || !c.composerBusySince.IsZero() {
-		t.Fatalf("reply completion: steer ended=%v git requests=%d busy since=%v", c.steerRunEnded, c.git.request, c.composerBusySince)
+	if !c.steerRunEnded || c.git.request != 1 || c.composerBusy() {
+		t.Fatalf("reply completion: steer ended=%v git requests=%d busy=%v", c.steerRunEnded, c.git.request, c.composerBusy())
 	}
 }
 

@@ -49,10 +49,10 @@ func TestChatComposerModelLabel(t *testing.T) {
 		left  string
 		right string
 	}{
-		{44, "╭━╾ 󰙴 ╼", "╾  example/test-model · medium ╼━╮"},
-		{35, "╭━╾ 󰙴 ╼", "╾  example/test-model ╼━╮"},
-		{26, "╭━╾ 󰙴 ╼", "╾  test-model ╼━╮"},
-		{18, "╭━╾ 󰙴 ╼", "╾ tes… ╼━╮"},
+		{51, "╭━╾ |  RAW  | ╼", "╾  example/test-model · medium ╼━╮"},
+		{35, "╭━╾ |  RAW  | ╼", "╾  test-model ╼━╮"},
+		{26, "╭━╾ |  RAW  | ╼", "╾ tes… ╼━╮"},
+		{18, "╭", "╾ test-model ╼━╮"},
 		{14, "╭", "╾ test-… ╼━╮"},
 		{9, "╭", "╮"},
 	} {
@@ -75,7 +75,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 		conn: &websocket.Conn{}, generation: 1,
 		huddle: huddle{Config: &huddleConfig{Model: "test-model", ThinkingLevel: "medium"}},
 	}
-	m := model{chat: c, width: 46, height: 7}
+	m := model{chat: c, width: 53, height: 7}
 	if !m.View().ReportFocus {
 		t.Fatal("the terminal should be asked to report focus changes")
 	}
@@ -84,59 +84,61 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 		_, _ = m.Update(socketEvent{generation: c.generation, event: event})
 	}
 
-	const sparkle = "󰙴"
-	labelStyle := ansi.NewStyle().ForegroundColor(composerLabelColor)
-	steadyGlyph := labelStyle.Styled(sparkle)
-	modelLabel := labelStyle.Styled(" test-model · medium")
+	badgeStyle := ansi.NewStyle().ForegroundColor(composerGold)
+	modelLabel := ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(" test-model · medium")
 	setStatus("idle", 0)
 	idle := m.View().Content
-	if !strings.Contains(idle, steadyGlyph) || !strings.Contains(idle, modelLabel) {
-		t.Fatal("idle should show a sparkle matching the model label color")
+	if !strings.Contains(idle, badgeStyle.Styled("|  RAW  |")) || !strings.Contains(idle, modelLabel) {
+		t.Fatal("idle should show the padded RAW badge in the border color")
 	}
 
 	setStatus("running", 1)
 	if !c.animationPending || c.animationFrame != 0 {
-		t.Fatal("running should schedule the rainbow animation")
+		t.Fatal("running should schedule the scan animation")
 	}
 	if _, cmd := m.Update(composerAnimationTick{generation: 0}); cmd != nil || c.animationFrame != 0 {
 		t.Fatal("tick from an old connection should not advance the animation")
 	}
 	tick := composerAnimationTick{generation: c.generation}
-	firstGlyph := ansi.NewStyle().ForegroundColor(composerRainbow[0]).Styled(sparkle)
-	running := m.View().Content
-	if !strings.Contains(running, firstGlyph) || !strings.Contains(running, modelLabel) {
-		t.Fatal("running should show a rainbow-colored sparkle and an unchanged model label")
+	frames := []string{
+		"█······", "▓█·····", "░▓█····", "·░▓█···", "··░▓█··", "···░▓█·",
+		"······█", "·····█▓", "····█▓░", "···█▓░·", "··█▓░··", "·█▓░···",
 	}
-	for _, color := range composerRainbow {
-		glyph := ansi.NewStyle().ForegroundColor(color).Styled(sparkle)
-		if want := strings.Replace(running, firstGlyph, glyph, 1); m.View().Content != want {
-			t.Fatalf("only the sparkle should change color on frame %d", c.animationFrame)
+	firstScan := badgeStyle.Styled("|" + frames[0] + "|")
+	running := m.View().Content
+	if !strings.Contains(running, firstScan) || !strings.Contains(running, modelLabel) {
+		t.Fatal("running should show the scan in the badge and an unchanged model label")
+	}
+	for _, frame := range frames {
+		badge := badgeStyle.Styled("|" + frame + "|")
+		if want := strings.Replace(running, firstScan, badge, 1); m.View().Content != want {
+			t.Fatalf("only the scan should change on frame %d", c.animationFrame)
 		}
 		if _, cmd := m.Update(tick); cmd == nil {
 			t.Fatal("running tick should schedule another frame")
 		}
 	}
 	if c.animationFrame != 0 {
-		t.Fatal("animation should wrap after the last rainbow color")
+		t.Fatal("animation should wrap after the last scan frame")
 	}
 	_, _ = m.Update(tick)
 
 	blurred, cmd := m.Update(tea.BlurMsg{})
 	m = blurred.(model)
-	if cmd != nil || c.animationFrame != 0 {
-		t.Fatal("blur should reset the animation immediately")
+	if cmd != nil || c.animationFrame != 1 {
+		t.Fatal("blur should freeze the animation on the current frame")
 	}
-	working := ansi.NewStyle().ForegroundColor(composerAlertColor).Styled(sparkle + " [working]")
-	if view := m.View().Content; !strings.Contains(view, working) || !strings.Contains(view, modelLabel) {
-		t.Fatal("while blurred and running, show a red sparkle and [working] without recoloring the model")
+	frozenScan := badgeStyle.Styled("|" + frames[1] + "|")
+	if view := m.View().Content; !strings.Contains(view, frozenScan) || !strings.Contains(view, modelLabel) {
+		t.Fatal("while blurred and running, the frozen scan should stay gold without recoloring the model")
 	}
 	narrow := m
 	narrow.width = 19
-	if view := ansi.Strip(narrow.View().Content); !strings.Contains(view, "󰙴 [working] ╼") {
-		t.Fatal("[working] should take priority over the model when space is limited")
+	if view := ansi.Strip(narrow.View().Content); !strings.Contains(view, "╾ test-model ╼") {
+		t.Fatal("the model should stay visible when space is limited")
 	}
-	if _, cmd := m.Update(tick); cmd != nil || c.animationPending {
-		t.Fatal("a pending tick should not restart the animation while blurred")
+	if _, cmd := m.Update(tick); cmd != nil || c.animationPending || c.animationFrame != 1 {
+		t.Fatal("a pending tick should not advance or restart the animation while blurred")
 	}
 	setStatus("running", 2)
 	if c.animationPending || c.revision != 2 {
@@ -144,23 +146,24 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 	focused, cmd := m.Update(tea.FocusMsg{})
 	m = focused.(model)
-	if cmd == nil || !c.animationPending || strings.Contains(m.View().Content, "[working]") {
-		t.Fatal("focus should restart the animation and remove the working marker")
+	if cmd == nil || !c.animationPending || !strings.Contains(m.View().Content, frozenScan) {
+		t.Fatal("focus should resume the animation from the frozen frame")
 	}
 	setStatus("idle", 3)
 	if _, cmd := m.Update(tick); cmd != nil || c.animationFrame != 0 || c.animationPending || m.View().Content != idle {
-		t.Fatal("idle should restore the steady sparkle and stop ticking")
+		t.Fatal("idle should restore the RAW badge and stop ticking")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, steadyGlyph) {
-		t.Fatal("blur while idle should keep the steady sparkle")
+	mutedBadge := ansi.NewStyle().ForegroundColor(composerMutedGold).Styled("|  RAW  |")
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, mutedBadge) {
+		t.Fatal("blur while idle should show the dimmed RAW badge")
 	}
 	t.Setenv("NO_COLOR", "1")
 	setStatus("running", 4)
 	if c.animationPending {
 		t.Fatal("NO_COLOR should disable the animation")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "󰙴 [working] ╼") {
-		t.Fatal("NO_COLOR should not hide the working marker")
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "|█······| ╼") {
+		t.Fatal("NO_COLOR should show a static scan")
 	}
 }
 

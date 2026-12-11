@@ -97,7 +97,6 @@ func (c *chatScreen) disconnect() {
 	c.interruptUntil, c.interruptNoticeUntil = time.Time{}, time.Time{}
 	c.interruptRequestID = ""
 	c.steerUntil = time.Time{}
-	c.stopComposerBusyTimer()
 }
 func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	m.closeGitloom()
@@ -225,7 +224,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		e := msg.event
-		var busyTimer, interruptTimer, gitRefresh, queueRefresh, childRefresh tea.Cmd
+		var interruptTimer, gitRefresh, queueRefresh, childRefresh tea.Cmd
 		switch e.Type {
 		case "activity":
 			c.activity = e.Activity
@@ -253,7 +252,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		case "snapshot", "update":
-			busyTimer, gitRefresh, queueRefresh = m.applySocketState(e)
+			gitRefresh, queueRefresh = m.applySocketState(e)
 		case "worker_history":
 			c.workers = e.Workers
 			for _, entry := range c.workers {
@@ -322,7 +321,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !c.canInterrupt() {
 			c.interruptDisarmed = true
 		}
-		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), busyTimer, interruptTimer, gitRefresh, queueRefresh, childRefresh)
+		return m, tea.Batch(readSocket(c), m.syncComposerAnimation(), interruptTimer, gitRefresh, queueRefresh, childRefresh)
 	case writeResult:
 		if c == nil || c.generation != msg.generation || c.conn == nil {
 			return m, nil
@@ -342,10 +341,10 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) applySocketState(e serverEvent) (busyTimer, gitRefresh, queueRefresh tea.Cmd) {
+func (m model) applySocketState(e serverEvent) (gitRefresh, queueRefresh tea.Cmd) {
 	c := m.chat
 	if e.Type != "snapshot" && (!c.ready || e.Revision <= c.revision) {
-		return nil, nil, nil
+		return nil, nil
 	}
 
 	newReply := e.State.FinishedReplyID > c.state.FinishedReplyID
@@ -371,9 +370,8 @@ func (m model) applySocketState(e serverEvent) (busyTimer, gitRefresh, queueRefr
 		// Normal opens already acknowledge the snapshot on the server.
 		c.seenReplyID = max(c.seenReplyID, e.State.FinishedReplyID)
 	}
-	busyTimer = c.syncComposerBusyTimer()
 	c.notice = ""
-	return busyTimer, gitRefresh, queueRefresh
+	return gitRefresh, queueRefresh
 }
 
 func (m model) applySocketAck(e serverEvent) tea.Cmd {

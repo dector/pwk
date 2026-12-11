@@ -137,23 +137,14 @@ type chatScreen struct {
 	steerUntil           time.Time
 	steerRunEnded        bool
 
-	fantailHatch      fantail.HatchState
-	animationFrame    int
-	animationPending  bool
-	composerBusySince time.Time
-	cancelBusyTimer   context.CancelFunc
+	fantailHatch     fantail.HatchState
+	animationFrame   int
+	animationPending bool
 }
 
-const (
-	composerAnimationInterval = time.Second / 5
-	composerWorkingDelay      = 5 * time.Minute
-)
+const composerAnimationInterval = time.Second / 5
 
 type composerAnimationTick struct{ generation uint64 }
-type composerWorkingTimeout struct {
-	generation uint64
-	busySince  time.Time
-}
 
 type steerExpired struct{ deadline time.Time }
 
@@ -165,45 +156,8 @@ func (c *chatScreen) composerBusy() bool {
 	return c != nil && c.ready && c.state.Status == "running"
 }
 
-func (m model) composerWorking() bool {
-	c := m.chat
-	return c.composerBusy() && (m.terminalBlurred ||
-		!c.composerBusySince.IsZero() && time.Since(c.composerBusySince) >= composerWorkingDelay)
-}
-
 func (m model) composerAnimating() bool {
-	return m.chat.composerBusy() && !m.composerWorking() && terminalStylesEnabled()
-}
-
-func (c *chatScreen) syncComposerBusyTimer() tea.Cmd {
-	if !c.composerBusy() {
-		c.stopComposerBusyTimer()
-		return nil
-	}
-	if !c.composerBusySince.IsZero() {
-		return nil
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	c.composerBusySince, c.cancelBusyTimer = time.Now(), cancel
-	msg := composerWorkingTimeout{c.generation, c.composerBusySince}
-	return func() tea.Msg {
-		timer := time.NewTimer(time.Until(msg.busySince.Add(composerWorkingDelay)))
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-			return msg
-		case <-ctx.Done():
-			return nil
-		}
-	}
-}
-
-func (c *chatScreen) stopComposerBusyTimer() {
-	if c.cancelBusyTimer != nil {
-		c.cancelBusyTimer()
-		c.cancelBusyTimer = nil
-	}
-	c.composerBusySince = time.Time{}
+	return m.chat.composerBusy() && !m.terminalBlurred && terminalStylesEnabled()
 }
 
 func (m model) syncComposerAnimation() tea.Cmd {
@@ -211,11 +165,11 @@ func (m model) syncComposerAnimation() tea.Cmd {
 	if c == nil {
 		return nil
 	}
-	if !m.composerAnimating() {
+	if !c.composerBusy() {
 		c.animationFrame = 0
 		return nil
 	}
-	if c.animationPending {
+	if !m.composerAnimating() || c.animationPending {
 		return nil
 	}
 	c.animationPending = true
@@ -230,7 +184,7 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 	}
 	c.animationPending = false
 	if m.composerAnimating() {
-		c.animationFrame = (c.animationFrame + 1) % len(composerRainbow)
+		c.animationFrame = (c.animationFrame + 1) % composerScanPeriod
 	}
 	return m, m.syncComposerAnimation()
 }

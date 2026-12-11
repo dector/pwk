@@ -322,7 +322,7 @@ func (m model) updateQueueEditor(key tea.KeyPressMsg) tea.Cmd {
 func (c *chatScreen) renderQueue(s *screen, v composerViewport) *tea.Cursor {
 	q := c.queueView
 	if e := q.edit; e != nil && e.input != nil {
-		return s.composer(v, nil, composerLabelColor, false, nil, "", false, false)
+		return s.composer(v, nil, nil, "", false, false)
 	}
 	for row := range v.rows {
 		var line string

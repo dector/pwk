@@ -269,10 +269,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case composerAnimationTick:
 		return m.updateComposerAnimation(msg)
-	case composerWorkingTimeout:
-		if c := m.chat; c != nil && c.generation == msg.generation && c.composerBusySince == msg.busySince {
-			return m, m.syncComposerAnimation()
-		}
 	case steerExpired:
 		if c := m.chat; c != nil && c.steerUntil == msg.deadline {
 			c.steerUntil = time.Time{}

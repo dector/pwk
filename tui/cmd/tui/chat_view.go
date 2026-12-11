@@ -170,15 +170,16 @@ func (m model) chatView() tea.View {
 	} else if c.subs != nil {
 		m.renderChatSubHuddles(s, composer)
 	} else {
-		glyphColor := composerLabelColor
-		if m.composerAnimating() {
-			glyphColor = composerRainbow[c.animationFrame]
+		composer.toneBadge = "|  RAW  |"
+		composer.toneLoading = c.composerBusy()
+		if composer.toneLoading {
+			composer.toneBadge = "|" + composerScan(c.animationFrame) + "|"
 		}
 		var usageLabel string
 		if footer.usage == "" {
 			usageLabel = c.sessionUsageLabel()
 		}
-		cursor = s.composer(composer, c.huddle.Config, glyphColor, m.composerWorking(), c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
+		cursor = s.composer(composer, c.huddle.Config, c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
 	}
 	if !c.timeline && composer.actionFeedback {
 		if c.showSteerWarning() {

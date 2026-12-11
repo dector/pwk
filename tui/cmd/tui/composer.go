@@ -154,6 +154,8 @@ type composerViewport struct {
 	boxed, actionFeedback   bool
 	label                   string
 	edited                  bool
+	toneBadge               string
+	toneLoading             bool
 }
 
 const composerListRows = 10
