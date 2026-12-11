@@ -73,7 +73,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if c.timelineFork != nil {
+	if c.timelineAction != nil {
 		return m, m.updateTimelineKey(key)
 	}
 	if c.palette != nil || isMenuKey(key) {

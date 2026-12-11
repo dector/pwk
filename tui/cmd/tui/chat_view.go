@@ -205,7 +205,7 @@ func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.
 	}
 	if q := c.queueView; q != nil && q.edit != nil && q.edit.discard {
 		view.Content = m.renderQueueDiscard(s, view.Content)
-	} else if c.timelineFork != nil {
+	} else if c.timelineAction != nil {
 		view.Content = m.renderTimelineDialog(s, view.Content)
 	} else if c.palette != nil {
 		view.Content = m.renderChatPalette(s, view.Content)
@@ -280,6 +280,13 @@ func (m model) footerLines() (string, string) {
 			notice = steering
 		} else {
 			notice = steering + " · " + notice
+		}
+	}
+	if !c.timelineCopiedUntil.IsZero() {
+		if notice == "" {
+			notice = "Copied."
+		} else {
+			notice = "Copied. · " + notice
 		}
 	}
 	return status, notice

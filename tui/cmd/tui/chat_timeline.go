@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -9,6 +10,10 @@ import (
 )
 
 var timelineNumberStyle = ansi.NewStyle().ForegroundColor(composerGold)
+
+const timelineCopyNoticeDuration = 2 * time.Second
+
+type timelineCopyExpired struct{ deadline time.Time }
 
 func openTimeline(m *model) tea.Cmd {
 	c := m.chat
@@ -23,11 +28,19 @@ func openTimeline(m *model) tea.Cmd {
 func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	c := m.chat
 	pressed := key.Keystroke()
-	if c.timelineFork != nil {
+	if c.timelineAction != nil {
 		if !key.IsRepeat {
 			switch pressed {
 			case "esc":
-				c.timelineFork = nil
+				c.timelineAction = nil
+			case "y":
+				text := c.timelineAction.Content
+				c.timelineAction = nil
+				deadline := time.Now().Add(timelineCopyNoticeDuration)
+				c.timelineCopiedUntil = deadline
+				return tea.Batch(tea.SetClipboard(text), tea.Tick(time.Until(deadline), func(time.Time) tea.Msg {
+					return timelineCopyExpired{deadline}
+				}))
 			case "f":
 				return m.startFork()
 			}
@@ -42,7 +55,7 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "enter":
-		if key.IsRepeat || c.huddle.Config == nil || c.huddle.Config.ProjectUUID == "" || c.forking != nil {
+		if key.IsRepeat || c.forking != nil {
 			return nil
 		}
 	case "j":
@@ -74,9 +87,7 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 			}
 			selected--
 			if selected == 0 {
-				if message.ForkEntryID != "" {
-					c.timelineFork = &forkSelection{EntryID: message.ForkEntryID, Role: message.Role}
-				}
+				c.timelineAction = &message
 				break
 			}
 		}
@@ -138,15 +149,23 @@ func (m model) renderTimelineDialog(s *screen, background string) string {
 		}
 		rows = append(rows, text)
 	}
-	if capacity >= 3 {
+	canFork := m.chat.canForkTimelineMessage()
+	actions := 1
+	if canFork {
+		actions++
+	}
+	if capacity >= actions+2 {
 		row(s.bold("Message actions"), "")
 	}
-	if m.chat.forking != nil {
-		row("Forking…", "")
-	} else {
-		row("Fork", "f")
+	row("Copy", "y")
+	if canFork && capacity >= 2 {
+		if m.chat.forking != nil {
+			row("Forking…", "")
+		} else {
+			row("Fork", "f")
+		}
 	}
-	if capacity >= 2 {
+	if capacity > actions {
 		row(s.muted("Esc Close"), "")
 	}
 	if boxed {

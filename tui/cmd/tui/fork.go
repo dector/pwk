@@ -27,12 +27,17 @@ type forkResult struct {
 	uncertain bool
 }
 
+func (c *chatScreen) canForkTimelineMessage() bool {
+	return c.timelineAction != nil && c.timelineAction.ForkEntryID != "" &&
+		c.huddle.Config != nil && c.huddle.Config.ProjectUUID != ""
+}
+
 func (m model) startFork() tea.Cmd {
 	c := m.chat
-	if c.timelineFork == nil || c.forking != nil {
+	if !c.canForkTimelineMessage() || c.forking != nil {
 		return nil
 	}
-	selection := *c.timelineFork
+	selection := forkSelection{EntryID: c.timelineAction.ForkEntryID, Role: c.timelineAction.Role}
 	selection.RequestID = c.forkRetries[selection.EntryID]
 	if selection.RequestID == "" {
 		selection.RequestID = newRequestID()
@@ -69,7 +74,7 @@ func (m model) finishFork(result forkResult) (tea.Model, tea.Cmd) {
 	if c.forking != op {
 		return m, nil
 	}
-	c.forking, c.timelineFork = nil, nil
+	c.forking, c.timelineAction = nil, nil
 	if c.notice == "Forking…" {
 		c.notice = ""
 	}

@@ -77,7 +77,7 @@ func (m model) handleSidebarKey(key string) bool {
 
 func (m model) clickSidebar(msg tea.MouseClickMsg) {
 	c := m.chat
-	if msg.Button != tea.MouseLeft || !c.sidebarFocused || c.palette != nil || c.showShortcuts || c.timelineFork != nil {
+	if msg.Button != tea.MouseLeft || !c.sidebarFocused || c.palette != nil || c.showShortcuts || c.timelineAction != nil {
 		return
 	}
 	if c.sidebarDialog {

@@ -276,6 +276,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case composerAnimationTick:
 		return m.updateComposerAnimation(msg)
+	case timelineCopyExpired:
+		if c := m.chat; c != nil && c.timelineCopiedUntil == msg.deadline {
+			c.timelineCopiedUntil = time.Time{}
+		}
 	case steerExpired:
 		if c := m.chat; c != nil && c.steerUntil == msg.deadline {
 			c.steerUntil = time.Time{}

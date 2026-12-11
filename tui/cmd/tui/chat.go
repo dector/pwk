@@ -45,7 +45,7 @@ type chatScreen struct {
 	jumpToLatest      bool
 	timeline          bool
 	timelineSelection int // One-based message number; zero follows the latest.
-	timelineFork      *forkSelection
+	timelineAction    *chatMessage
 	forking           *forkRequest
 	forkRetries       map[string]string
 	showInfo          bool
@@ -92,6 +92,7 @@ type chatScreen struct {
 	filePicker           *filePicker
 	stash                stashedDraft
 
+	timelineCopiedUntil  time.Time
 	interruptUntil       time.Time
 	interruptNoticeUntil time.Time
 	interruptRequestID   string
