@@ -129,16 +129,16 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 		} else {
 			delete(c.markdown.entries, index)
 			if message.Role == "user" {
-				if !c.timeline && message.ToneChange.valid() {
-					appendGap()
-					appendEntry([]string{s.muted(ansi.Truncate("CHAT MODE: "+message.ToneChange.label(), mainWidth, "…"))})
-				}
 				messageNumber++
 				topPadding := 0
 				if s.styled {
 					topPadding = 1
 				}
 				appendMessage(s.userMessageLines(message.Content, messageNumber, mainWidth, numberStyle(), previewRows), topPadding)
+				if !c.timeline && message.ToneChange.valid() {
+					lines = append(lines, s.muted(ansi.Truncate("Tone: "+message.ToneChange.label(), mainWidth, "…")))
+					appendGap()
+				}
 			} else if !c.timeline {
 				appendLabeledEntry("["+plain(message.Role)+"]", message.Content)
 			}
