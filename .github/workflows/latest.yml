@@ -14,9 +14,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    defaults:
-      run:
-        working-directory: tui
     steps:
       - uses: actions/checkout@v6
         with:
@@ -25,14 +22,19 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: tui/go.mod
-          cache-dependency-path: tui/go.sum
+          cache-dependency-path: |
+            tui/go.sum
+            server/go.sum
 
-      - name: Build Linux x86-64 binary
+      - name: Build Linux x86-64 binaries
         env:
           CGO_ENABLED: '0'
           GOOS: linux
           GOARCH: amd64
-        run: go build -trimpath -tags feat.gitloom -o dist/pwk-linux-amd64 ./cmd/tui
+        run: |
+          mkdir -p dist
+          go -C tui build -trimpath -tags feat.gitloom -o ../dist/pwk-linux-amd64 ./cmd/tui
+          go -C server build -trimpath -o ../dist/pwkd-linux-amd64 ./cmd/server
 
       - name: Publish latest prerelease
         shell: bash
@@ -40,7 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
-          asset=pwk-linux-amd64
+          assets=(pwk-linux-amd64 pwkd-linux-amd64)
 
           # A queued or rerun workflow may no longer be building the tip.
           trunk_tip=$(gh api "$repo/git/ref/heads/trunk" --jq .object.sha)
@@ -50,17 +52,17 @@ jobs:
           fi
 
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest "dist/$asset" --clobber
+            gh release upload latest "${assets[@]/#/dist/}" --clobber
             gh release edit latest --title latest --prerelease --latest=false
           else
-            gh release create latest "dist/$asset" --target "$GITHUB_SHA" \
+            gh release create latest "${assets[@]/#/dist/}" --target "$GITHUB_SHA" \
               --title latest --prerelease --latest=false
           fi
 
           # Remove assets left behind by earlier builds with different names.
           release_id=$(gh api "$repo/releases/tags/latest" --jq .id)
           obsolete_assets=$(gh api --paginate "$repo/releases/$release_id/assets" \
-            | jq -r --arg name "$asset" '.[] | select(.name != $name) | .id')
+            | jq -r --args '.[] | select(.name as $name | $ARGS.positional | index($name) == null) | .id' "${assets[@]}")
           while IFS= read -r id; do
             [[ -n "$id" ]] || continue
             gh api --method DELETE "$repo/releases/assets/$id"
