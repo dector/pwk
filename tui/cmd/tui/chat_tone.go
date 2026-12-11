@@ -33,9 +33,19 @@ func (c *chatScreen) toggleTone() {
 	c.toneSelection = next
 }
 
-func (tone chatTone) badge() string {
+func (tone chatTone) label() string {
 	if tone == toneIterate {
-		return "·ITERATE·"
+		return "ITERATE"
 	}
-	return "·  RAW  ·"
+	return "RAW"
 }
+
+func (c *chatScreen) toneBadge() string {
+	tone := c.selectedTone()
+	if tone != c.activeTone() {
+		return ">" + tone.label() + "<"
+	}
+	return "(" + tone.label() + ")"
+}
+
+func (tone chatTone) waveCells() int { return len(tone.label()) + 2 }

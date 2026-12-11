@@ -18,6 +18,7 @@ type chatMessage struct {
 	ForkEntryID string     `json:"forkEntryId"`
 	Role        string     `json:"role"`
 	Content     string     `json:"content"`
+	ToneChange  chatTone   `json:"toneChange"`
 	Thinking    string     `json:"thinking"`
 	Timestamp   int64      `json:"timestamp"`
 	ToolCalls   []toolCall `json:"toolCalls,omitempty"`
@@ -187,7 +188,7 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 	}
 	c.animationPending = false
 	if m.composerAnimating() {
-		c.animationFrame = (c.animationFrame + 1) % composerWavePeriod
+		c.animationFrame = (c.animationFrame + 1) % composerWavePeriod(c.selectedTone().waveCells())
 	}
 	return m, m.syncComposerAnimation()
 }

@@ -12,7 +12,7 @@ export type ToolCall = {
   status: "pending" | "running" | "sleeping" | "waiting" | "succeeded" | "failed" | "interrupted" | "unknown";
   resultEntryId?: string;
 };
-export type Message = { id: string; forkEntryId?: string; role: "user" | "assistant" | "tool" | "shell"; content: string; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
+export type Message = { id: string; forkEntryId?: string; role: "user" | "assistant" | "tool" | "shell"; content: string; toneChange?: Tone; thinking?: string; latestActivity?: "thinking" | "tool"; timestamp: number; toolCalls?: ToolCall[] };
 export type ContextUsage = { tokens: number; contextWindow: number };
 export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
@@ -131,6 +131,7 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage, ca
       const shellContent = data && typeof data === "object" && !Array.isArray(data) && typeof data.content === "string" ? data.content : undefined;
       messages.push({
         id: `${entry.id}:${index}`, forkEntryId, role: shellContent === undefined ? role : "shell", content: shellContent ?? transition?.text ?? messageText(model.content),
+        toneChange: transition?.tone,
         thinking: role === "assistant" ? thinking(model.content) : undefined,
         latestActivity: role === "assistant" ? latestActivity(model.content) : undefined,
         toolCalls: role === "assistant" ? toolCalls(model.content) : undefined,

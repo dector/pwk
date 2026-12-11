@@ -14,25 +14,23 @@ var composerMutedGold = ansi.RGBColor{R: 138, G: 108, B: 57}   // #8A6C39
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
 
-const (
-	composerWaveCells  = 9
-	composerWaveRadius = composerWaveCells / 2
-	composerWavePeriod = 2 * composerWaveRadius
-)
+func composerWavePeriod(width int) int { return 2 * (width / 2) }
 
-func composerWave(frame int) string {
+func composerWave(frame, width int) string {
 	shades := [...]rune{'█', '▓', '░'}
-	head := min(frame, composerWavePeriod-frame)
-	var cells [composerWaveCells]rune
+	radius, period := width/2, composerWavePeriod(width)
+	frame %= period
+	head := min(frame, period-frame)
+	cells := make([]rune, width)
 	for x := range cells {
-		distance := max(x-composerWaveRadius, composerWaveRadius-x)
+		distance := max(x-radius, radius-x)
 		shade := max(distance-head, head-distance)
 		cells[x] = '·'
 		if shade < len(shades) && (head != 0 || distance <= 1) {
 			cells[x] = shades[shade]
 		}
 	}
-	return string(cells[:])
+	return string(cells)
 }
 
 func composerCursorLine(before, after string, width int) (content string, column int) {

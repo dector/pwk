@@ -170,10 +170,10 @@ func (m model) chatView() tea.View {
 	} else if c.subs != nil {
 		m.renderChatSubHuddles(s, composer)
 	} else {
-		toneBadge := c.selectedTone().badge()
+		toneBadge := c.toneBadge()
 		composer.toneLoading = c.composerBusy()
 		if composer.toneLoading {
-			toneBadge = composerWave(c.animationFrame)
+			toneBadge = composerWave(c.animationFrame, len(toneBadge))
 		}
 		composer.toneBadge = " " + toneBadge + " "
 		var usageLabel string

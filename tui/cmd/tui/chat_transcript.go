@@ -129,6 +129,10 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 		} else {
 			delete(c.markdown.entries, index)
 			if message.Role == "user" {
+				if !c.timeline && (message.ToneChange == toneRaw || message.ToneChange == toneIterate) {
+					appendGap()
+					appendEntry([]string{s.muted(ansi.Truncate("TONE: "+message.ToneChange.label(), mainWidth, "…"))})
+				}
 				messageNumber++
 				topPadding := 0
 				if s.styled {

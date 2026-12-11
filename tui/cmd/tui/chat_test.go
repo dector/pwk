@@ -49,9 +49,9 @@ func TestChatComposerModelLabel(t *testing.T) {
 		left  string
 		right string
 	}{
-		{53, "╭━╾  ·  RAW  ·  ╼", "╾  example/test-model · medium ╼━╮"},
-		{37, "╭━╾  ·  RAW  ·  ╼", "╾  test-model ╼━╮"},
-		{26, "╭━╾  ·  RAW  ·  ╼", "╾ t… ╼━╮"},
+		{53, "╭━╾  (RAW)  ╼", "╾  example/test-model · medium ╼━╮"},
+		{37, "╭━╾  (RAW)  ╼", "╾  test-model ╼━╮"},
+		{26, "╭━╾  (RAW)  ╼", "╾ test-… ╼━╮"},
 		{18, "╭", "╾ test-model ╼━╮"},
 		{14, "╭", "╾ test-… ╼━╮"},
 		{9, "╭", "╮"},
@@ -88,7 +88,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	modelLabel := ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(" test-model · medium")
 	setStatus("idle", 0)
 	idle := m.View().Content
-	if !strings.Contains(idle, badgeStyle.Styled(" ·  RAW  · ")) || !strings.Contains(idle, modelLabel) {
+	if !strings.Contains(idle, badgeStyle.Styled(" (RAW) ")) || !strings.Contains(idle, modelLabel) {
 		t.Fatal("idle should show the padded RAW badge in the border color")
 	}
 
@@ -101,8 +101,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 	tick := composerAnimationTick{generation: c.generation}
 	frames := []string{
-		"···▓█▓···", "·░▓█▓█▓░·", "░▓█▓░▓█▓░", "▓█▓░·░▓█▓",
-		"█▓░···░▓█", "▓█▓░·░▓█▓", "░▓█▓░▓█▓░", "·░▓█▓█▓░·",
+		"·▓█▓·", "▓█▓█▓", "█▓░▓█", "▓█▓█▓",
 	}
 	firstWave := badgeStyle.Styled(" " + frames[0] + " ")
 	running := m.View().Content
@@ -153,7 +152,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if _, cmd := m.Update(tick); cmd != nil || c.animationFrame != 0 || c.animationPending || m.View().Content != idle {
 		t.Fatal("idle should restore the RAW badge and stop ticking")
 	}
-	mutedBadge := ansi.NewStyle().ForegroundColor(composerMutedGold).Styled(" ·  RAW  · ")
+	mutedBadge := ansi.NewStyle().ForegroundColor(composerMutedGold).Styled(" (RAW) ")
 	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, mutedBadge) {
 		t.Fatal("blur while idle should show the dimmed RAW badge")
 	}
@@ -162,7 +161,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if c.animationPending {
 		t.Fatal("NO_COLOR should disable the animation")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "···▓█▓···  ╼") {
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "·▓█▓·  ╼") {
 		t.Fatal("NO_COLOR should show a static wave")
 	}
 }

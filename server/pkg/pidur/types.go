@@ -10,6 +10,7 @@ type Message struct {
 	ForkEntryID    string     `json:"forkEntryId,omitempty"`
 	Role           string     `json:"role"`
 	Content        string     `json:"content"`
+	ToneChange     Tone       `json:"toneChange,omitempty"`
 	Thinking       string     `json:"thinking,omitempty"`
 	LatestActivity string     `json:"latestActivity,omitempty"`
 	Timestamp      int64      `json:"timestamp,omitempty"`
