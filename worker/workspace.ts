@@ -87,6 +87,7 @@ export function createWorkspaces({
       const harness = await Harness.open(storage, {
         models,
         registry,
+        settings: { compaction: { enabled: false } },
         env: ({ cwd }) => cwd !== undefined ? new NodeExecutionEnv({ cwd }) :
           config.project_uuid ? undefined : new NodeExecutionEnv({ cwd: config.cwd }),
         onReport(report) {
