@@ -49,9 +49,9 @@ func TestChatComposerModelLabel(t *testing.T) {
 		left  string
 		right string
 	}{
-		{51, "╭━╾ |  RAW  | ╼", "╾  example/test-model · medium ╼━╮"},
-		{35, "╭━╾ |  RAW  | ╼", "╾  test-model ╼━╮"},
-		{26, "╭━╾ |  RAW  | ╼", "╾ tes… ╼━╮"},
+		{53, "╭━╾  ·  RAW  ·  ╼", "╾  example/test-model · medium ╼━╮"},
+		{37, "╭━╾  ·  RAW  ·  ╼", "╾  test-model ╼━╮"},
+		{26, "╭━╾  ·  RAW  ·  ╼", "╾ t… ╼━╮"},
 		{18, "╭", "╾ test-model ╼━╮"},
 		{14, "╭", "╾ test-… ╼━╮"},
 		{9, "╭", "╮"},
@@ -88,38 +88,38 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	modelLabel := ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(" test-model · medium")
 	setStatus("idle", 0)
 	idle := m.View().Content
-	if !strings.Contains(idle, badgeStyle.Styled("|  RAW  |")) || !strings.Contains(idle, modelLabel) {
+	if !strings.Contains(idle, badgeStyle.Styled(" ·  RAW  · ")) || !strings.Contains(idle, modelLabel) {
 		t.Fatal("idle should show the padded RAW badge in the border color")
 	}
 
 	setStatus("running", 1)
 	if !c.animationPending || c.animationFrame != 0 {
-		t.Fatal("running should schedule the scan animation")
+		t.Fatal("running should schedule the wave animation")
 	}
 	if _, cmd := m.Update(composerAnimationTick{generation: 0}); cmd != nil || c.animationFrame != 0 {
 		t.Fatal("tick from an old connection should not advance the animation")
 	}
 	tick := composerAnimationTick{generation: c.generation}
 	frames := []string{
-		"█······", "▓█·····", "░▓█····", "·░▓█···", "··░▓█··", "···░▓█·",
-		"······█", "·····█▓", "····█▓░", "···█▓░·", "··█▓░··", "·█▓░···",
+		"···▓█▓···", "·░▓█▓█▓░·", "░▓█▓░▓█▓░", "▓█▓░·░▓█▓",
+		"█▓░···░▓█", "▓█▓░·░▓█▓", "░▓█▓░▓█▓░", "·░▓█▓█▓░·",
 	}
-	firstScan := badgeStyle.Styled("|" + frames[0] + "|")
+	firstWave := badgeStyle.Styled(" " + frames[0] + " ")
 	running := m.View().Content
-	if !strings.Contains(running, firstScan) || !strings.Contains(running, modelLabel) {
-		t.Fatal("running should show the scan in the badge and an unchanged model label")
+	if !strings.Contains(running, firstWave) || !strings.Contains(running, modelLabel) {
+		t.Fatal("running should show the wave in the badge and an unchanged model label")
 	}
 	for _, frame := range frames {
-		badge := badgeStyle.Styled("|" + frame + "|")
-		if want := strings.Replace(running, firstScan, badge, 1); m.View().Content != want {
-			t.Fatalf("only the scan should change on frame %d", c.animationFrame)
+		badge := badgeStyle.Styled(" " + frame + " ")
+		if want := strings.Replace(running, firstWave, badge, 1); m.View().Content != want {
+			t.Fatalf("only the wave should change on frame %d", c.animationFrame)
 		}
 		if _, cmd := m.Update(tick); cmd == nil {
 			t.Fatal("running tick should schedule another frame")
 		}
 	}
 	if c.animationFrame != 0 {
-		t.Fatal("animation should wrap after the last scan frame")
+		t.Fatal("animation should wrap after the last wave frame")
 	}
 	_, _ = m.Update(tick)
 
@@ -128,9 +128,9 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if cmd != nil || c.animationFrame != 1 {
 		t.Fatal("blur should freeze the animation on the current frame")
 	}
-	frozenScan := badgeStyle.Styled("|" + frames[1] + "|")
-	if view := m.View().Content; !strings.Contains(view, frozenScan) || !strings.Contains(view, modelLabel) {
-		t.Fatal("while blurred and running, the frozen scan should stay gold without recoloring the model")
+	frozenWave := badgeStyle.Styled(" " + frames[1] + " ")
+	if view := m.View().Content; !strings.Contains(view, frozenWave) || !strings.Contains(view, modelLabel) {
+		t.Fatal("while blurred and running, the frozen wave should stay gold without recoloring the model")
 	}
 	narrow := m
 	narrow.width = 19
@@ -146,14 +146,14 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 	focused, cmd := m.Update(tea.FocusMsg{})
 	m = focused.(model)
-	if cmd == nil || !c.animationPending || !strings.Contains(m.View().Content, frozenScan) {
+	if cmd == nil || !c.animationPending || !strings.Contains(m.View().Content, frozenWave) {
 		t.Fatal("focus should resume the animation from the frozen frame")
 	}
 	setStatus("idle", 3)
 	if _, cmd := m.Update(tick); cmd != nil || c.animationFrame != 0 || c.animationPending || m.View().Content != idle {
 		t.Fatal("idle should restore the RAW badge and stop ticking")
 	}
-	mutedBadge := ansi.NewStyle().ForegroundColor(composerMutedGold).Styled("|  RAW  |")
+	mutedBadge := ansi.NewStyle().ForegroundColor(composerMutedGold).Styled(" ·  RAW  · ")
 	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, mutedBadge) {
 		t.Fatal("blur while idle should show the dimmed RAW badge")
 	}
@@ -162,8 +162,8 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if c.animationPending {
 		t.Fatal("NO_COLOR should disable the animation")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "|█······| ╼") {
-		t.Fatal("NO_COLOR should show a static scan")
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "···▓█▓···  ╼") {
+		t.Fatal("NO_COLOR should show a static wave")
 	}
 }
 

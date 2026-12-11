@@ -15,26 +15,21 @@ var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
 
 const (
-	composerScanCells  = 7
-	composerScanPeriod = 2 * (composerScanCells - 1)
+	composerWaveCells  = 9
+	composerWaveRadius = composerWaveCells / 2
+	composerWavePeriod = 2 * composerWaveRadius
 )
 
-func composerScan(frame int) string {
-	head, tail := frame, -1
-	if frame >= composerScanCells-1 {
-		head, tail = composerScanPeriod-frame, 1
-	}
-	var cells [composerScanCells]rune
+func composerWave(frame int) string {
+	shades := [...]rune{'█', '▓', '░'}
+	head := min(frame, composerWavePeriod-frame)
+	var cells [composerWaveCells]rune
 	for x := range cells {
-		switch x {
-		case head:
-			cells[x] = '█'
-		case head + tail:
-			cells[x] = '▓'
-		case head + 2*tail:
-			cells[x] = '░'
-		default:
-			cells[x] = '·'
+		distance := max(x-composerWaveRadius, composerWaveRadius-x)
+		shade := max(distance-head, head-distance)
+		cells[x] = '·'
+		if shade < len(shades) && (head != 0 || distance <= 1) {
+			cells[x] = shades[shade]
 		}
 	}
 	return string(cells[:])

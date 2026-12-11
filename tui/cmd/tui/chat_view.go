@@ -170,11 +170,12 @@ func (m model) chatView() tea.View {
 	} else if c.subs != nil {
 		m.renderChatSubHuddles(s, composer)
 	} else {
-		composer.toneBadge = "|  RAW  |"
+		toneBadge := "·  RAW  ·"
 		composer.toneLoading = c.composerBusy()
 		if composer.toneLoading {
-			composer.toneBadge = "|" + composerScan(c.animationFrame) + "|"
+			toneBadge = composerWave(c.animationFrame)
 		}
+		composer.toneBadge = " " + toneBadge + " "
 		var usageLabel string
 		if footer.usage == "" {
 			usageLabel = c.sessionUsageLabel()

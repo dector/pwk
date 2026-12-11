@@ -142,7 +142,7 @@ type chatScreen struct {
 	animationPending bool
 }
 
-const composerAnimationInterval = time.Second / 5
+const composerAnimationInterval = 250 * time.Millisecond
 
 type composerAnimationTick struct{ generation uint64 }
 
@@ -184,7 +184,7 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 	}
 	c.animationPending = false
 	if m.composerAnimating() {
-		c.animationFrame = (c.animationFrame + 1) % composerScanPeriod
+		c.animationFrame = (c.animationFrame + 1) % composerWavePeriod
 	}
 	return m, m.syncComposerAnimation()
 }
