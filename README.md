@@ -39,6 +39,22 @@ until you quit the TUI. Saving and restoring never overwrite existing text.
 To archive the current huddle, press **Ctrl+,**, then **h** (**Huddle ›**) and
 **Shift+A** (**Archive ›**). Confirm with **y** or cancel with **n**.
 
+## Git Loom
+
+When built with Git Loom, the TUI sends its Linux boot ID when opening or
+reconnecting to a chat. Git Loom enables **Push** only if the server confirms a
+match. Other Git write actions remain disabled. A boot ID match is a locality
+hint for a trusted server, not proof that both processes see the same checkout.
+
+Set `PWK_NO_BOOT_ID=1` to omit the boot ID and keep Git Loom read-only. Chat
+still works. Headless mode, read-only peeks, and builds without Git Loom do not
+send the ID.
+
+For API clients, `PWK-Boot-ID` is an optional header on the chat WebSocket
+upgrade request. The server replies with `PWK-Same-Boot: true` only on a match;
+it never exposes its own boot ID. The Go client's `DialChat` omits the header.
+Clients that want to share a boot ID can use `DialChatWithBootID` instead.
+
 ## Preview presets
 
 New TUI huddles start in **Bare**: the default model, reasoning off, no tools,

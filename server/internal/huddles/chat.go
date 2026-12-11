@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 )
 
 type Chat struct {
+	bootID         string
 	store          *Store
 	engine         Engine
 	mu             sync.Mutex
@@ -33,6 +36,9 @@ type Chat struct {
 
 func RegisterChat(mux *http.ServeMux, store *Store, e Engine) *Chat {
 	h := &Chat{store: store, engine: e, connections: make(map[uint64]context.CancelFunc), watchers: make(map[string]map[chan struct{}]bool), viewers: make(map[string]map[uint64]func(any)), preparing: make(map[string]bool), workers: make(map[string]*workerRun)}
+	if bootID, err := os.ReadFile("/proc/sys/kernel/random/boot_id"); err == nil {
+		h.bootID = strings.TrimSpace(string(bootID))
+	}
 	mux.HandleFunc("GET /huddles/{uid}/connect", h.connect)
 	return h
 }
@@ -227,6 +233,10 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		h.mu.Unlock()
 	}()
+	// Keep the server's own boot ID private. Missing IDs never match.
+	if ids := r.Header.Values("PWK-Boot-ID"); h.bootID != "" && len(ids) == 1 && ids[0] == h.bootID {
+		w.Header().Set("PWK-Same-Boot", "true")
+	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return

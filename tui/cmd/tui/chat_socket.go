@@ -117,7 +117,11 @@ func (m model) dialChat(c *chatScreen, peek bool) tea.Cmd {
 	return func() tea.Msg {
 		dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		conn, err := m.client.DialChat(dialCtx, uid, peek)
+		var bootID string
+		if !peek {
+			bootID = gitloomBootID()
+		}
+		conn, err := m.client.DialChatWithBootID(dialCtx, uid, peek, bootID)
 		if conn != nil {
 			// Also cover a successful dial whose result arrives after leaving
 			// the screen (or after the program has stopped processing messages).
@@ -182,6 +186,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			priorNotice := c.notice
 			wasReady, shellRunning := c.ready, c.shellRunning()
+			if c.conn.SameBoot() {
+				m.closeGitloom()
+			}
 			c.disconnect()
 			c.notice = "Disconnected: " + msg.err.Error() + " · Ctrl+R reconnect"
 			if shellRunning {

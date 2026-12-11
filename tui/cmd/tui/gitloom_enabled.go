@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dector/git-loom/pkg/gitloom"
@@ -18,6 +19,17 @@ func init() {
 		label: "Git Loom", hotkey: "g", run: openGitloom,
 		available: func(c *chatScreen) bool { return c.huddle.CWD != "" },
 	})
+}
+
+func gitloomBootID() string {
+	if os.Getenv("PWK_NO_BOOT_ID") == "1" {
+		return ""
+	}
+	id, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(id))
 }
 
 func openGitloom(m *model) tea.Cmd {
@@ -50,8 +62,8 @@ func openGitloom(m *model) tea.Cmd {
 	child, err := gitloom.NewWithContext(ctx, vcp.Git{
 		Backend: vcp.Local{
 			Path: cwd,
-			// Only use a server-provided worktree path for writes on loopback connections.
-			Operations: &vcp.GitOperations{Push: isLoopbackServer(m.serverURL)},
+			// A boot ID match is a locality hint, not proof of a shared worktree.
+			Operations: &vcp.GitOperations{Push: c.conn != nil && c.conn.SameBoot()},
 		},
 	})
 	if err != nil {
