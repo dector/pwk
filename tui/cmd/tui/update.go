@@ -117,6 +117,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if tick := updated.syncChatCountdownTick(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
+		if tick := updated.syncSidebarBadge(); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
 		if c := updated.chat; c != nil && c.subs != nil && c.subs.peek == nil {
 			if previews := updated.loadVisibleSubHuddlePreviews(); previews != nil {
 				cmd = tea.Batch(cmd, previews)
@@ -232,6 +235,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.git.stop()
 			m.git.stats = msg.stats
 		}
+	case sidebarBadgeTick:
+		return m, m.updateSidebarBadge(msg)
 	case sidebarGitLoaded:
 		if c := m.chat; c != nil && c.generation == msg.generation && c.git.request == msg.request && c.git.cancel != nil {
 			c.git.stop()

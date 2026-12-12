@@ -90,6 +90,8 @@ type chatScreen struct {
 	sidebarHidden        bool
 	sidebarFocused       bool
 	sidebarDialog        bool
+	sidebarBadgeOffset   int
+	sidebarBadgeNext     time.Time
 	git                  gitStatsSelection
 	showShortcuts        bool
 	shortcutsTop         int
