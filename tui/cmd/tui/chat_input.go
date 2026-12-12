@@ -307,12 +307,20 @@ func (m model) handleVimModeKey(pressed string, repeat bool) bool {
 		}
 		return true
 	}
+	// Holding Enter to leave normal mode must not also send the draft.
+	if pressed == "enter" && repeat {
+		return true
+	}
 	if !c.navigatingTranscript {
 		return false
 	}
 	switch pressed {
-	case "i":
+	case "i", "enter", "o":
 		if !repeat {
+			if pressed == "o" {
+				c.cursor = draftLineEnd([]rune(c.draft), c.cursor)
+				c.insert("\n")
+			}
 			c.navigatingTranscript = false
 		}
 	case "j":

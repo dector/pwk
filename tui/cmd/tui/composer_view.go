@@ -150,7 +150,9 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		} else {
 			badge := v.toneBadge
 			if badge != "" && s.styled {
-				if v.toneLoading {
+				if v.navigatingTranscript {
+					badgeColor = borderColor
+				} else if v.toneLoading {
 					badgeColor = accent
 				}
 				badge = ansi.NewStyle().ForegroundColor(badgeColor).Styled(badge)
