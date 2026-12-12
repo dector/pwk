@@ -67,6 +67,8 @@ type reply struct {
 	InvocationID    string          `json:"invocationId"`
 	DelegationID    string          `json:"delegationId"`
 	Prompt          string          `json:"prompt"`
+
+	Transcript *[]TranscriptEntry `json:"transcript"`
 }
 type process struct {
 	cmd         *exec.Cmd

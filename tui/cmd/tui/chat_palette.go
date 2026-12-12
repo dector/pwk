@@ -66,6 +66,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 			return c.huddle.Config.WorkspaceKey() != ""
 		}},
 		{label: "Log", hotkey: "l", run: openHuddleLog},
+		{label: "Export", hotkey: "E", submenu: &chatExportActions},
 	}}},
 }}
 
@@ -118,6 +119,7 @@ type chatPalette struct {
 	searching bool
 	query     string
 	archiving bool
+	share     *chatShareMenu
 }
 
 func (p *chatPalette) level() *chatPaletteLevel {
@@ -128,7 +130,9 @@ func (p *chatPalette) items() []chatAction {
 	query := strings.ToLower(strings.TrimSpace(p.query))
 	level := p.level()
 	items := level.items
-	if level.itemsForChat != nil {
+	if level == &chatExportActions {
+		items = p.share.items()
+	} else if level.itemsForChat != nil {
 		items = level.itemsForChat(p.chat)
 	}
 	var matches []chatAction
@@ -168,7 +172,7 @@ func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 
 func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cmd {
 	p := *palette
-	if p == nil || p.archiving {
+	if p == nil || p.archiving || (p.share != nil && p.share.saving) {
 		return nil
 	}
 	if isMenuKey(key) {
@@ -189,12 +193,24 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		return nil
 	}
 	if p.level() == &chatArchiveConfirmation {
-		submit, yes := archiveConfirmationKey(pressed, &p.index)
+		submit, yes := menuConfirmationKey(pressed, &p.index)
 		if submit {
 			if yes {
 				return archiveChat(m)
 			}
 			*palette = nil
+		}
+		return nil
+	}
+
+	if p.level() == &chatShareConfirmation {
+		submit, yes := menuConfirmationKey(pressed, &p.index)
+		if submit && yes {
+			return m.setChatShare(p, true)
+		}
+		if submit {
+			p.levels = p.levels[:len(p.levels)-1]
+			p.resetSelection()
 		}
 		return nil
 	}
@@ -248,6 +264,9 @@ func (m *model) selectPaletteAction(palette **chatPalette, item chatAction) tea.
 	if submenu != nil {
 		p.levels = append(p.levels, submenu)
 		p.resetSelection()
+		if submenu == &chatExportActions {
+			return m.fetchChatShare(p)
+		}
 		return nil
 	}
 	if item.run != nil {
@@ -333,7 +352,14 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	}
 	v := menuView{title: title, selected: p.index, section: p.level().section}
 	if p.level() == &chatArchiveConfirmation {
-		v.confirmArchive = true
+		v.confirmation = []string{"Archive this huddle?"}
+		return v.render(s, height, background)
+	}
+	if p.share != nil && p.share.saving {
+		return (menuView{title: title, section: "Export", status: "Updating share…"}).render(s, height, background)
+	}
+	if p.level() == &chatShareConfirmation {
+		v.confirmation = []string{"Anyone with the link can see new turns.", "Prompts and tool data may hold secrets."}
 		return v.render(s, height, background)
 	}
 	for _, item := range p.items() {

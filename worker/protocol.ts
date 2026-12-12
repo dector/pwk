@@ -24,7 +24,7 @@ export type Config = {
 };
 export type Command = {
   id: string;
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
   private?: boolean;
   huddleId: string;
   cwd?: string;
@@ -130,14 +130,14 @@ export function parse(input: unknown): Command {
         (result.childUid !== undefined && !validHuddleId(result.childUid))) throw new CommandError("invalid_request", "Invalid delegation result");
     return value as Command;
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "continue" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "continue" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shared_transcript" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
   if (value.method === "preview") {
     if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
-  } else if (value.method === "history_preview" || value.method === "prompt_queue") {
+  } else if (value.method === "history_preview" || value.method === "shared_transcript" || value.method === "prompt_queue") {
     validateWorkspaceKey(value.workspaceKey);
     // Older servers send UUID-only routes with this field.
     validateProjectUUID(value.projectUuid);

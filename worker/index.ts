@@ -8,7 +8,7 @@ import { createReadTool, createBashTool, createEditTool, createWriteTool } from 
 import { autoSendQueuedPrompt, executePromptQueue } from "./prompt-queue-command.ts";
 import { readQueueCounts, type QueueSummary } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError, type ProviderObservers } from "./provider.ts";
-import { historyPreviewWithMessagePresence } from "./history.ts";
+import { historyPreviewWithMessagePresence, sharedTranscript } from "./history.ts";
 import { submitWithTone, ToneDoc } from "./tone.ts";
 import { runFailureText, snapshot } from "./state.ts";
 import { DelegationBridge } from "./delegation.ts";
@@ -269,6 +269,15 @@ async function execute(command: Command): Promise<void> {
       await emit({ id: command.id, ok: true, historyPreview: preview ?? { hasMessages: false } });
       return;
     }
+    if (command.method === "shared_transcript") {
+      const transcript = await readConversation(command.huddleId, command.workspaceKey, sharedTranscript) ?? [];
+      const frame = { id: command.id, ok: true, transcript };
+      const bytes = Buffer.byteLength(JSON.stringify(frame)) + 1;
+      if (bytes > MAX_FRAME) throw new CommandError("transcript_too_large", "Shared transcript exceeds the worker response limit");
+      while (outputBytes + bytes > MAX_FRAME) await outputTail;
+      await emit(frame);
+      return;
+    }
     if (command.method === "tool_result") {
       await sendToolResult(command);
       return;
@@ -406,8 +415,9 @@ function dispatch(line: string): void {
     return;
   }
   track(inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : command.huddleId, () => {
-    const project = command.method === "history_preview" ? command.workspaceKey : command.config && workspaceKey(command.config);
-    if (project && (command.method === "activate" || command.method === "release" || command.method === "history_preview" || command.method === "tool_result" || command.method === "fork")) {
+    const readsHistory = command.method === "history_preview" || command.method === "shared_transcript";
+    const project = readsHistory ? command.workspaceKey : command.config && workspaceKey(command.config);
+    if (project && (command.method === "activate" || command.method === "release" || readsHistory || command.method === "tool_result" || command.method === "fork")) {
       return inLane(projectLanes, project, () => execute(command));
     }
     return execute(command);

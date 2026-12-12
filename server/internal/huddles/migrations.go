@@ -18,7 +18,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 10 {
+	if version > 11 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
@@ -112,6 +112,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			ALTER TABLE huddles ADD COLUMN parent_uid TEXT REFERENCES huddles(uid);
 			CREATE INDEX huddles_parent_uid ON huddles(parent_uid) WHERE deleted_at IS NULL;
 			PRAGMA user_version = 10;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 11 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE huddles ADD COLUMN share_token TEXT;
+			CREATE UNIQUE INDEX huddles_share_token ON huddles(share_token) WHERE share_token IS NOT NULL;
+			PRAGMA user_version = 11;
 		`); err != nil {
 			return err
 		}

@@ -385,7 +385,7 @@ func (s *Store) Delete(ctx context.Context, uid string) error {
 	now := time.Now().UTC().Format(timestampLayout)
 	var deletedUID string
 	err = tx.QueryRowContext(ctx, `
-		UPDATE huddles SET deleted_at = ?, updated_at = ?
+		UPDATE huddles SET deleted_at = ?, updated_at = ?, share_token = NULL
 		WHERE uid = ? AND deleted_at IS NULL AND NOT EXISTS (
 			SELECT 1 FROM huddles AS child WHERE child.parent_uid = huddles.uid AND child.deleted_at IS NULL
 		)

@@ -112,7 +112,7 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.menuLevel == historyMenuArchive {
-		submit, yes := archiveConfirmationKey(pressed, &m.menuIndex)
+		submit, yes := menuConfirmationKey(pressed, &m.menuIndex)
 		if submit {
 			if yes {
 				m.archiving = true
@@ -189,7 +189,7 @@ func (m model) renderHuddleMenu(s *screen, history string) string {
 	}
 	switch m.menuLevel {
 	case historyMenuArchive:
-		v.confirmArchive = true
+		v.confirmation = []string{"Archive this huddle?"}
 		return v.render(s, m.height, history)
 	case historyMenuHuddle:
 		v.section = "Huddle"

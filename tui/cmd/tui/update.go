@@ -250,6 +250,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			c.subs.previews[msg.uid] = msg.preview
 		}
+	case chatShareResult:
+		cmd := m.finishChatShare(msg)
+		return m, cmd
 	case toolResultLoaded:
 		return m.updateToolResult(msg)
 	case queueLoaded[[]queuePreview]:
