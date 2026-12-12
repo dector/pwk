@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -94,7 +92,7 @@ func (m model) blackoutView() tea.View {
 		if project != "" {
 			primary, secondary = textWidth.Truncate(project, width, "…"), primary
 		} else {
-			secondary = plain(blackoutHomePath(m.chat.huddle.CWD))
+			secondary = plain(homeRelativePath(m.chat.huddle.CWD))
 			if pathWidth := textWidth.StringWidth(secondary); pathWidth > width {
 				// If the cut lands inside a wide glyph, move it past that glyph.
 				room := width - textWidth.StringWidth("…")
@@ -141,20 +139,4 @@ func (m model) blackoutView() tea.View {
 	view.ForegroundColor = ansi.RGBColor{R: 175, G: 175, B: 175}
 	view.KeyboardEnhancements.ReportEventTypes = true
 	return view
-}
-
-func blackoutHomePath(path string) string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return path
-	}
-	home = filepath.Clean(home)
-	if path == home {
-		return "~"
-	}
-	sep := string(filepath.Separator)
-	if suffix, ok := strings.CutPrefix(path, strings.TrimSuffix(home, sep)+sep); ok {
-		return "~" + sep + suffix
-	}
-	return path
 }

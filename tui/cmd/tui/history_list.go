@@ -69,13 +69,18 @@ func (m model) historyList(s *screen, l historyLayout) []string {
 			date = item.CreatedAt.In(location).Format("02 Jan 06")
 		}
 		selected := i == m.selected
-		lines = append(lines, historyListRow(s, l.listWidth, title, date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft, m.queuedPrompts[item.UID], item.ChildCount))
+		lines = append(lines, historyListRow(s, l.listWidth, title, "", date, selected, false, m.workingHuddles[item.UID], m.failedHuddles[item.UID], item.NeedsAttention, hasDraft, m.queuedPrompts[item.UID], item.ChildCount))
 		if l.entryRows > 1 {
 			clock := ""
 			if date != "" && !item.UpdatedAt.IsZero() {
 				clock = item.UpdatedAt.In(location).Format("15:04")
 			}
-			lines = append(lines, historyListRow(s, l.listWidth, plain(item.CWD), clock, selected, true, false, false, false, false, 0, 0))
+			project := ""
+			if item.Config != nil {
+				project = strings.TrimSpace(plain(item.Config.ProjectName))
+			}
+			path := plain(homeRelativePath(item.CWD))
+			lines = append(lines, historyListRow(s, l.listWidth, project, path, clock, selected, true, false, false, false, false, 0, 0))
 		}
 	}
 	return lines
@@ -86,7 +91,11 @@ var (
 	historySelectionEdge       = ansi.NewStyle().ForegroundColor(historySelectionBackground)
 )
 
-func historyListRow(s *screen, width int, text, stamp string, selected, detail, working, failed, attention, hasDraft bool, queued, children int) string {
+func historyListRow(s *screen, width int, text, path, stamp string, selected, detail, working, failed, attention, hasDraft bool, queued, children int) string {
+	hasProject := detail && text != ""
+	if detail && !hasProject {
+		text, path = path, ""
+	}
 	padding := ""
 	if width >= 4 {
 		padding = " "
@@ -137,17 +146,23 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 	}
 	counts := countBadge(historyQueueIcon, queued) + countBadge(historyChildrenIcon, children)
 	text = ansi.Truncate(text, textWidth, "…")
+	pathSuffix := ""
+	if room := textWidth - ansi.StringWidth(text) - len(" ()"); path != "" && room >= 2 {
+		pathSuffix = " (" + ansi.Truncate(path, room, "…") + ")"
+	}
 	gap := ""
 	if stamp != "" || (selected && s.styled) {
-		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+draft+text+counts+marker)-len(stamp))
+		gap = strings.Repeat(" ", width-len(padding)-ansi.StringWidth(badge+ready+draft+text+pathSuffix+counts+marker)-len(stamp))
 	}
 	if !s.styled {
-		return padding + badge + ready + draft + text + counts + marker + gap + stamp
+		return padding + badge + ready + draft + text + pathSuffix + counts + marker + gap + stamp
 	}
 
 	textStyle := ansi.NewStyle().ForegroundColor(composerGold)
 	stampStyle := ansi.NewStyle(2)
-	if detail {
+	if hasProject {
+		textStyle = ansi.NewStyle()
+	} else if detail {
 		textStyle = ansi.NewStyle(2)
 	}
 	if selected {
@@ -173,7 +188,8 @@ func historyListRow(s *screen, width int, text, stamp string, selected, detail, 
 	}
 	return padding + paint(badge, ansi.NewStyle(1).ForegroundColor(badgeColor)) +
 		paint(ready, ansi.NewStyle(1).ForegroundColor(ansi.BrightGreen)) +
-		paint(draft, ansi.NewStyle(2)) + paint(text, textStyle) + paint(counts, stampStyle) + paint(gap, nil) + paint(stamp, stampStyle)
+		paint(draft, ansi.NewStyle(2)) + paint(text, textStyle) + paint(pathSuffix, ansi.NewStyle(2)) +
+		paint(counts, stampStyle) + paint(gap, nil) + paint(stamp, stampStyle)
 }
 
 const (

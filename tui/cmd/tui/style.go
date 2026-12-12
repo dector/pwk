@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -72,6 +73,22 @@ func (s *screen) failure(err error) string {
 func (s *screen) line(text string) {
 	s.WriteString(ansi.Truncate(text, s.width, "…"))
 	s.WriteByte('\n')
+}
+
+func homeRelativePath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	home = filepath.Clean(home)
+	if path == home {
+		return "~"
+	}
+	sep := string(filepath.Separator)
+	if suffix, ok := strings.CutPrefix(path, strings.TrimSuffix(home, sep)+sep); ok {
+		return "~" + sep + suffix
+	}
+	return path
 }
 
 var scrollBadgeStyle = ansi.NewStyle().
