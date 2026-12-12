@@ -104,7 +104,7 @@ func (c *chatScreen) sessionUsageLabel() string {
 	label := fmt.Sprintf("↑%s ↓%s", compactTokens(u.Input), compactTokens(u.Output))
 	if u.CacheRead != nil && u.Input > 0 && *u.CacheRead >= 0 && *u.CacheRead <= u.Input {
 		hit := 100 * float64(*u.CacheRead) / float64(u.Input)
-		label += fmt.Sprintf(" ↺%s ·%.0f%%", compactTokens(*u.CacheRead), hit)
+		label += fmt.Sprintf(" %s·%.0f%%", compactTokens(*u.CacheRead), hit)
 	}
 	return label
 }
