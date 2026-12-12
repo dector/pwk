@@ -105,8 +105,8 @@ type chatScreen struct {
 	steerUntil           time.Time
 	steerRunEnded        bool
 
-	notificationBadgeOffset int
-	notificationBadgeNext   time.Time
+	notificationBadgeFrame int
+	notificationBadgeNext  time.Time
 
 	fantailHatch     fantail.HatchState
 	animationFrame   int

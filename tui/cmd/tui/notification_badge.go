@@ -13,9 +13,12 @@ import (
 const (
 	notificationBadgeShakeInterval = 10 * time.Second
 	notificationBadgeShakeStep     = 60 * time.Millisecond
+	notificationBadgeShakeCount    = 3
 )
 
 type notificationBadgeTick time.Time
+
+var notificationBadgeShakeOffsets = [...]int{0, -1, 1}
 
 func (m model) notificationBadgeCount() int {
 	c := m.chat
@@ -55,7 +58,7 @@ func (m model) overlayNotificationBadge(content string) string {
 	space := m.width - ansi.StringWidth(label)
 	left := space / 2
 	if !m.terminalBlurred && space >= 2 {
-		left += m.chat.notificationBadgeOffset
+		left += notificationBadgeShakeOffsets[m.chat.notificationBadgeFrame%len(notificationBadgeShakeOffsets)]
 	}
 	if terminalStylesEnabled() {
 		background := ansi.RGBColor{R: 43, G: 79, B: 132}
@@ -83,7 +86,7 @@ func (m model) syncNotificationBadge() tea.Cmd {
 	}
 	label := m.notificationBadge()
 	if m.terminalBlurred || label == "" || m.width-ansi.StringWidth(label) < 2 {
-		c.notificationBadgeOffset = 0
+		c.notificationBadgeFrame = 0
 		c.notificationBadgeNext = time.Time{}
 		return nil
 	}
@@ -104,14 +107,11 @@ func (m model) updateNotificationBadge(msg notificationBadgeTick) tea.Cmd {
 	if c == nil || c.notificationBadgeNext != time.Time(msg) || c.notificationBadgeNext.IsZero() {
 		return nil
 	}
-	switch c.notificationBadgeOffset {
-	case 0:
-		c.notificationBadgeOffset = -1
-	case -1:
-		c.notificationBadgeOffset = 1
-	case 1:
-		c.notificationBadgeOffset = 0
-		return c.scheduleNotificationBadgeTick(notificationBadgeShakeInterval - 2*notificationBadgeShakeStep)
+	const frames = notificationBadgeShakeCount * len(notificationBadgeShakeOffsets)
+	c.notificationBadgeFrame++
+	if c.notificationBadgeFrame == frames {
+		c.notificationBadgeFrame = 0
+		return c.scheduleNotificationBadgeTick(notificationBadgeShakeInterval - time.Duration(frames-1)*notificationBadgeShakeStep)
 	}
 	return c.scheduleNotificationBadgeTick(notificationBadgeShakeStep)
 }
