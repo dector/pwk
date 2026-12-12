@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -47,6 +48,47 @@ func TestChatComposerMultilinePasteAndEdit(t *testing.T) {
 	m.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
 	if c.draft != "abc\n界xlast " {
 		t.Fatalf("deleting a newline should join its lines, got %q", c.draft)
+	}
+}
+
+func TestChatComposerInputAccent(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	if err := os.Unsetenv("NO_COLOR"); err != nil {
+		t.Fatal(err)
+	}
+
+	c := &chatScreen{}
+	c.state.Tone = toneTell
+	m := model{chat: c, width: 80, height: 24}
+	for _, tc := range []struct {
+		draft string
+		color ansi.RGBColor
+	}{
+		{"/", ansi.RGBColor{R: 115, G: 191, B: 255}},
+		{"!", ansi.RGBColor{R: 240, G: 107, B: 154}},
+		{"!!", ansi.RGBColor{R: 255, G: 155, B: 84}},
+		{"  !! echo hello", ansi.RGBColor{R: 255, G: 155, B: 84}},
+		{"! ! echo hello", ansi.RGBColor{R: 240, G: 107, B: 154}},
+		{"plain / ! !!", composerTeal},
+		{"", composerTeal},
+	} {
+		c.replaceDraft(tc.draft)
+		for _, blurred := range []bool{false, true} {
+			m.terminalBlurred = blurred
+			color := tc.color
+			if blurred {
+				color = mutedComposerColor(color)
+			}
+			style := ansi.NewStyle().ForegroundColor(color)
+			view := m.View()
+			if !strings.Contains(view.Content, style.Styled("┃ ")) || !strings.Contains(view.Content, style.Styled(" (TELL) ")) {
+				t.Errorf("draft %q (blurred=%v): border and badge should use %v", tc.draft, blurred, color)
+			}
+			if view.Cursor == nil || view.Cursor.Color != composerTeal {
+				t.Errorf("draft %q (blurred=%v): cursor should keep the tone color", tc.draft, blurred)
+			}
+		}
 	}
 }
 

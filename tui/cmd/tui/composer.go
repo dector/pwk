@@ -179,6 +179,7 @@ type composerViewport struct {
 	label                   string
 	edited                  bool
 	tone                    chatTone
+	inputAccent             ansi.RGBColor
 	toneBadge               string
 	toneLoading             bool
 }

@@ -13,8 +13,25 @@ var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}      // #D9A441
 var composerLavender = ansi.RGBColor{R: 184, G: 160, B: 240} // #B8A0F0
 var composerTeal = ansi.RGBColor{R: 92, G: 205, B: 184}      // #5CCDB8
 var composerMutedGold = mutedComposerColor(composerGold)
-var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120} // #918978
-var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}   // #FF5F5C
+var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120}        // #918978
+var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}          // #FF5F5C
+var composerCommandColor = ansi.RGBColor{R: 115, G: 191, B: 255}      // #73BFFF
+var composerBashColor = ansi.RGBColor{R: 240, G: 107, B: 154}         // #F06B9A
+var composerInvisibleBashColor = ansi.RGBColor{R: 255, G: 155, B: 84} // #FF9B54
+
+func composerInputAccent(input string) ansi.RGBColor {
+	_, shell, private := parseShellInput(input)
+	switch {
+	case private:
+		return composerInvisibleBashColor
+	case shell:
+		return composerBashColor
+	case strings.HasPrefix(strings.TrimSpace(input), "/"):
+		return composerCommandColor
+	default:
+		return ansi.RGBColor{}
+	}
+}
 
 func mutedComposerColor(accent ansi.RGBColor) ansi.RGBColor {
 	// Blend 60% accent with 40% dark blue, preserving the original muted RAW gold.
@@ -83,7 +100,11 @@ func (v composerViewport) inputGeometry(width int, scrollbar bool) (prefix strin
 }
 
 func (s *screen) composer(v composerViewport, config *huddleConfig, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
-	accent, muted := composerToneColors(v.tone)
+	toneAccent, muted := composerToneColors(v.tone)
+	accent := toneAccent
+	if v.inputAccent != (ansi.RGBColor{}) {
+		accent, muted = v.inputAccent, mutedComposerColor(v.inputAccent)
+	}
 	badgeColor := accent
 	if v.boxed && dimBorder {
 		badgeColor = muted
@@ -162,7 +183,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 			cursor = tea.NewCursor(min(s.width-1, ansi.StringWidth(prefix)+column), y+row)
 			cursor.Shape, cursor.Blink = tea.CursorBar, false
 			if s.styled && v.boxed {
-				cursor.Color = accent
+				cursor.Color = toneAccent
 			}
 		}
 		edge := ""

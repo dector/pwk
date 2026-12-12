@@ -172,6 +172,7 @@ func (m model) chatView() tea.View {
 	} else {
 		composer.navigatingTranscript = c.navigatingTranscript
 		composer.tone = c.selectedTone()
+		composer.inputAccent = composerInputAccent(c.draft)
 		toneBadge := c.toneBadge()
 		composer.toneLoading = c.composerBusy()
 		if composer.toneLoading {
