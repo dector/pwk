@@ -1,7 +1,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import type { PromptQueue } from "./prompt-queue.ts";
-import { CommandError, type Command } from "./protocol.ts";
+import { CommandError, workspaceKey, type Command } from "./protocol.ts";
 import type { Huddle } from "./workspace.ts";
 
 type QueueReply = (payload:
@@ -42,7 +42,7 @@ async function useQueueItem(command: Command, huddle: Huddle, queue: PromptQueue
 
 export async function executePromptQueue(command: Command, huddle: Huddle | undefined, context: Context, reply: QueueReply): Promise<void> {
   const queue = huddle?.workspace.promptQueue;
-  if (!queue || huddle.config.project_uuid !== command.projectUuid) {
+  if (!queue || workspaceKey(huddle.config) !== command.workspaceKey) {
     throw new CommandError("not_active", "Activate the project huddle first");
   }
   if (command.queueOffset !== undefined) {

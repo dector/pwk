@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -206,6 +207,16 @@ func (h *Chat) workerReply(ctx context.Context, parent Huddle, entry *workerEntr
 	defer stop()
 	// Use the parent's working directory and settings, with a separate transcript.
 	config := *parent.Config
+	if config.WorkspaceKey() == "" {
+		uuid, err := discoverProjectUUID(parent.CWD)
+		if err != nil {
+			return "", fmt.Errorf("discover worker project: %w", err)
+		}
+		config.ProjectUUID = uuid
+		if uuid == "" {
+			config.DirectoryKey = directoryKey(parent.CWD)
+		}
+	}
 	config.Tools = slices.DeleteFunc(slices.Clone(config.Tools), func(name string) bool { return name == "worker" })
 	child, err := h.store.create(setup, "Worker", parent.CWD, config, true, parent.UID)
 	if err != nil {

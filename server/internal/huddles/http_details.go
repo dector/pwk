@@ -30,9 +30,9 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	var preview pidur.HistoryPreview
-	if huddle.Config != nil && huddle.Config.ProjectUUID != "" {
+	if huddle.Config != nil && huddle.Config.WorkspaceKey() != "" {
 		if engine, ok := h.engine.(projectHistoryEngine); ok {
-			preview, err = engine.HistoryPreviewForProject(ctx, huddle.UID, huddle.Config.ProjectUUID)
+			preview, err = engine.HistoryPreviewForProject(ctx, huddle.UID, huddle.Config.WorkspaceKey())
 		} else {
 			err = &pidur.Error{Code: "configuration", Message: "engine does not support project history"}
 		}
@@ -114,7 +114,7 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queue, ok := h.engine.(promptQueueEngine)
-	if !ok || huddle.Config == nil || huddle.Config.ProjectUUID == "" {
+	if !ok || huddle.Config == nil || huddle.Config.WorkspaceKey() == "" {
 		writeError(w, http.StatusNotFound, "no queue for this huddle")
 		return
 	}
@@ -130,9 +130,9 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	var result any
 	if itemID == "" {
-		result, err = queue.QueuePreviews(ctx, uid, huddle.Config.ProjectUUID, offset)
+		result, err = queue.QueuePreviews(ctx, uid, huddle.Config.WorkspaceKey(), offset)
 	} else {
-		result, err = queue.QueueItem(ctx, uid, huddle.Config.ProjectUUID, itemID)
+		result, err = queue.QueueItem(ctx, uid, huddle.Config.WorkspaceKey(), itemID)
 	}
 	if err != nil {
 		var engineErr *pidur.Error

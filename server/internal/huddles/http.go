@@ -140,6 +140,9 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	project, warning := huddleProject(cwd)
 	config.ProjectName = project
 	config.ProjectUUID = projectUUID
+	if projectUUID == "" {
+		config.DirectoryKey = directoryKey(cwd)
+	}
 	huddle, err := h.store.create(r.Context(), title, cwd, config, input.Headless, input.ParentUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "parent huddle not found")

@@ -132,11 +132,20 @@ type Config struct {
 	CWD           string   `json:"cwd"`
 	ProjectName   string   `json:"project_name,omitempty"`
 	ProjectUUID   string   `json:"project_uuid,omitempty"`
+	DirectoryKey  string   `json:"directory_key,omitempty"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
 	Mode          string   `json:"mode,omitempty"`
 	SystemPrompt  string   `json:"system_prompt"`
 	ThinkingLevel string   `json:"thinking_level"`
+}
+
+// WorkspaceKey selects shared V2 storage; an empty key selects legacy storage.
+func (c Config) WorkspaceKey() string {
+	if c.ProjectUUID != "" {
+		return c.ProjectUUID
+	}
+	return c.DirectoryKey
 }
 
 // HuddleActivity is the worker's live list projection.

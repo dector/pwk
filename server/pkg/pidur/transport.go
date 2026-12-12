@@ -29,7 +29,7 @@ type command struct {
 	Role            string              `json:"role,omitempty"`
 	DestinationID   string              `json:"destinationId,omitempty"`
 	Private         bool                `json:"private,omitempty"`
-	ProjectUUID     string              `json:"projectUuid,omitempty"`
+	WorkspaceKey    string              `json:"workspaceKey,omitempty"`
 	QueueProjects   map[string][]string `json:"queueProjects,omitempty"`
 	QueueOffset     *int                `json:"queueOffset,omitempty"`
 	QueueItemID     string              `json:"queueItemId,omitempty"`
@@ -60,6 +60,7 @@ type reply struct {
 	ShellResult     *string         `json:"shellResult"`
 	ForkDraft       *string         `json:"forkDraft"`
 	RecoveryHuddles []string        `json:"recoveryHuddles"`
+	WorkspaceKey    string          `json:"workspaceKey"`
 	ProjectUUID     string          `json:"projectUuid"`
 	InvocationID    string          `json:"invocationId"`
 	DelegationID    string          `json:"delegationId"`
@@ -210,7 +211,7 @@ func (w *Worker) receive(p *process, r reply) {
 	}
 	if r.Event == "state" {
 		if r.HuddleID != "" {
-			if r.ProjectUUID != "" {
+			if r.WorkspaceKey != "" || r.ProjectUUID != "" {
 				p.live[r.HuddleID] = true
 			}
 			s := w.stateLocked(r.HuddleID)

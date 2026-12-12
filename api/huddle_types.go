@@ -9,11 +9,23 @@ type HuddleConfig struct {
 	CWD           string   `json:"cwd"`
 	ProjectName   string   `json:"project_name"`
 	ProjectUUID   string   `json:"project_uuid"`
+	DirectoryKey  string   `json:"directory_key,omitempty"`
 	Tools         []string `json:"tools"`
 	Skills        []string `json:"skills"`
 	Mode          string   `json:"mode"`
 	SystemPrompt  string   `json:"system_prompt"`
 	ThinkingLevel string   `json:"thinking_level"`
+}
+
+// WorkspaceKey is empty for legacy huddles. A directory key is not a UUID.
+func (c *HuddleConfig) WorkspaceKey() string {
+	if c == nil {
+		return ""
+	}
+	if c.ProjectUUID != "" {
+		return c.ProjectUUID
+	}
+	return c.DirectoryKey
 }
 
 type SystemNotice struct {

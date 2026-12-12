@@ -9,7 +9,7 @@ import type { createReadTool, createBashTool, createEditTool, createWriteTool } 
 import type { DelegationBridge } from "./delegation.ts";
 import { forkPoint } from "./fork.ts";
 import { PromptQueue } from "./prompt-queue.ts";
-import { CommandError, parseConfig, parseEntryId, type Command, type Config } from "./protocol.ts";
+import { CommandError, isDirectoryKey, parseConfig, parseEntryId, workspaceKey, type Command, type Config } from "./protocol.ts";
 import { discoverWorkerProvider, ProviderConfigurationError } from "./provider.ts";
 import { openSqliteStorage, openSqliteWorkspace } from "./sqlite.ts";
 import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
@@ -67,16 +67,17 @@ export function createWorkspaces({
   });
   const bindingKey = (huddleId: string) => `huddle:${huddleId}`;
 
-  function workspaceDirectory(huddleId: string, projectUuid?: string): string {
+  function workspaceDirectory(huddleId: string, key?: string): string {
     if (!dataDir) throw new CommandError("configuration", "ENGINE_DATA_DIR is required");
-    return projectUuid ? join(dataDir, "projects", projectUuid) : join(dataDir, huddleId);
+    return key ? join(dataDir, isDirectoryKey(key) ? "directories" : "projects", key) : join(dataDir, huddleId);
   }
 
   async function openWorkspace(huddleId: string, config: Config): Promise<Workspace> {
-    const directory = workspaceDirectory(huddleId, config.project_uuid);
+    const key = workspaceKey(config);
+    const directory = workspaceDirectory(huddleId, key);
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const { storage, database } = await openSqliteWorkspace(join(directory, "agent.sqlite"));
-    const promptQueue = config.project_uuid ? new PromptQueue(database) : undefined;
+    const promptQueue = key ? new PromptQueue(database) : undefined;
     const registry = createRegistry();
     const huddleIds = new Map<ConversationId, string>();
     const workerTools: Workspace["workerTools"] = {
@@ -91,7 +92,7 @@ export function createWorkspaces({
         registry,
         settings: { compaction: { enabled: false } },
         env: ({ cwd }) => cwd !== undefined ? new NodeExecutionEnv({ cwd }) :
-          config.project_uuid ? undefined : new NodeExecutionEnv({ cwd: config.cwd }),
+          key ? undefined : new NodeExecutionEnv({ cwd: config.cwd }),
         onReport(report) {
           // Reports can include prompts or credentials in provider errors. Only log fixed categories.
           console.error(`Durable report: ${report.kind}`);
@@ -105,7 +106,7 @@ export function createWorkspaces({
   }
 
   // Durable checkpoints reference this stable, per-huddle provider identity.
-  const providerKey = (id: string, config: Config) => config.project_uuid ? `pwk:${id}` : config.provider;
+  const providerKey = (id: string, config: Config) => workspaceKey(config) ? `pwk:${id}` : config.provider;
 
   function agentConfig({ workerTools }: Workspace, config: Config, provider: string) {
     return {
@@ -125,10 +126,11 @@ export function createWorkspaces({
     const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(id, huddle, config, windows), provider);
     const agent = agentConfig(workspace, config, provider);
     let conversation: Conversation;
-    const boundId = config.project_uuid ? (await harness.snapshot(Bindings, context))?.ids[bindingKey(id)] : ROOT_CONVERSATION_ID;
+    const v2 = Boolean(workspaceKey(config));
+    const boundId = v2 ? (await harness.snapshot(Bindings, context))?.ids[bindingKey(id)] : ROOT_CONVERSATION_ID;
     if (boundId !== undefined) {
       const stored = await harness.conversation(boundId, context);
-      if (!stored && config.project_uuid) throw new CommandError("configuration", "Project conversation binding is missing its conversation");
+      if (!stored && v2) throw new CommandError("configuration", "Project conversation binding is missing its conversation");
       conversation = stored ?? await harness.root(context, { agent });
       // Reconcile the authoritative server config before scheduling recovered work.
       if (stored) await conversation.configure(agent, context);
@@ -144,7 +146,7 @@ export function createWorkspaces({
     workspace.huddleIds.set(conversation.id, id);
     workspace.models.setProvider(discovered.provider);
     huddle = {
-      workspace, conversation, provider, watch, state: snapshot(watch.value, undefined, Boolean(config.project_uuid)), config,
+      workspace, conversation, provider, watch, state: snapshot(watch.value, undefined, v2), config,
       advertisedThinkingLevels: discovered.advertisedThinkingLevels,
     };
     return huddle;
@@ -171,15 +173,15 @@ export function createWorkspaces({
       await publish(huddleId, existing);
       return [];
     }
-    const uuid = config.project_uuid;
-    let workspace = uuid ? projects.get(uuid) : undefined;
+    const route = workspaceKey(config);
+    let workspace = route ? projects.get(route) : undefined;
     if (!workspace) {
       workspace = await openWorkspace(huddleId, config);
-      if (uuid) projects.set(uuid, workspace);
+      if (route) projects.set(route, workspace);
     }
     const staged = new Map<string, Huddle>();
     try {
-      if (uuid && !workspace.resumed) {
+      if (route && !workspace.resumed) {
         // resume() is session-wide, including queued submissions. Stage every
         // affected huddle with its own authoritative config before enabling it.
         const others = (await recoveryIds(workspace)).filter((id) => id !== huddleId);
@@ -187,7 +189,7 @@ export function createWorkspaces({
         if (missing.length) return missing;
         for (const id of others) {
           const saved = parseConfig(command.recoveryConfigs![id]);
-          if (saved.project_uuid !== uuid) throw new CommandError("configuration", "Invalid project recovery route");
+          if (workspaceKey(saved) !== route) throw new CommandError("configuration", "Invalid project recovery route");
           try { staged.set(id, await openHuddle(workspace, id, saved)); }
           catch (error) {
             if (error instanceof ProviderConfigurationError) {
@@ -211,19 +213,19 @@ export function createWorkspaces({
         workspace.huddleIds.delete(huddle.conversation.id);
         workspace.models.deleteProvider(huddle.provider);
       }
-      if (!uuid) await workspace.harness.close(context).catch(() => {});
+      if (!route) await workspace.harness.close(context).catch(() => {});
       throw error;
     }
   }
 
-  async function readConversation<T>(id: string, uuid: string | undefined, read: (storage: Storage, conversationId: ConversationId) => Promise<T>): Promise<T | undefined> {
+  async function readConversation<T>(id: string, route: string | undefined, read: (storage: Storage, conversationId: ConversationId) => Promise<T>): Promise<T | undefined> {
     const huddle = huddles.get(id);
     if (huddle) {
-      if (huddle.config.project_uuid !== uuid) throw new CommandError("configuration", "Huddle route differs from active route");
+      if (workspaceKey(huddle.config) !== route) throw new CommandError("configuration", "Huddle route differs from active route");
       return read(huddle.workspace.storage, huddle.conversation.id);
     }
     async function readExisting(storage: Storage) {
-      if (!uuid) return read(storage, ROOT_CONVERSATION_ID);
+      if (!route) return read(storage, ROOT_CONVERSATION_ID);
       const record = await storage.findDocument({ kind: Bindings.definition.kind, scope: { kind: "session" } }, "current", context);
       if (!record) return;
       const binding = await storage.document(record.id, "current", context);
@@ -231,9 +233,9 @@ export function createWorkspaces({
       const conversationId = ids?.[bindingKey(id)];
       if (conversationId !== undefined) return read(storage, conversationId);
     }
-    const project = uuid ? projects.get(uuid) : undefined;
+    const project = route ? projects.get(route) : undefined;
     if (project) return readExisting(project.storage);
-    const path = join(workspaceDirectory(id, uuid), "agent.sqlite");
+    const path = join(workspaceDirectory(id, route), "agent.sqlite");
     try { await stat(path); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
@@ -249,19 +251,19 @@ export function createWorkspaces({
     const { huddleId, config, destinationId, entryId, role } = command as Command & {
       config: Config; destinationId: string; entryId: string; role: "user" | "assistant";
     };
-    const uuid = config.project_uuid;
-    if (!uuid) throw new CommandError("fork_unsupported", "This huddle does not support forks");
-    let workspace = projects.get(uuid);
+    const route = workspaceKey(config);
+    if (!route) throw new CommandError("fork_unsupported", "This huddle does not support forks");
+    let workspace = projects.get(route);
     if (!workspace) {
       // Dormant fork: open the existing store, but don't activate the source,
       // reconcile its agent, discover models, or resume any unfinished tasks.
-      try { await stat(join(workspaceDirectory(huddleId, uuid), "agent.sqlite")); }
+      try { await stat(join(workspaceDirectory(huddleId, route), "agent.sqlite")); }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new CommandError("fork_ineligible", "Source history is missing");
         throw error;
       }
       workspace = await openWorkspace(huddleId, config);
-      projects.set(uuid, workspace);
+      projects.set(route, workspace);
     }
     const { harness } = workspace;
     const bindings = await harness.snapshot(Bindings, context);

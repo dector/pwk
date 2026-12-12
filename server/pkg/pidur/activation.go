@@ -16,7 +16,8 @@ type activation struct {
 
 func sameConfig(a, b Config) bool {
 	return a.Provider == b.Provider && a.Model == b.Model && a.BaseURL == b.BaseURL &&
-		a.CWD == b.CWD && a.ProjectName == b.ProjectName && a.ProjectUUID == b.ProjectUUID && a.Mode == b.Mode && a.SystemPrompt == b.SystemPrompt && a.ThinkingLevel == b.ThinkingLevel &&
+		a.CWD == b.CWD && a.ProjectName == b.ProjectName && a.ProjectUUID == b.ProjectUUID && a.DirectoryKey == b.DirectoryKey &&
+		a.Mode == b.Mode && a.SystemPrompt == b.SystemPrompt && a.ThinkingLevel == b.ThinkingLevel &&
 		slices.Equal(a.Tools, b.Tools) && slices.Equal(a.Skills, b.Skills)
 }
 
@@ -46,7 +47,7 @@ func (w *Worker) activateWorker(ctx context.Context, p *process, id string, conf
 	c.RecoveryConfigs = make(map[string]Config, len(r.RecoveryHuddles))
 	for _, uid := range r.RecoveryHuddles {
 		loadCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		saved, err := load(loadCtx, config.ProjectUUID, uid)
+		saved, err := load(loadCtx, config.WorkspaceKey(), uid)
 		cancel()
 		if err != nil {
 			slog.Error("load project recovery config", "uid", uid, "error", err)
@@ -87,7 +88,7 @@ func (w *Worker) beginActivation(ctx context.Context, id string, config Config) 
 		load := w.loadRecoveryConfig
 		go func() {
 			activationCtx := w.ctx
-			if config.ProjectUUID == "" {
+			if config.WorkspaceKey() == "" {
 				var cancel context.CancelFunc
 				activationCtx, cancel = context.WithTimeout(w.ctx, 60*time.Second)
 				defer cancel()

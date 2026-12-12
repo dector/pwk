@@ -18,6 +18,13 @@ func (c *chatScreen) configLines() []string {
 	if config == nil {
 		return append(lines, "Configuration unavailable")
 	}
+	storage := "legacy"
+	if config.ProjectUUID != "" {
+		storage = "V2 · UUID-linked"
+	} else if config.DirectoryKey != "" {
+		storage = "V2 · directory-linked"
+	}
+	lines = append(lines, "Storage: "+storage)
 	names := func(values []string) string {
 		if len(values) == 0 {
 			return "none"

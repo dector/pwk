@@ -261,7 +261,7 @@ func sidebarQueueLabel(count int, autoAdvance bool) string {
 
 func (c *chatScreen) sidebarCountsLabel() string {
 	var counts []string
-	if c.huddle.Config != nil && c.huddle.Config.ProjectUUID != "" && c.queue.Count > 0 {
+	if c.huddle.Config.WorkspaceKey() != "" && c.queue.Count > 0 {
 		counts = append(counts, sidebarQueueLabel(c.queue.Count, c.queue.AutoAdvance))
 	}
 	if c.huddle.ChildCount > 0 {

@@ -1,6 +1,7 @@
 package huddles
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -71,7 +72,12 @@ func discoverProject(cwd string) (string, error) {
 
 var projectUUIDv4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// Only the repository root can opt in. Name discovery still allows a cwd override.
+// Store a bounded, filesystem-safe key separate from the UUID namespace.
+func directoryKey(cwd string) string {
+	return fmt.Sprintf("dir-%x", sha256.Sum256([]byte(filepath.Clean(cwd))))
+}
+
+// Only the repository root can declare a UUID. Name discovery still allows a cwd override.
 func discoverProjectUUID(cwd string) (string, error) {
 	dir, err := filepath.EvalSymlinks(cwd)
 	if err != nil {

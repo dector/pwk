@@ -15,6 +15,7 @@ export type Config = {
   cwd: string;
   project_name?: string;
   project_uuid?: string;
+  directory_key?: string;
   tools: string[];
   skills: string[];
   mode: "mini" | "normal";
@@ -34,7 +35,7 @@ export type Command = {
   entryId?: string;
   role?: "user" | "assistant";
   destinationId?: string;
-  projectUuid?: string;
+  workspaceKey?: string;
   queueProjects?: Record<string, string[]>;
   queueOffset?: number;
   queueItemId?: string;
@@ -49,7 +50,7 @@ export type Command = {
 export function parseConfig(input: unknown): Config {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
   const value = input as Record<string, unknown>;
-  const keys = ["provider", "model", "base_url", "cwd", "project_name", "project_uuid", "tools", "skills", "mode", "system_prompt", "thinking_level"];
+  const keys = ["provider", "model", "base_url", "cwd", "project_name", "project_uuid", "directory_key", "tools", "skills", "mode", "system_prompt", "thinking_level"];
   if (Object.keys(value).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
   for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
     if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
@@ -57,6 +58,9 @@ export function parseConfig(input: unknown): Config {
   if (value.provider !== providerId || !thinkingLevels.includes(value.thinking_level as ModelThinkingLevel)) throw new CommandError("configuration", "Unsupported provider or thinking level");
   if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
   validateProjectUUID(value.project_uuid);
+  if (value.directory_key !== undefined && (!isDirectoryKey(value.directory_key) || value.project_uuid !== undefined)) {
+    throw new CommandError("configuration", "Invalid or conflicting directory key");
+  }
   const project = value.project_name;
   if (project !== undefined && (typeof project !== "string" || !project.length || project.length > 64 || /[^A-Za-z0-9._-]/.test(project))) {
     throw new CommandError("configuration", "Invalid project_name");
@@ -87,6 +91,18 @@ function validateProjectUUID(value: unknown): void {
   }
 }
 
+export function workspaceKey(config: Config): string | undefined {
+  return config.project_uuid ?? config.directory_key;
+}
+
+export function isDirectoryKey(value: unknown): value is string {
+  return typeof value === "string" && value.length === 68 && /^dir-[0-9a-f]{64}$/.test(value);
+}
+
+function validateWorkspaceKey(value: unknown): void {
+  if (!isDirectoryKey(value)) validateProjectUUID(value);
+}
+
 function validHuddleId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
 }
@@ -98,8 +114,8 @@ export function parse(input: unknown): Command {
   if (value.method === "queue_counts") {
     const projects = value.queueProjects;
     if (!projects || typeof projects !== "object" || Array.isArray(projects)) throw new CommandError("invalid_request", "Expected queue projects");
-    for (const [uuid, ids] of Object.entries(projects)) {
-      validateProjectUUID(uuid);
+    for (const [key, ids] of Object.entries(projects)) {
+      validateWorkspaceKey(key);
       if (!Array.isArray(ids) || ids.some((id) => !validHuddleId(id))) throw new CommandError("invalid_request", "Invalid queue project huddles");
     }
     return value as Command;
@@ -121,7 +137,10 @@ export function parse(input: unknown): Command {
   if (value.method === "preview") {
     if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
   } else if (value.method === "history_preview" || value.method === "prompt_queue") {
+    validateWorkspaceKey(value.workspaceKey);
+    // Older servers send UUID-only routes with this field.
     validateProjectUUID(value.projectUuid);
+    if (value.workspaceKey === undefined) value.workspaceKey = value.projectUuid;
   } else {
     value.config = parseConfig(value.config);
   }
@@ -143,7 +162,7 @@ export function parse(input: unknown): Command {
     const invalidItem = value.queueItemId !== undefined && (typeof value.queueItemId !== "string" || !value.queueItemId.trim() || value.queueItemId.length > 256);
     const change = value.queueItemId !== undefined && (value.queueSend === true || value.queueRecall === true || value.content !== undefined);
     const invalidVersion = change && (typeof value.queueVersion !== "number" || !Number.isSafeInteger(value.queueVersion) || value.queueVersion < 1);
-    if (!value.projectUuid || invalidPrompt || invalidItem || invalidVersion ||
+    if (!value.workspaceKey || invalidPrompt || invalidItem || invalidVersion ||
         (value.queueAutoSend !== undefined && (value.queueAutoSend !== true || value.queueItemId !== undefined ||
           typeof value.requestId !== "string" || value.content === undefined)) ||
         (value.queueItemId === undefined && ((value.requestId === undefined) !== (value.content === undefined))) ||

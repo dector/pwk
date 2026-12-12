@@ -29,7 +29,7 @@ type forkResult struct {
 
 func (c *chatScreen) canForkTimelineMessage() bool {
 	return c.timelineAction != nil && c.timelineAction.ForkEntryID != "" &&
-		c.huddle.Config != nil && c.huddle.Config.ProjectUUID != ""
+		c.huddle.Config.WorkspaceKey() != ""
 }
 
 func (m model) startFork() tea.Cmd {
@@ -45,7 +45,7 @@ func (m model) startFork() tea.Cmd {
 	op := &forkRequest{forkSelection: selection, source: c, generation: c.generation}
 	c.forking, c.notice = op, "Forking…"
 	uid := c.huddle.UID
-	project := c.huddle.Config.ProjectUUID
+	workspaceKey := c.huddle.Config.WorkspaceKey()
 	return func() tea.Msg {
 		result := forkResult{request: op}
 		// The operation can finish after the source view closes. The result
@@ -59,7 +59,7 @@ func (m model) startFork() tea.Cmd {
 			result.uncertain = !errors.As(err, &status) || status.StatusCode >= 500 || status.StatusCode == http.StatusRequestTimeout
 			return result
 		}
-		if !strings.HasPrefix(forked.UID, "fork-") || forked.Config == nil || forked.Config.ProjectUUID != project {
+		if !strings.HasPrefix(forked.UID, "fork-") || forked.Config.WorkspaceKey() != workspaceKey {
 			result.err, result.uncertain = fmt.Errorf("invalid fork response"), true
 			return result
 		}

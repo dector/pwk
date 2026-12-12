@@ -415,7 +415,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	parts := strings.Fields(text)
 	if enqueue {
 		switch {
-		case c.huddle.Config == nil || c.huddle.Config.ProjectUUID == "":
+		case c.huddle.Config.WorkspaceKey() == "":
 			c.notice = "Prompt queues require a V2 huddle"
 			return nil
 		case c.huddle.Lifecycle != "started":

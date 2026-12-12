@@ -12,7 +12,7 @@ import { historyPreviewWithMessagePresence } from "./history.ts";
 import { submitWithTone, ToneDoc } from "./tone.ts";
 import { snapshot, type RateLimitWindow } from "./state.ts";
 import { DelegationBridge } from "./delegation.ts";
-import { CommandError, parse, parseConfig, parseEntryId, type Command, type Config } from "./protocol.ts";
+import { CommandError, parse, parseConfig, parseEntryId, workspaceKey, type Command, type Config } from "./protocol.ts";
 import { createWorkspaces, requireSameConfig, type Huddle, type Workspace, type WorkspaceTools } from "./workspace.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
@@ -74,6 +74,11 @@ function contextTokens(huddle: Huddle, tail: EntryId): Promise<number | undefine
   return huddle.contextEstimate.tokens;
 }
 
+function stateRoute(config: Config) {
+  // Preserve the UUID state field for older server processes.
+  return config.project_uuid ? { projectUuid: config.project_uuid } : { workspaceKey: config.directory_key };
+}
+
 async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const view = huddle.watch.value;
   const tail = view.entries[view.entries.length - 1]?.id;
@@ -87,7 +92,7 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const { model } = huddle.config;
   const contextWindow = huddle.workspace.models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
-  huddle.state = snapshot(view, usage, Boolean(huddle.config.project_uuid));
+  huddle.state = snapshot(view, usage, Boolean(workspaceKey(huddle.config)));
   huddle.state.queue = huddle.queueState;
   huddle.state.tone = tone?.active ?? "raw";
   if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
@@ -95,7 +100,7 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
     huddle.state.thinkingLevels = { model, levels: huddle.advertisedThinkingLevels };
   }
   if (huddle.state.error) huddle.state.error = safeError(new Error(huddle.state.error));
-  await emit({ event: "state", huddleId, projectUuid: huddle.config.project_uuid, state: huddle.state });
+  await emit({ event: "state", huddleId, ...stateRoute(huddle.config), state: huddle.state });
 }
 
 function observeRateLimits(huddleId: string, huddle: Huddle | undefined, config: Config, windows: RateLimitWindow[]): void {
@@ -141,7 +146,7 @@ async function startWatch(id: string, huddle: Huddle): Promise<void> {
   void watch.closed.then(async (end) => {
     if (!closing && (end.kind === "failed" || end.kind === "listener_error")) {
       huddle.state = { ...huddle.state, status: "failed", error: "Durable huddle watch failed" };
-      await emit({ event: "state", huddleId: id, projectUuid: huddle.config.project_uuid, state: huddle.state });
+      await emit({ event: "state", huddleId: id, ...stateRoute(huddle.config), state: huddle.state });
       void shutdown(1);
     }
   }).catch(() => { void shutdown(1); });
@@ -187,11 +192,11 @@ async function sendToolResult(command: Command): Promise<void> {
   if (numericId === undefined) {
     throw new CommandError("not_found", "Tool result not found");
   }
-  const result = await readConversation(command.huddleId, command.config!.project_uuid, async (storage, id) => {
-    const uuid = command.config!.project_uuid;
-    const found = uuid ? await storage.entry(id, numericId, context) : await storage.entry(numericId, context);
+  const key = workspaceKey(command.config!);
+  const result = await readConversation(command.huddleId, key, async (storage, id) => {
+    const found = key ? await storage.entry(id, numericId, context) : await storage.entry(numericId, context);
     const entry = found?.entry;
-    if (entry?.kind !== "pi.tool-result" || (!uuid && entry.conversationId !== id) || !Array.isArray(entry.model)) return;
+    if (entry?.kind !== "pi.tool-result" || (!key && entry.conversationId !== id) || !Array.isArray(entry.model)) return;
     return entry.model.find((model) => model?.role === "toolResult");
   });
   if (!result || result.role !== "toolResult" || typeof result.toolCallId !== "string" ||
@@ -232,8 +237,8 @@ async function execute(command: Command): Promise<void> {
     }
     if (command.method === "queue_counts") {
       const queueCounts: Record<string, number> = Object.create(null);
-      for (const [uuid, ids] of Object.entries(command.queueProjects!)) {
-        const path = join(workspaceDirectory("", uuid), "agent.sqlite");
+      for (const [key, ids] of Object.entries(command.queueProjects!)) {
+        const path = join(workspaceDirectory("", key), "agent.sqlite");
         for (const { uid, count } of await readQueueCounts(path, ids)) queueCounts[uid] = count;
       }
       await emit({ id: command.id, ok: true, queueCounts });
@@ -241,7 +246,7 @@ async function execute(command: Command): Promise<void> {
     }
     const huddle = huddles.get(command.huddleId);
     if (command.method === "history_preview") {
-      const preview = await readConversation(command.huddleId, command.projectUuid, historyPreviewWithMessagePresence);
+      const preview = await readConversation(command.huddleId, command.workspaceKey, historyPreviewWithMessagePresence);
       await emit({ id: command.id, ok: true, historyPreview: preview ?? { hasMessages: false } });
       return;
     }
@@ -271,7 +276,7 @@ async function execute(command: Command): Promise<void> {
         }
         await huddle.watch.stop();
         huddle.workspace.huddleIds.delete(id);
-        if (huddle.config.project_uuid) models.deleteProvider(huddle.provider);
+        if (workspaceKey(huddle.config)) models.deleteProvider(huddle.provider);
         else await harness.close(context);
         huddles.delete(command.huddleId);
       }
@@ -353,7 +358,7 @@ function dispatch(line: string): void {
     return;
   }
   track(inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : command.huddleId, () => {
-    const project = command.method === "history_preview" ? command.projectUuid : command.config?.project_uuid;
+    const project = command.method === "history_preview" ? command.workspaceKey : command.config && workspaceKey(command.config);
     if (project && (command.method === "activate" || command.method === "release" || command.method === "history_preview" || command.method === "tool_result" || command.method === "fork")) {
       return inLane(projectLanes, project, () => execute(command));
     }

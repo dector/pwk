@@ -45,8 +45,8 @@ func (w *Worker) QueueCounts(ctx context.Context, projects map[string][]string) 
 }
 
 // PromptQueue appends a prompt, optionally eligible to send automatically.
-func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, content string, autoSend bool) (QueueSummary, string, error) {
-	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, RequestID: requestID, Content: content, QueueAutoSend: autoSend})
+func (w *Worker) PromptQueue(ctx context.Context, id, workspaceKey, requestID, content string, autoSend bool) (QueueSummary, string, error) {
+	r, err := w.promptQueue(ctx, command{HuddleID: id, WorkspaceKey: workspaceKey, RequestID: requestID, Content: content, QueueAutoSend: autoSend})
 	if err != nil {
 		return QueueSummary{}, "", err
 	}
@@ -56,8 +56,8 @@ func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, co
 	return *r.Queue, r.SubmissionID, nil
 }
 
-func (w *Worker) QueuePreviews(ctx context.Context, id, projectUUID string, offset int) ([]QueuePreview, error) {
-	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, QueueOffset: &offset})
+func (w *Worker) QueuePreviews(ctx context.Context, id, workspaceKey string, offset int) ([]QueuePreview, error) {
+	r, err := w.promptQueue(ctx, command{HuddleID: id, WorkspaceKey: workspaceKey, QueueOffset: &offset})
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +67,8 @@ func (w *Worker) QueuePreviews(ctx context.Context, id, projectUUID string, offs
 	return r.QueuePreviews, nil
 }
 
-func (w *Worker) QueueItem(ctx context.Context, id, projectUUID, itemID string) (QueueItem, error) {
-	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, QueueItemID: itemID})
+func (w *Worker) QueueItem(ctx context.Context, id, workspaceKey, itemID string) (QueueItem, error) {
+	r, err := w.promptQueue(ctx, command{HuddleID: id, WorkspaceKey: workspaceKey, QueueItemID: itemID})
 	if err != nil {
 		return QueueItem{}, err
 	}
@@ -78,9 +78,9 @@ func (w *Worker) QueueItem(ctx context.Context, id, projectUUID, itemID string) 
 	return *r.QueueItem, nil
 }
 
-func (w *Worker) ChangeQueueItem(ctx context.Context, id, projectUUID, itemID string, version int, content string, send bool) (QueueSummary, string, error) {
+func (w *Worker) ChangeQueueItem(ctx context.Context, id, workspaceKey, itemID string, version int, content string, send bool) (QueueSummary, string, error) {
 	r, err := w.promptQueue(ctx, command{
-		HuddleID: id, ProjectUUID: projectUUID, QueueItemID: itemID, QueueVersion: version, Content: content, QueueSend: send,
+		HuddleID: id, WorkspaceKey: workspaceKey, QueueItemID: itemID, QueueVersion: version, Content: content, QueueSend: send,
 	})
 	if err != nil {
 		return QueueSummary{}, "", err
@@ -91,9 +91,9 @@ func (w *Worker) ChangeQueueItem(ctx context.Context, id, projectUUID, itemID st
 	return *r.Queue, r.SubmissionID, nil
 }
 
-func (w *Worker) RecallQueueItem(ctx context.Context, id, projectUUID, itemID string, version int, requestID string) (QueueSummary, error) {
+func (w *Worker) RecallQueueItem(ctx context.Context, id, workspaceKey, itemID string, version int, requestID string) (QueueSummary, error) {
 	r, err := w.promptQueue(ctx, command{
-		HuddleID: id, ProjectUUID: projectUUID, QueueItemID: itemID, QueueVersion: version, QueueRecall: true, RequestID: requestID,
+		HuddleID: id, WorkspaceKey: workspaceKey, QueueItemID: itemID, QueueVersion: version, QueueRecall: true, RequestID: requestID,
 	})
 	if err != nil {
 		return QueueSummary{}, err

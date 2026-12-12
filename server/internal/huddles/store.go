@@ -149,7 +149,7 @@ func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
 
 // ProjectRecoveryConfig serves only huddles the worker found to have admitted
 // work. Include soft-deleted rows: deletion does not interrupt an admitted run.
-func (s *Store) ProjectRecoveryConfig(ctx context.Context, projectUUID, uid string) (pidur.Config, error) {
+func (s *Store) ProjectRecoveryConfig(ctx context.Context, workspaceKey, uid string) (pidur.Config, error) {
 	var data string
 	var config pidur.Config
 	err := s.db.QueryRowContext(ctx, `SELECT config FROM huddles WHERE uid = ? AND lifecycle = 'started' AND config IS NOT NULL`, uid).Scan(&data)
@@ -159,7 +159,7 @@ func (s *Store) ProjectRecoveryConfig(ctx context.Context, projectUUID, uid stri
 	if err := json.Unmarshal([]byte(data), &config); err != nil {
 		return config, err
 	}
-	if config.ProjectUUID != projectUUID {
+	if config.WorkspaceKey() != workspaceKey {
 		return pidur.Config{}, errors.New("recovery config belongs to a different project")
 	}
 	return config, nil
@@ -333,8 +333,9 @@ func (s *Store) childCounts(ctx context.Context) (map[string]int, error) {
 
 func (s *Store) queueProjects(ctx context.Context) (map[string][]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT uid, json_extract(config, '$.project_uuid') FROM huddles
-		WHERE deleted_at IS NULL AND lifecycle = 'started' AND json_extract(config, '$.project_uuid') <> ''`)
+		SELECT uid, COALESCE(NULLIF(json_extract(config, '$.project_uuid'), ''),
+		                     NULLIF(json_extract(config, '$.directory_key'), '')) AS workspace_key
+		FROM huddles WHERE deleted_at IS NULL AND lifecycle = 'started' AND workspace_key IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}

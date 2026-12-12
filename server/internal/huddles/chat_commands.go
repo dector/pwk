@@ -277,22 +277,23 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	}
 	if cmd.queueMutation() {
 		queue, ok := h.engine.(promptQueueEngine)
-		if !ok || huddle.Config.ProjectUUID == "" {
+		workspaceKey := huddle.Config.WorkspaceKey()
+		if !ok || workspaceKey == "" {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Prompt queues require a V2 huddle"})
 			return
 		}
 		var submissionID string
 		if cmd.enqueues() {
-			_, submissionID, err = queue.PromptQueue(callCtx, uid, huddle.Config.ProjectUUID, cmd.RequestID, cmd.Content, cmd.Type == "enqueue_auto")
+			_, submissionID, err = queue.PromptQueue(callCtx, uid, workspaceKey, cmd.RequestID, cmd.Content, cmd.Type == "enqueue_auto")
 		} else if cmd.Type == "recall_queued" {
-			_, err = queue.RecallQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, cmd.RequestID)
+			_, err = queue.RecallQueueItem(callCtx, uid, workspaceKey, cmd.QueueItemID, cmd.QueueVersion, cmd.RequestID)
 		} else {
 			sendItem := cmd.Type == "send_queued"
 			content := cmd.Content
 			if sendItem {
 				content = ""
 			}
-			_, submissionID, err = queue.ChangeQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, content, sendItem)
+			_, submissionID, err = queue.ChangeQueueItem(callCtx, uid, workspaceKey, cmd.QueueItemID, cmd.QueueVersion, content, sendItem)
 		}
 		if err != nil {
 			send(engineError(cmd.RequestID, err))

@@ -120,7 +120,7 @@ func (h *handler) fork(w http.ResponseWriter, r *http.Request) {
 		var original Huddle
 		original, err = h.store.Get(ctx, source)
 		if err == nil {
-			if original.Lifecycle != "started" || original.Config == nil || !projectUUIDv4.MatchString(original.Config.ProjectUUID) {
+			if original.Lifecycle != "started" || original.Config == nil || original.Config.WorkspaceKey() == "" {
 				writeError(w, http.StatusConflict, "This huddle does not support forks")
 				return
 			}

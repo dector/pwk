@@ -304,14 +304,14 @@ func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview,
 	return w.HistoryPreviewForProject(ctx, id, "")
 }
 
-func (w *Worker) HistoryPreviewForProject(ctx context.Context, id, projectUUID string) (HistoryPreview, error) {
+func (w *Worker) HistoryPreviewForProject(ctx context.Context, id, workspaceKey string) (HistoryPreview, error) {
 	w.mu.Lock()
 	p, err := w.startLocked()
 	w.mu.Unlock()
 	if err != nil {
 		return HistoryPreview{}, err
 	}
-	r, err := w.call(ctx, p, command{Method: "history_preview", HuddleID: id, ProjectUUID: projectUUID})
+	r, err := w.call(ctx, p, command{Method: "history_preview", HuddleID: id, WorkspaceKey: workspaceKey})
 	if err != nil {
 		return HistoryPreview{}, err
 	}
