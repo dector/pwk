@@ -264,8 +264,13 @@ func (c *chatScreen) sidebarCountsLabel() string {
 	if c.huddle.Config.WorkspaceKey() != "" && c.queue.Count > 0 {
 		counts = append(counts, sidebarQueueLabel(c.queue.Count, c.queue.AutoAdvance))
 	}
-	if c.huddle.ChildCount > 0 {
-		counts = append(counts, "Subs "+strconv.Itoa(c.huddle.ChildCount))
+	if total := c.huddle.ChildCount; total > 0 {
+		if c.runningSubHuddles == nil {
+			counts = append(counts, "Subs "+strconv.Itoa(total))
+		} else {
+			running := min(*c.runningSubHuddles, total)
+			counts = append(counts, "Sub "+strconv.Itoa(running)+"·"+strconv.Itoa(total-running))
+		}
 	}
 	return strings.Join(counts, " · ")
 }

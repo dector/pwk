@@ -214,16 +214,17 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 	}
 	status := struct {
 		pidur.HuddleActivity
-		Attention   []string        `json:"needs_attention"`
-		QueueCounts *map[string]int `json:"queue_counts,omitempty"`
-		ChildCounts *map[string]int `json:"child_counts,omitempty"`
+		Attention          []string        `json:"needs_attention"`
+		QueueCounts        *map[string]int `json:"queue_counts,omitempty"`
+		ChildCounts        *map[string]int `json:"child_counts,omitempty"`
+		ChildRunningCounts *map[string]int `json:"child_running_counts,omitempty"`
 	}{HuddleActivity: h.engine.HuddleActivity(), Attention: attention}
 	if r.URL.Query().Get("children") == "true" {
-		counts, err := h.store.childCounts(r.Context())
+		total, running, err := h.store.childCounts(r.Context(), status.Working)
 		if err != nil {
 			slog.Debug("load sub-huddle counts", "error", err)
 		} else {
-			status.ChildCounts = &counts
+			status.ChildCounts, status.ChildRunningCounts = &total, &running
 		}
 	}
 	if engine, ok := h.engine.(interface {

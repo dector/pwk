@@ -60,6 +60,7 @@ type chatScreen struct {
 	queue             queueSummary
 	queueView         *queueView
 	subs              *chatSubHuddles
+	runningSubHuddles *int // nil until the activity endpoint supplies a count.
 	workers           []workerEntry
 	privateShell      []chatMessage // Never part of the server transcript or persisted by the TUI.
 	activity          string

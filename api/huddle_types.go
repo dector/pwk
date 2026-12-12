@@ -145,11 +145,12 @@ type ListHuddlesOptions struct {
 }
 
 type WorkingHuddles struct {
-	Working   []string       `json:"working"`
-	Failed    []string       `json:"failed"`
-	Attention []string       `json:"needs_attention"`
-	Queues    map[string]int `json:"queue_counts"`
-	Children  map[string]int `json:"child_counts"`
+	Working         []string       `json:"working"`
+	Failed          []string       `json:"failed"`
+	Attention       []string       `json:"needs_attention"`
+	Queues          map[string]int `json:"queue_counts"`
+	Children        map[string]int `json:"child_counts"`
+	RunningChildren map[string]int `json:"child_running_counts"`
 }
 
 type PutDraftRequest struct {

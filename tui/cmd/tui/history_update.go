@@ -17,6 +17,11 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 	if c := m.chat; c != nil {
 		if msg.children != nil {
 			c.huddle.ChildCount = msg.children[c.huddle.UID]
+			c.runningSubHuddles = nil
+			if msg.runningChildren != nil {
+				running := msg.runningChildren[c.huddle.UID]
+				c.runningSubHuddles = &running
+			}
 		}
 		return m, nextHistoryWorkingTick()
 	}

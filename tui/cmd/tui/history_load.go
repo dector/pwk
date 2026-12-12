@@ -109,12 +109,13 @@ func (m model) checkDraftHistories(huddles []huddle, drafts map[string]string) {
 type historyWorkingTick struct{}
 
 type historyWorkingLoaded struct {
-	huddles   map[string]bool
-	attention map[string]bool
-	failures  map[string]bool
-	queues    map[string]int
-	children  map[string]int
-	failed    bool
+	huddles         map[string]bool
+	attention       map[string]bool
+	failures        map[string]bool
+	queues          map[string]int
+	children        map[string]int
+	runningChildren map[string]int
+	failed          bool
 }
 
 func nextHistoryWorkingTick() tea.Cmd {
@@ -137,6 +138,9 @@ func (m model) fetchWorkingHuddles() tea.Cmd {
 		if status.Attention == nil { // Older servers only return the working IDs.
 			return historyWorkingLoaded{huddles: asSet(status.Working)}
 		}
-		return historyWorkingLoaded{huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed), queues: status.Queues, children: status.Children}
+		return historyWorkingLoaded{
+			huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed),
+			queues: status.Queues, children: status.Children, runningChildren: status.RunningChildren,
+		}
 	}
 }
