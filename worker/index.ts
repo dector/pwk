@@ -13,7 +13,7 @@ import { submitWithTone, ToneDoc } from "./tone.ts";
 import { snapshot, type RateLimitWindow } from "./state.ts";
 import { DelegationBridge } from "./delegation.ts";
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey, type Command, type Config } from "./protocol.ts";
-import { createWorkspaces, requireSameConfig, type Huddle, type Workspace, type WorkspaceTools } from "./workspace.ts";
+import { agentToolConfig, createWorkspaces, requireSameConfig, type Huddle, type Workspace, type WorkspaceTools } from "./workspace.ts";
 
 // stdout belongs exclusively to the private protocol, including dependency console calls.
 console.log = console.info = console.debug = (...args: unknown[]) => console.error(...args);
@@ -286,21 +286,31 @@ async function execute(command: Command): Promise<void> {
     if (!huddle) throw new CommandError("not_active", "Activate the huddle first");
     if (command.method === "configure") {
       const config = command.config!;
-      requireSameConfig(huddle, { ...config, model: huddle.config.model, thinking_level: huddle.config.thinking_level });
-      const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(command.huddleId, huddle, config, windows), huddle.provider);
+      const old = huddle.config;
+      const otherTools = (tools: string[]) => JSON.stringify(tools.filter((tool) => tool !== "worker"));
+      if (otherTools(config.tools) !== otherTools(old.tools)) {
+        throw new CommandError("configuration", "Only the worker tool can change after start");
+      }
+      requireSameConfig(huddle, { ...config, model: old.model, thinking_level: old.thinking_level, tools: old.tools });
+      const toolsChanged = config.tools.includes("worker") !== old.tools.includes("worker");
+      const toolsOnly = toolsChanged && config.model === old.model && config.thinking_level === old.thinking_level;
+      const discovered = toolsOnly ? undefined
+        : await discoverWorkerProvider(config, (windows) => observeRateLimits(command.huddleId, huddle, config, windows), huddle.provider);
       await huddle.conversation.commit(async (tx) => {
         const live = await tx.doc(LiveDoc, huddle.conversation.id);
         const inbox = await tx.doc(InboxDoc, huddle.conversation.id);
         if (live.run || live.compactions?.length || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
         await configureAgent(tx, huddle.conversation.id, {
-          model: { provider: huddle.provider, modelId: config.model },
-          thinkingLevel: config.thinking_level,
+          ...(toolsChanged ? agentToolConfig(huddle.workspace, config) : {}),
+          ...(toolsOnly ? {} : { model: { provider: huddle.provider, modelId: config.model }, thinkingLevel: config.thinking_level }),
         });
       }, context);
-      huddle.workspace.models.setProvider(discovered.provider);
-      if (config.model !== huddle.config.model) huddle.rateLimits = undefined;
+      if (discovered) {
+        huddle.workspace.models.setProvider(discovered.provider);
+        huddle.advertisedThinkingLevels = discovered.advertisedThinkingLevels;
+      }
+      if (config.model !== old.model) huddle.rateLimits = undefined;
       huddle.config = config;
-      huddle.advertisedThinkingLevels = discovered.advertisedThinkingLevels;
       await publish(command.huddleId, huddle);
       await emit({ id: command.id, ok: true });
       return;

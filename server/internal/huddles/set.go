@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -168,6 +169,26 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		}
 		next, err = selectMode(cmd.Content, old)
 		notice = "Mode: " + next.Mode
+	case "toggle_worker_tool":
+		if huddle.Lifecycle != "started" {
+			send(engineError(cmd.RequestID, &pidur.Error{Code: "not_started", Message: "Use /start before toggling the worker tool"}))
+			return
+		}
+		fields := strings.Fields(cmd.Content)
+		if len(fields) != 2 || (fields[1] != "+worker" && fields[1] != "-worker") {
+			send(engineError(cmd.RequestID, &pidur.Error{Code: "configuration", Message: "Usage: /t +worker or /t -worker"}))
+			return
+		}
+		next = old
+		if fields[1] == "+worker" {
+			if !slices.Contains(old.Tools, "worker") {
+				next.Tools = append(slices.Clone(old.Tools), "worker")
+			}
+			notice = "Worker tool enabled"
+		} else {
+			next.Tools = slices.DeleteFunc(slices.Clone(old.Tools), func(tool string) bool { return tool == "worker" })
+			notice = "Worker tool disabled"
+		}
 	default:
 		fields := strings.Fields(cmd.Content)
 		if len(fields) == 2 && fields[0] == "/set" && fields[1] == "default" {

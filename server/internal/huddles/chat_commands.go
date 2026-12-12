@@ -86,7 +86,10 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
 	}
 	if huddle.Lifecycle == "started" {
-		commands = append(commands, helpCommand{Command: "/worker <prompt>", Description: "Run a task in a sub-huddle and wait for its answer"})
+		commands = append(commands,
+			helpCommand{Command: "/worker <prompt>", Description: "Run a task in a sub-huddle and wait for its answer"},
+			helpCommand{Command: "/t +worker", Description: "Enable the model's worker tool while idle"},
+			helpCommand{Command: "/t -worker", Description: "Disable the model's worker tool while idle"})
 	}
 	if huddle.Lifecycle == "started" && huddle.Config != nil && slices.Contains(huddle.Config.Tools, "bash") {
 		commands = append(commands,
@@ -230,11 +233,16 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		return
 	}
 	if cmd.Type == "submit" {
-		if fields := strings.Fields(cmd.Content); len(fields) > 0 && fields[0] == "/mode" {
-			cmd.Type = "mode"
+		if fields := strings.Fields(cmd.Content); len(fields) > 0 {
+			switch fields[0] {
+			case "/mode":
+				cmd.Type = "mode"
+			case "/t":
+				cmd.Type = "toggle_worker_tool"
+			}
 		}
 	}
-	if cmd.Type == "set" || cmd.Type == "mode" || cmd.Type == "toggle_preset" {
+	if cmd.Type == "set" || cmd.Type == "mode" || cmd.Type == "toggle_preset" || cmd.Type == "toggle_worker_tool" {
 		h.setSettings(callCtx, uid, huddle, cmd, send)
 		return
 	}

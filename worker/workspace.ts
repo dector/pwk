@@ -42,6 +42,13 @@ export type Huddle = {
   advertisedThinkingLevels: ModelThinkingLevel[];
 };
 
+export function agentToolConfig({ workerTools }: Workspace, config: Config) {
+  return {
+    extensions: config.tools.length ? [workerTools] : [],
+    tools: workerTools.tools.filter((tool) => config.tools.includes(tool.name)),
+  };
+}
+
 export function requireSameConfig(huddle: Huddle, config: Config): void {
   if (JSON.stringify(huddle.config) !== JSON.stringify(config)) throw new CommandError("configuration", "Huddle config differs from active config");
 }
@@ -108,12 +115,12 @@ export function createWorkspaces({
   // Durable checkpoints reference this stable, per-huddle provider identity.
   const providerKey = (id: string, config: Config) => workspaceKey(config) ? `pwk:${id}` : config.provider;
 
-  function agentConfig({ workerTools }: Workspace, config: Config, provider: string) {
+  function agentConfig(workspace: Workspace, config: Config, provider: string) {
     return {
       model: { provider, modelId: config.model },
       thinkingLevel: config.thinking_level,
-      extensions: config.tools.length ? [workerTools] : [],
-      tools: workerTools.tools.filter((tool) => config.tools.includes(tool.name)), cwd: config.cwd,
+      ...agentToolConfig(workspace, config),
+      cwd: config.cwd,
       // Empty means no custom prompt, not an empty tagged section.
       instructions: config.system_prompt || null,
     };
