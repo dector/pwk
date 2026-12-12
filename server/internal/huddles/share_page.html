@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · PWK</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #111318; --panel: #191c24; --border: #343a48;
+  --text: #e6e9f0; --muted: #a6aebf; --accent: #9dc0ff; --user: #9cdeca;
+  --match: #f1c877;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0 auto; max-width: 56rem; padding: 1.25rem 1rem 3rem;
+  background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif;
+}
+h1 { margin: 0 0 .35rem; font-size: clamp(1.4rem, 3vw, 2rem); overflow-wrap: anywhere; }
+h2 { font-size: 1rem; margin: 1rem 0 .45rem; }
+small, time, .metadata { color: var(--muted); font-size: .8rem; }
+.metadata { margin: 0 0 .85rem; display: flex; flex-wrap: wrap; gap: .15rem 1rem; overflow-wrap: anywhere; }
+a { color: var(--accent); text-underline-offset: .17em; }
+a:hover, summary:hover { color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.toolbar {
+  position: sticky; top: 0; z-index: 1; background: var(--bg);
+  padding: .5rem 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+.nav-row, form { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; }
+.nav-row + .nav-row { margin-top: .35rem; }
+form { margin: 0; gap: .35rem; }
+input, button {
+  border: 1px solid var(--border); border-radius: .3rem; padding: .22rem .45rem;
+  background: var(--panel); color: var(--text); font: inherit; font-size: .85rem;
+}
+input[type="number"] { width: 5.5rem; }
+input[type="search"] { width: min(15rem, 60vw); }
+button:not(:disabled) { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { color: var(--muted); opacity: .65; }
+#search-status { color: var(--muted); min-width: 11ch; font-size: .8rem; }
+.card {
+  margin: .4rem 0; padding: .5rem .7rem; border: 1px solid var(--border);
+  border-radius: .4rem; background: var(--panel); scroll-margin-top: 7rem;
+}
+.card:target { border-color: var(--accent); }
+.card.current-match { outline: 2px solid var(--match); outline-offset: 1px; }
+.message-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .55rem; }
+.message-header time { margin-inline-start: auto; }
+.user { color: var(--user); }
+.assistant { color: var(--accent); }
+.permalink { color: var(--muted); font: .85rem ui-monospace, monospace; }
+pre {
+  margin: .3rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: .9rem/1.5 ui-monospace, monospace;
+}
+summary { cursor: pointer; overflow-wrap: anywhere; }
+#instructions { margin-top: .6rem; }
+@media (max-width: 38rem) { .card { scroll-margin-top: 11rem; } }
+@media (max-height: 28rem), (max-width: 24rem) {
+  .toolbar { position: static; }
+  .card { scroll-margin-top: .75rem; }
+}
+</style>
+</head>
+<body>
+<header id="top">
+  <h1>{{.Title}}</h1>
+  <p class="metadata">
+    {{if .Model}}<span>Model: {{.Model}}</span>{{end}}
+    <span>Created: {{timestamp .CreatedAt}}</span><span>Updated: {{timestamp .UpdatedAt}}</span>
+  </p>
+</header>
+<nav class="toolbar" aria-label="Report navigation">
+  <div class="nav-row">
+    <a href="#top">Top</a><a href="#instructions">Instructions</a>
+    {{if .MessageCount}}
+    <a href="#message-1">First</a><a href="#message-{{.MessageCount}}">Last</a>
+    <form id="jump" hidden>
+      <input id="jump-number" type="number" min="1" max="{{.MessageCount}}" step="1" required placeholder="#" aria-label="Message number">
+      <button type="submit">Jump</button>
+    </form>
+    {{end}}
+  </div>
+  <div class="nav-row" id="search-controls" hidden>
+    <form id="report-search" role="search">
+      <input id="search-query" type="search" placeholder="Search report" aria-label="Search report" autocomplete="off">
+      <button id="search-previous" type="button" disabled>Prev</button>
+      <button id="search-next" type="submit" disabled>Next</button>
+    </form>
+    <span id="search-status" role="status"></span>
+  </div>
+</nav>
+<main>
+  <article class="card" id="instructions" data-searchable>
+    <details><summary>Stored huddle instructions</summary>
+      {{if .Instructions}}<pre>{{.Instructions}}</pre>{{else}}<p>No stored huddle instructions.</p>{{end}}
+    </details>
+  </article>
+  <h2>Transcript</h2>
+  {{range .Entries}}
+  <article class="card"{{if .Number}} id="message-{{.Number}}" tabindex="-1"{{end}} data-searchable>
+    {{if or (eq .Role "tool-call") (eq .Role "tool-result")}}
+    <details><summary>{{label .TranscriptEntry}}{{if .Timestamp}} · <time>{{timestamp (entryTime .Timestamp)}}</time>{{end}}</summary>
+      {{if .CallID}}<small>Call ID: {{.CallID}}</small>{{end}}<pre>{{.Text}}</pre>
+    </details>
+    {{else}}
+    <header class="message-header">
+      {{if .Number}}<a class="permalink" href="#message-{{.Number}}" aria-label="Message {{.Number}} permalink">#{{.Number}}</a>{{end}}
+      <strong class="{{.Role}}">{{label .TranscriptEntry}}</strong>
+      {{if .Timestamp}}<time>{{timestamp (entryTime .Timestamp)}}</time>{{end}}
+    </header>
+    <pre>{{.Text}}</pre>
+    {{end}}
+  </article>
+  {{else}}<p>No saved messages.</p>{{end}}
+</main>
+<script>{{script}}</script>
+</body>
+</html>

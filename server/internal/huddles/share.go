@@ -3,7 +3,10 @@ package huddles
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	_ "embed"
+	"encoding/base64"
 	"errors"
 	"html/template"
 	"log/slog"
@@ -69,7 +72,7 @@ func writeShareStatus(w http.ResponseWriter, token string, err error) {
 
 func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reader sharedTranscriptReader) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", sharedPageCSP)
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
@@ -89,18 +92,14 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 		http.Error(w, "Could not load shared huddle", http.StatusInternalServerError)
 		return
 	}
-	page := struct {
-		Title, Model, Instructions string
-		CreatedAt, UpdatedAt       time.Time
-		Entries                    []pidur.TranscriptEntry
-	}{Title: h.Title, CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt}
+	page := sharedPageData{Title: h.Title, CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt}
 	var workspaceKey string
 	if h.Config != nil {
 		workspaceKey = h.Config.WorkspaceKey()
 		page.Model, page.Instructions = h.Config.Model, h.Config.SystemPrompt
 	}
 	if h.Lifecycle == "started" && r.Method != http.MethodHead {
-		page.Entries, err = reader.SharedTranscript(ctx, h.UID, workspaceKey)
+		entries, err := reader.SharedTranscript(ctx, h.UID, workspaceKey)
 		if err != nil {
 			var engineErr *pidur.Error
 			if errors.As(err, &engineErr) && engineErr.Code == "transcript_too_large" {
@@ -123,6 +122,7 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 			http.Error(w, "Could not verify shared link", http.StatusInternalServerError)
 			return
 		}
+		page.setTranscript(entries)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method == http.MethodHead {
@@ -133,7 +133,44 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 	}
 }
 
+type sharedPageEntry struct {
+	pidur.TranscriptEntry
+	Number int // Only displayed user and assistant messages receive a number.
+}
+
+type sharedPageData struct {
+	Title, Model, Instructions string
+	CreatedAt, UpdatedAt       time.Time
+	Entries                    []sharedPageEntry
+	MessageCount               int
+}
+
+func (p *sharedPageData) setTranscript(entries []pidur.TranscriptEntry) {
+	p.Entries = make([]sharedPageEntry, 0, len(entries))
+	for _, entry := range entries {
+		row := sharedPageEntry{TranscriptEntry: entry}
+		if entry.Role == "user" || entry.Role == "assistant" {
+			p.MessageCount++
+			row.Number = p.MessageCount
+		}
+		p.Entries = append(p.Entries, row)
+	}
+}
+
+//go:embed share_page.html
+var sharedPageHTML string
+
+//go:embed share_page.js
+var sharedPageScript string
+
+// Only the embedded script is allowed; the report loads no external resources.
+var sharedPageCSP = func() string {
+	hash := sha256.Sum256([]byte(sharedPageScript))
+	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(hash[:]) + "'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+}()
+
 var sharedPage = template.Must(template.New("share").Funcs(template.FuncMap{
+	"script":    func() template.JS { return template.JS(sharedPageScript) },
 	"timestamp": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"entryTime": func(ms int64) time.Time { return time.UnixMilli(ms) },
 	"label": func(entry pidur.TranscriptEntry) string {
@@ -154,39 +191,4 @@ var sharedPage = template.Must(template.New("share").Funcs(template.FuncMap{
 		}
 		return "Message"
 	},
-}).Parse(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · PWK</title>
-<style>
-:root { color-scheme: light dark; }
-body { font: 1rem/1.55 system-ui, sans-serif; max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }
-article { border: 1px solid GrayText; border-radius: .5rem; margin: .75rem 0; padding: .75rem 1rem; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-small { color: GrayText; }
-summary { cursor: pointer; }
-</style>
-</head>
-<body>
-<header>
-<h1>{{.Title}}</h1>
-<p>{{if .Model}}Model: {{.Model}}<br>{{end}}Created: {{timestamp .CreatedAt}}<br>Updated: {{timestamp .UpdatedAt}}</p>
-</header>
-<main>
-<article><details><summary>Stored huddle instructions</summary>
-{{if .Instructions}}<pre>{{.Instructions}}</pre>{{else}}<p>No stored huddle instructions.</p>{{end}}
-</details></article>
-<h2>Transcript</h2>
-{{range .Entries}}
-<article>
-{{if .Timestamp}}<small>{{timestamp (entryTime .Timestamp)}}</small>{{end}}
-{{if or (eq .Role "tool-call") (eq .Role "tool-result")}}
-<details><summary>{{label .}}</summary>{{if .CallID}}<small>Call ID: {{.CallID}}</small>{{end}}<pre>{{.Text}}</pre></details>
-{{else}}<div><strong>{{label .}}</strong></div><pre>{{.Text}}</pre>{{end}}
-</article>
-{{else}}<p>No saved messages.</p>{{end}}
-</main>
-</body>
-</html>`))
+}).Parse(sharedPageHTML))
