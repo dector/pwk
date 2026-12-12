@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,8 +19,8 @@ var blackoutMenu = chatPaletteLevel{items: []chatAction{
 
 var blackoutBackground = ansi.RGBColor{R: 7, G: 8, B: 11}
 
-var blackoutTitleColor = ansi.RGBColor{R: 104, G: 104, B: 110}
-var blackoutPathColor = ansi.RGBColor{R: 76, G: 76, B: 82}
+var blackoutPrimaryColor = ansi.RGBColor{R: 104, G: 104, B: 110}
+var blackoutSecondaryColor = ansi.RGBColor{R: 76, G: 76, B: 82}
 
 var blackoutBird = fantail.NewSleepRenderer(blackoutBackground)
 
@@ -81,15 +83,24 @@ func (m model) blackoutView() tea.View {
 		if title == "" {
 			title = "Untitled huddle"
 		}
-		path := plain(m.chat.huddle.CWD)
-		if pathWidth := textWidth.StringWidth(path); pathWidth > width {
-			// If the cut lands inside a wide glyph, move it past that glyph.
-			room := width - textWidth.StringWidth("…")
-			for drop := pathWidth - room; ; drop++ {
-				suffix := textWidth.TruncateLeft(path, drop, "")
-				if textWidth.StringWidth(suffix) <= room {
-					path = "…" + suffix
-					break
+		var project string
+		if config := m.chat.huddle.Config; config != nil {
+			project = strings.TrimSpace(plain(config.ProjectName))
+		}
+		primary, secondary := textWidth.Truncate(title, width, "…"), ""
+		if project != "" {
+			primary, secondary = textWidth.Truncate(project, width, "…"), primary
+		} else {
+			secondary = plain(blackoutHomePath(m.chat.huddle.CWD))
+			if pathWidth := textWidth.StringWidth(secondary); pathWidth > width {
+				// If the cut lands inside a wide glyph, move it past that glyph.
+				room := width - textWidth.StringWidth("…")
+				for drop := pathWidth - room; ; drop++ {
+					suffix := textWidth.TruncateLeft(secondary, drop, "")
+					if textWidth.StringWidth(suffix) <= room {
+						secondary = "…" + suffix
+						break
+					}
 				}
 			}
 		}
@@ -100,8 +111,8 @@ func (m model) blackoutView() tea.View {
 			text string
 			fg   ansi.RGBColor
 		}{
-			{textWidth.Truncate(title, width, "…"), blackoutTitleColor},
-			{path, blackoutPathColor},
+			{primary, blackoutPrimaryColor},
+			{secondary, blackoutSecondaryColor},
 		} {
 			y := labelTop + i
 			w := textWidth.StringWidth(label.text)
@@ -127,4 +138,20 @@ func (m model) blackoutView() tea.View {
 	view.ForegroundColor = ansi.RGBColor{R: 175, G: 175, B: 175}
 	view.KeyboardEnhancements.ReportEventTypes = true
 	return view
+}
+
+func blackoutHomePath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	home = filepath.Clean(home)
+	if path == home {
+		return "~"
+	}
+	sep := string(filepath.Separator)
+	if suffix, ok := strings.CutPrefix(path, strings.TrimSuffix(home, sep)+sep); ok {
+		return "~" + sep + suffix
+	}
+	return path
 }
