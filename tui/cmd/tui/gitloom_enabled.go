@@ -54,7 +54,7 @@ func (m *model) openHistoryGitloom(h huddle) tea.Cmd {
 		ctx, cancel := context.WithTimeout(v.ctx, 2*time.Second)
 		defer cancel()
 		results, err := client.CheckCapabilities(ctx, []string{pwkapi.CapabilitySameBoot}, bootID)
-		return gitloomPushChecked(err == nil && results[pwkapi.CapabilitySameBoot])
+		return gitloomSameBootChecked(err == nil && results[pwkapi.CapabilitySameBoot])
 	})
 }
 
@@ -64,7 +64,7 @@ func (m *model) newGitloomView(owner *chatScreen, h huddle) *gitloomView {
 	return m.gitloom
 }
 
-func (m *model) finishGitloomOpen(push bool) tea.Cmd {
+func (m *model) finishGitloomOpen(sameBoot bool) tea.Cmd {
 	v := m.gitloom
 	cwd := v.cwd
 	fail := func(err error) tea.Cmd {
@@ -96,7 +96,17 @@ func (m *model) finishGitloomOpen(push bool) tea.Cmd {
 	dir.Close()
 
 	child, err := gitloom.NewWithContext(v.ctx, vcp.Git{
-		Backend: vcp.Local{Path: cwd, Operations: &vcp.GitOperations{Push: push}},
+		Backend: vcp.Local{
+			Path:     cwd,
+			ReadOnly: !sameBoot,
+			Operations: &vcp.GitOperations{
+				Stage:  true,
+				Commit: true,
+				Stash:  true,
+				Push:   true,
+				Pull:   true,
+			},
+		},
 	})
 	if err != nil {
 		return fail(err)

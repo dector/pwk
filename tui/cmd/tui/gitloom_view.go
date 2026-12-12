@@ -29,7 +29,7 @@ type gitloomResult struct {
 	msg  tea.Msg
 }
 
-type gitloomPushChecked bool
+type gitloomSameBootChecked bool
 
 func (v *gitloomView) matches(m model) bool {
 	if c := m.chat; c != nil {

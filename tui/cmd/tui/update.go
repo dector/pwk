@@ -17,8 +17,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.gitloom == nil || msg.view != m.gitloom {
 			return m, nil
 		}
-		if push, ok := msg.msg.(gitloomPushChecked); ok && msg.view.child == nil {
-			cmd := m.finishGitloomOpen(bool(push))
+		if sameBoot, ok := msg.msg.(gitloomSameBootChecked); ok && msg.view.child == nil {
+			cmd := m.finishGitloomOpen(bool(sameBoot))
 			return m, cmd
 		}
 		if msg.view.closeRequested == nil || !msg.view.closeRequested(msg.msg) {
