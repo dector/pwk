@@ -106,7 +106,7 @@ func TestChatComposerDeleteShortcuts(t *testing.T) {
 		cursor, wantCursor int
 	}{
 		{"kill to line end", "first\n界tail\nlast", "first\n界\nlast", 'k', 7, 7},
-		{"keep the newline", "one\ntwo", "one\ntwo", 'k', 3, 3},
+		{"delete newline at line end", "one\ntwo", "onetwo", 'k', 3, 3},
 		{"delete word prefix", "one 界界tail", "one tail", 'w', 6, 4},
 		{"skip trailing whitespace", "one 界界\u2003 rest", "one rest", 'w', 8, 4},
 		{"start of draft", "one", "one", 'w', 0, 0},
