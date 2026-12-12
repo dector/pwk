@@ -46,7 +46,8 @@
   updateSearch();
 
   function revealInstructions() {
-    if (location.hash === '#instructions') document.querySelector('#instructions details').open = true;
+    const instructions = document.querySelector('#instructions details');
+    if (instructions && location.hash === '#instructions') instructions.open = true;
   }
 
   window.addEventListener('hashchange', revealInstructions);

@@ -198,16 +198,9 @@ var sharedPage = template.Must(template.New("share").Funcs(template.FuncMap{
 		case "user":
 			return "User"
 		case "assistant":
-			return "Assistant"
+			return "Agent"
 		case "shell":
 			return "Shell"
-		case "tool-call":
-			return "Tool call: " + entry.Tool
-		case "tool-result":
-			if entry.IsError {
-				return "Tool error: " + entry.Tool
-			}
-			return "Tool result: " + entry.Tool
 		}
 		return "Message"
 	},
