@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -90,7 +91,19 @@ func (m model) needsDraftHistory(uid string) bool {
 	return false
 }
 
+func (m model) activeHistoryPriority(h huddle) int {
+	switch {
+	case m.failedHuddles[h.UID]:
+		return 0
+	case h.NeedsAttention:
+		return 1
+	default: // Drafts that don't need attention.
+		return 2
+	}
+}
+
 func (m model) visibleHistoryHuddles() []huddle {
+	active := m.inActiveView()
 	var visible []huddle
 	for _, h := range m.historyCandidates {
 		hasDraft := strings.TrimSpace(m.historyDraftText(h.UID)) != ""
@@ -101,9 +114,17 @@ func (m model) visibleHistoryHuddles() []huddle {
 		} else if hasDraft && h.withoutMessages() && !m.includeDraftOnly {
 			continue
 		}
-		if !m.inActiveView() || h.NeedsAttention || hasDraft {
+		if !active || m.failedHuddles[h.UID] || h.NeedsAttention || hasDraft {
 			visible = append(visible, h)
 		}
+	}
+	if active {
+		slices.SortStableFunc(visible, func(a, b huddle) int {
+			if priority := m.activeHistoryPriority(a) - m.activeHistoryPriority(b); priority != 0 {
+				return priority
+			}
+			return b.UpdatedAt.Compare(a.UpdatedAt)
+		})
 	}
 	return visible
 }

@@ -42,9 +42,9 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 				huddles[i].NeedsAttention = msg.attention[huddles[i].UID]
 			}
 		}
-		if m.err == nil && !m.loading && m.inActiveView() {
-			selectionChanged = m.applyHistoryFilter()
-		}
+	}
+	if m.err == nil && !m.loading && m.inActiveView() {
+		selectionChanged = m.applyHistoryFilter()
 	}
 	var refresh tea.Cmd
 	if m.chat == nil && !m.loading && !m.draftRecovery {
