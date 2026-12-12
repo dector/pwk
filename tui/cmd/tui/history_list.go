@@ -147,8 +147,8 @@ func historyListRow(s *screen, width int, text, path, stamp string, selected, de
 	counts := countBadge(historyQueueIcon, queued) + countBadge(historyChildrenIcon, children)
 	text = ansi.Truncate(text, textWidth, "…")
 	pathSuffix := ""
-	if room := textWidth - ansi.StringWidth(text) - len(" ()"); path != "" && room >= 2 {
-		pathSuffix = " (" + ansi.Truncate(path, room, "…") + ")"
+	if room := textWidth - ansi.StringWidth(text) - 1; path != "" && room >= 2 {
+		pathSuffix = " " + ansi.Truncate(path, room, "…")
 	}
 	gap := ""
 	if stamp != "" || (selected && s.styled) {

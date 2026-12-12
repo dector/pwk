@@ -11,18 +11,22 @@ import (
 )
 
 const (
-	historyColumnGap = 5
-	historyEntryGap  = 1
+	historyColumnGap     = 5
+	historyEntryGap      = 1
+	historyBrandGap      = "  "
+	historyWordmarkWidth = len("/pwk")
 )
 
 type historyLayout struct {
-	listWidth   int
-	headerRows  int
-	bodyRows    int
-	previewRows int
-	entryRows   int
-	largeLogo   bool
-	showMotto   bool
+	listWidth     int
+	headerRows    int
+	bodyRows      int
+	previewRows   int
+	entryRows     int
+	largeLogo     bool
+	showMotto     bool
+	projectName   string
+	logoTextStart int // Nonzero when the wordmark and project name sit beside a left-aligned logo.
 }
 
 func (m model) historyLayout() historyLayout {
@@ -30,6 +34,10 @@ func (m model) historyLayout() historyLayout {
 	wide := m.width >= 76 && m.height >= 8
 	if wide {
 		l.listWidth = min(50, m.width*2/5)
+	}
+	if m.inCurrentHistory() && !m.showAllRepos && !m.showActiveOnly &&
+		!m.draftsOnly && !m.includeDraftOnly && !m.headlessOnly && !m.showHeadless {
+		l.projectName = m.localProjectName
 	}
 	if m.height != 1 {
 		l.headerRows = 1
@@ -43,6 +51,13 @@ func (m model) historyLayout() historyLayout {
 		l.largeLogo = m.kittyLogo && mainPageGraphic.fits(l.listWidth, m.height-l.headerRows-2)
 		if l.largeLogo {
 			l.headerRows += mainPageGraphic.rows - 1
+			start := mainPageGraphic.cols + len(historyBrandGap)
+			if l.projectName != "" && l.listWidth > start+historyWordmarkWidth+len(historyBrandGap) {
+				l.logoTextStart = start
+				if l.showMotto {
+					l.headerRows-- // The motto shares the last logo row.
+				}
+			}
 		}
 	}
 	l.bodyRows = max(1, m.height-l.headerRows-2)
@@ -139,60 +154,76 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 			}
 		}
 	}
-	center := func(line string) string {
+	center := func(line string, width int) string {
 		if line == "" {
 			return ""
 		}
-		line = ansi.Truncate(line, l.listWidth, "…")
-		return strings.Repeat(" ", max(0, l.listWidth-ansi.StringWidth(line))/2) + line
-	}
-	project := ""
-	if m.inCurrentHistory() && !m.showAllRepos && !m.showActiveOnly &&
-		!m.draftsOnly && !m.includeDraftOnly && !m.headlessOnly && !m.showHeadless {
-		project = m.localProjectName
+		line = ansi.Truncate(line, width, "…")
+		return strings.Repeat(" ", max(0, width-ansi.StringWidth(line))/2) + line
 	}
 	projectLabel := func(room int) string {
-		const gap = 2
-		if project == "" || room <= gap {
+		if l.projectName == "" || room <= len(historyBrandGap) {
 			return ""
 		}
-		name := ansi.Truncate(project, room-gap, "…")
+		name := ansi.Truncate(l.projectName, room-len(historyBrandGap), "…")
 		return strings.Repeat(" ", room-ansi.StringWidth(name)) + s.muted(name)
 	}
+	firstRowWidth := l.listWidth
+	if l.listWidth == m.width {
+		if address := historyServerLabel(m.serverURL); address != "" {
+			firstRowWidth -= ansi.StringWidth(address) + 2
+		}
+	}
 	var header []string
+	mottoStart, mottoEnd := 0, l.listWidth
 	title := s.slashedWordmark()
 	if l.largeLogo {
-		const gap = "  "
-		groupWidth := mainPageGraphic.cols + len(gap) + ansi.StringWidth(title)
-		label := projectLabel(l.listWidth - groupWidth)
-		indent := ""
-		if label == "" {
-			indent = strings.Repeat(" ", (l.listWidth-groupWidth)/2)
+		groupWidth := mainPageGraphic.cols + len(historyBrandGap) + historyWordmarkWidth
+		if l.logoTextStart != 0 {
+			label := projectLabel(firstRowWidth - groupWidth)
+			if label == "" {
+				label = projectLabel(l.listWidth - groupWidth)
+			}
+			header = mainPageGraphic.slotRows(s, "", m.kittyMainLogoReady, m.kittyLogoFailed)
+			header[0] += historyBrandGap + title + label
+			mottoStart = l.logoTextStart
+		} else {
+			indent := strings.Repeat(" ", (l.listWidth-groupWidth)/2)
+			header = mainPageGraphic.slotRows(s, indent, m.kittyMainLogoReady, m.kittyLogoFailed)
+			header[len(header)/2] += historyBrandGap + title
 		}
-		header = mainPageGraphic.slotRows(s, indent, m.kittyMainLogoReady, m.kittyLogoFailed)
-		header[len(header)/2] += gap + title + label
 	} else {
-		title = s.brandPurple("✧") + " " + title
+		const logo = "✧"
+		title = s.brandPurple(logo) + " " + title
 		if l.headerRows == 1 && detail != "" {
 			title += s.muted(" · " + detail)
 		}
-		width := l.listWidth
-		if width == m.width {
-			if address := historyServerLabel(m.serverURL); address != "" {
-				width -= ansi.StringWidth(address) + 2
-			}
-		}
-		if label := projectLabel(width - ansi.StringWidth(title)); label != "" {
+		if label := projectLabel(firstRowWidth - ansi.StringWidth(title)); label != "" {
 			header = append(header, title+label)
+			mottoStart, mottoEnd = ansi.StringWidth(logo)+1, firstRowWidth
 		} else {
-			header = append(header, center(title))
+			header = append(header, center(title, l.listWidth))
 		}
 	}
 	if l.showMotto {
-		header = append(header, center(s.mottoColor(m.historyMotto)))
+		width := mottoEnd - mottoStart
+		if l.logoTextStart != 0 {
+			lines := strings.Split(ansi.Wrap(m.historyMotto, width, ""), "\n")
+			if len(lines) > 2 {
+				lines = lines[:2]
+				lines[1] = ansi.Truncate(lines[1]+"…", width, "…")
+			}
+			styled := strings.Split(s.rainbowMotto(strings.Join(lines, "\n")), "\n")
+			for i, line := range styled {
+				header[len(header)-len(styled)+i] += historyBrandGap + center(line, width)
+			}
+		} else {
+			motto := center(s.rainbowMotto(ansi.Truncate(m.historyMotto, width, "…")), width)
+			header = append(header, strings.Repeat(" ", mottoStart)+motto)
+		}
 	}
 	if len(header) < l.headerRows {
-		header = append(header, center(s.muted(detail)))
+		header = append(header, center(s.muted(detail), l.listWidth))
 	}
 	return header
 }

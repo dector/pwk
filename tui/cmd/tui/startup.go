@@ -2,6 +2,7 @@ package main
 
 import (
 	"math/rand/v2"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -155,6 +156,37 @@ func (s *screen) slashedWordmark() string {
 
 func (s *screen) mottoColor(text string) string {
 	return s.brandColor(text, 0xa9, 0x9a, 0xc2)
+}
+
+func (s *screen) rainbowMotto(text string) string {
+	if !s.styled || text == "" {
+		return text
+	}
+	stops := [...][3]uint8{
+		{0xff, 0x9a, 0x9e}, // coral
+		{0xff, 0xd5, 0x8a}, // gold
+		{0x9a, 0xe6, 0xbd}, // mint
+		{0x97, 0xc6, 0xff}, // blue
+		{0xc9, 0xae, 0xff}, // violet
+	}
+	letters := []rune(text)
+	span := max(1, len(letters)-strings.Count(text, "\n")-1)
+	var styled strings.Builder
+	position := 0
+	for _, letter := range letters {
+		if letter == '\n' {
+			styled.WriteByte('\n')
+			continue
+		}
+		stop := min(position/span, len(stops)-2)
+		offset := position - stop*span
+		mix := func(channel int) uint8 {
+			return uint8((int(stops[stop][channel])*(span-offset) + int(stops[stop+1][channel])*offset) / span)
+		}
+		styled.WriteString(s.brandColor(string(letter), mix(0), mix(1), mix(2)))
+		position += len(stops) - 1
+	}
+	return styled.String()
 }
 
 func (m model) startupBanner(s *screen, width, room int) []string {
