@@ -91,7 +91,10 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	}
 	c.huddle = s
 	c.composerSize = composerNormal
-	c.vimNormalMode, c.vimGReady = false, false
+	if s.Archived {
+		c.vimNormalMode = false
+	}
+	c.vimGReady = false
 	m.chat = c
 	// Fall back to uploading here if the terminal didn't answer the
 	// startup keyboard query.
