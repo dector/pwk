@@ -34,6 +34,8 @@ type chatScreen struct {
 	draftDirty        bool // The most recent edit has not been backed up.
 	draftSync         draftSyncState
 	draftReview       *draftReview
+	recentDialog      *recentHuddleDialog
+	attentionJump     *attentionJumpRequest
 	recoveryCopy      *string
 	cursor            int
 	scroll            int // Offset from the bottom of the transcript.

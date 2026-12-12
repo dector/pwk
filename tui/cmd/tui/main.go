@@ -61,6 +61,8 @@ type model struct {
 	selected           int
 	selectUID          string
 	chat               *chatScreen
+	recentHuddles      []string
+	attentionQueue     []string
 	gitloom            *gitloomView
 	gitloomNotice      string
 	blackout           blackoutState

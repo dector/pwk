@@ -36,6 +36,16 @@ func (c *chatScreen) scrollBy(lines int) {
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
 	stroke := key.Keystroke()
+	attentionKey := isAttentionJumpKey(stroke)
+	if !attentionKey {
+		c.cancelAttentionJump()
+	}
+	if c.recentDialog != nil {
+		if attentionKey && !key.IsRepeat {
+			return m, m.jumpToAttention()
+		}
+		return m.updateRecentHuddles(key)
+	}
 	if c.vimGReady && stroke != "g" {
 		c.vimGReady = false
 	}
@@ -93,6 +103,16 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, c.tapInterrupt()
 	}
 	if m.handleShortcutKey(key) {
+		return m, nil
+	}
+	if stroke == "alt+i" || attentionKey {
+		if key.IsRepeat {
+			return m, nil
+		}
+		if attentionKey {
+			return m, m.jumpToAttention()
+		}
+		c.recentDialog = &recentHuddleDialog{}
 		return m, nil
 	}
 	if c.queueView != nil {

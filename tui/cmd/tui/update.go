@@ -84,8 +84,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasBusy := c.composerBusy()
 	var before string
 	var beforeTone chatTone
+	var beforePending *command
 	if c != nil {
-		before, beforeTone = c.draft, c.toneSelection
+		before, beforeTone, beforePending = c.draft, c.toneSelection, c.pending
 	}
 	next, cmd := m.update(msg)
 	if c != nil && c.draft != before {
@@ -99,6 +100,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if updated.gitloom != nil && !updated.gitloom.matches(updated) {
 			updated.closeGitloom()
+		}
+		if c != nil {
+			switch msg.(type) {
+			case tea.KeyPressMsg, tea.PasteMsg:
+				if c.draft != before || c.pending != beforePending && c.sendingPrompt() {
+					updated.recordHuddleInteraction(c)
+				}
+			}
 		}
 		// Compare around the whole update so paste, commands, and server
 		// acknowledgements are persisted just like keyboard edits.
@@ -222,6 +231,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nextHistoryWorkingTick()
 	case historyWorkingLoaded:
 		return m.updateHistoryWorking(msg)
+	case attentionJumpLoaded:
+		return m.finishAttentionJump(msg)
 	case historyPreviewLoaded:
 		if msg.request == m.preview.request && m.preview.cancel != nil {
 			refreshing := m.preview.refreshing
@@ -385,7 +396,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.rename.insertText(msg.Content)
 			}
 		} else if m.chat != nil {
-			if m.chat.subs != nil || m.chat.filePicker != nil {
+			m.chat.cancelAttentionJump()
+			if m.chat.recentDialog != nil || m.chat.subs != nil || m.chat.filePicker != nil {
 				return m, nil
 			}
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
@@ -471,6 +483,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case huddlesLoaded:
 		return m.updateHuddlesLoaded(msg)
 	case tea.MouseClickMsg:
+		if m.chat != nil {
+			m.chat.cancelAttentionJump()
+			if m.chat.recentDialog != nil {
+				return m, nil
+			}
+		}
 		if m.chat != nil && m.rename == nil && m.chat.subs == nil && m.chat.filePicker == nil {
 			m.chat.interruptUntil, m.chat.steerUntil = time.Time{}, time.Time{}
 			if q := m.chat.queueView; q == nil || q.edit == nil {
@@ -478,6 +496,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.MouseWheelMsg:
+		if m.chat != nil && m.chat.recentDialog != nil {
+			return m, nil
+		}
 		if m.chat != nil && !m.chat.timeline && m.rename == nil && m.chat.palette == nil && m.chat.filePicker == nil && !m.chat.sidebarDialog {
 			delta := 0
 			switch msg.Button {

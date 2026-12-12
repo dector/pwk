@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/dector/pwk/api"
+)
+
+const recentHuddleLimit = 10
+
+type recentHuddleDialog struct{ selected int }
+
+func (c *chatScreen) sendingPrompt() bool {
+	if c.pending == nil {
+		return false
+	}
+	switch c.pending.Type {
+	case "submit", "steer", "send_queued", "enqueue_auto", "worker":
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *model) recordHuddleInteraction(c *chatScreen) {
+	uid := c.huddle.UID
+	if uid == "" {
+		return
+	}
+	if i := slices.Index(m.recentHuddles, uid); i >= 0 {
+		m.recentHuddles = slices.Delete(m.recentHuddles, i, i+1)
+	}
+	if len(m.recentHuddles) == recentHuddleLimit {
+		m.recentHuddles = m.recentHuddles[:recentHuddleLimit-1]
+	}
+	m.recentHuddles = slices.Insert(m.recentHuddles, 0, uid)
+}
+
+func (m model) updateRecentHuddles(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	dialog := m.chat.recentDialog
+	pressed := key.Keystroke()
+	switch pressed {
+	case "esc", "alt+i":
+		if !key.IsRepeat {
+			m.chat.recentDialog = nil
+		}
+	case "enter":
+		if !key.IsRepeat && len(m.recentHuddles) != 0 {
+			return m.switchHuddle(m.drafts[m.recentHuddles[dialog.selected]].huddle)
+		}
+	default:
+		moveMenuSelection(pressed, &dialog.selected, len(m.recentHuddles))
+	}
+	return m, nil
+}
+
+func (m model) renderRecentHuddles(s *screen, background string) string {
+	v := menuView{title: "Recent huddles", selected: m.chat.recentDialog.selected, showHints: true, extraHint: "Enter Switch · Esc Close"}
+	for _, uid := range m.recentHuddles {
+		item := menuItem{label: huddleLabel(m.drafts[uid].huddle)}
+		if uid == m.chat.huddle.UID {
+			item.hotkey = "Current"
+		}
+		v.items = append(v.items, item)
+	}
+	if len(v.items) == 0 {
+		v.status = "No recent huddles yet"
+	}
+	return v.render(s, m.height, background)
+}
+
+func (m *model) updateAttentionQueue(attention map[string]bool) {
+	if attention == nil {
+		return
+	}
+	m.attentionQueue = slices.DeleteFunc(m.attentionQueue, func(uid string) bool { return !attention[uid] })
+	queued := make(map[string]bool, len(m.attentionQueue))
+	for _, uid := range m.attentionQueue {
+		queued[uid] = true
+	}
+	var added []string
+	for uid, needsAttention := range attention {
+		if needsAttention && !queued[uid] {
+			added = append(added, uid)
+		}
+	}
+	// The server doesn't give us an arrival order within one poll.
+	slices.Sort(added)
+	m.attentionQueue = append(m.attentionQueue, added...)
+}
+
+type attentionJumpRequest struct{ cancel context.CancelFunc }
+
+type attentionJumpLoaded struct {
+	request *attentionJumpRequest
+	items   []huddle
+	err     error
+}
+
+func isAttentionJumpKey(stroke string) bool {
+	return stroke == "alt+shift+i" || stroke == "alt+shift+I" || stroke == "alt+I"
+}
+
+func (m model) jumpToAttention() tea.Cmd {
+	c := m.chat
+	if c.attentionJump != nil || !slices.ContainsFunc(m.attentionQueue, func(uid string) bool { return uid != c.huddle.UID }) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	request := &attentionJumpRequest{cancel}
+	c.attentionJump = request
+	client := m.client
+	return func() tea.Msg {
+		defer cancel()
+		// The status poll has only IDs. Use fresh metadata so a reply already
+		// read since the last poll doesn't take us back to that huddle.
+		items, err := fetchHuddleList(ctx, client, pwkapi.ListHuddlesOptions{Archived: pwkapi.ArchivedAll})
+		return attentionJumpLoaded{request, items, err}
+	}
+}
+
+func (c *chatScreen) cancelAttentionJump() {
+	if c.attentionJump != nil {
+		c.attentionJump.cancel()
+		c.attentionJump = nil
+	}
+}
+
+func (m model) finishAttentionJump(msg attentionJumpLoaded) (tea.Model, tea.Cmd) {
+	c := m.chat
+	if c == nil || c.attentionJump != msg.request {
+		return m, nil
+	}
+	c.attentionJump = nil
+	if msg.err != nil {
+		c.notice = "Could not load huddles needing attention: " + msg.err.Error()
+		return m, nil
+	}
+	unseen := make(map[string]huddle)
+	for _, item := range msg.items {
+		if item.NeedsAttention && item.UID != c.huddle.UID {
+			unseen[item.UID] = item
+		}
+	}
+	for _, uid := range m.attentionQueue {
+		if item, ok := unseen[uid]; ok {
+			return m.switchHuddle(item)
+		}
+	}
+	return m, nil
+}
+
+func (m model) switchHuddle(target huddle) (tea.Model, tea.Cmd) {
+	c := m.chat
+	c.recentDialog = nil
+	if target.UID == c.huddle.UID {
+		return m, nil
+	}
+	if c.writing || c.shellRunning() {
+		c.notice = "Wait for the current write or shell command before switching huddles"
+		return m, nil
+	}
+	if c.draftDirty {
+		m.saveDraft(c)
+		if c.draftDirty {
+			return m, nil
+		}
+	}
+	c.closeQueue()
+	c.disconnect()
+	if i := slices.IndexFunc(m.huddles, func(item huddle) bool { return item.UID == target.UID }); i >= 0 {
+		m.selected = i
+		m.keepSelectionVisible()
+	}
+	return m.openHuddle(target)
+}

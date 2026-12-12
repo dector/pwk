@@ -186,6 +186,8 @@ func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.
 		view.Content = m.renderChatPalette(s, view.Content)
 	} else if c.filePicker != nil {
 		view.Content = c.filePicker.render(s, m.height, view.Content)
+	} else if c.recentDialog != nil {
+		view.Content = m.renderRecentHuddles(s, view.Content)
 	} else if c.showShortcuts {
 		view.Content = m.renderShortcutDialog(s, view.Content)
 	} else if c.sidebarDialog {

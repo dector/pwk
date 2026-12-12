@@ -14,6 +14,7 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 	if msg.failed {
 		return m, nextHistoryWorkingTick()
 	}
+	m.updateAttentionQueue(msg.attention)
 	if !msg.repoHuddlesChecked.IsZero() {
 		m.repoHuddlesChecked = msg.repoHuddlesChecked
 		if msg.repoHuddleIDs != nil {
