@@ -108,33 +108,43 @@ func (g *gitStats) hasSidebarStats() bool {
 }
 
 type compactGitRow struct {
-	branch, added, removed string
+	branch, files, added, removed string
 }
 
 func (g *gitStats) compactRow(width int) compactGitRow {
 	if !g.hasSidebarStats() {
 		return compactGitRow{}
 	}
-	added, removed := "+"+strconv.Itoa(g.Added), "-"+strconv.Itoa(g.Removed)
-	label := gitBranchIcon
-	remaining := width - ansi.StringWidth(label) - len(added) - len(removed) - 2
-	if remaining < 0 {
+	r := compactGitRow{
+		branch:  gitBranchIcon,
+		added:   "+" + strconv.Itoa(g.Added),
+		removed: "-" + strconv.Itoa(g.Removed),
+	}
+	branch := strings.TrimSpace(plain(g.Sidebar.Branch))
+	branchMin := 0
+	if branch != "" {
+		branchMin = 2 // A space and at least one cell for the name.
+	}
+	remaining := width - ansi.StringWidth(r.branch) - len(r.added) - len(r.removed) - 2
+	if remaining < branchMin {
 		return compactGitRow{}
 	}
-	if branch := strings.TrimSpace(plain(g.Sidebar.Branch)); branch != "" {
-		if remaining < 2 {
-			return compactGitRow{}
-		}
-		label += " " + ansi.Truncate(branch, remaining-1, "…")
+	files := strconv.Itoa(g.Sidebar.Added+g.Sidebar.Removed+g.Sidebar.Modified) + " · "
+	if filesWidth := ansi.StringWidth(files); remaining-filesWidth >= branchMin {
+		r.files = files
+		remaining -= filesWidth
 	}
-	return compactGitRow{label, added, removed}
+	if branch != "" {
+		r.branch += " " + ansi.Truncate(branch, remaining-1, "…")
+	}
+	return r
 }
 
 func (r compactGitRow) render(s *screen) string {
 	if r.branch == "" {
 		return ""
 	}
-	line := s.muted(r.branch) + " " + s.paint(r.added, 32) + " " + s.paint(r.removed, 31)
+	line := s.muted(r.branch+" "+r.files) + s.paint(r.added, 32) + " " + s.paint(r.removed, 31)
 	return strings.Repeat(" ", s.width-ansi.StringWidth(line)) + line
 }
 
