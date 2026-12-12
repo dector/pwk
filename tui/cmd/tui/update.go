@@ -140,6 +140,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	if m.chat != nil && m.chat.runLog != nil {
+		if cmd, handled := m.updateHuddleLog(msg); handled {
+			return m, cmd
+		}
+	}
 	switch msg := msg.(type) {
 	case blackoutTick:
 		if m.blackout.active && !m.terminalBlurred && msg == blackoutTick(m.blackout.epoch) {

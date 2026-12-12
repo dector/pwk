@@ -25,6 +25,7 @@ type command struct {
 	Content         string              `json:"content,omitempty"`
 	Tone            Tone                `json:"tone,omitempty"`
 	RequestID       string              `json:"requestId,omitempty"`
+	FailureID       string              `json:"failureId,omitempty"`
 	EntryID         string              `json:"entryId,omitempty"`
 	Role            string              `json:"role,omitempty"`
 	DestinationID   string              `json:"destinationId,omitempty"`
@@ -47,6 +48,7 @@ type reply struct {
 	Tone            Tone            `json:"tone"`
 	Code            string          `json:"code"`
 	Error           string          `json:"error"`
+	FailureID       string          `json:"failureId"`
 	Event           string          `json:"event"`
 	HuddleID        string          `json:"huddleId"`
 	State           State           `json:"state"`
@@ -206,6 +208,19 @@ func (w *Worker) receive(p *process, r reply) {
 	if r.Event == "cancel_delegation" {
 		if cancel := p.delegations[r.InvocationID]; cancel != nil {
 			cancel()
+		}
+		return
+	}
+	if r.Event == "run_error" {
+		if record := w.onRunError; record != nil && r.HuddleID != "" && r.FailureID != "" && r.Error != "" {
+			w.mu.Unlock()
+			ctx, cancel := context.WithTimeout(w.ctx, 5*time.Second)
+			err := record(ctx, r.HuddleID, r.FailureID, r.Error)
+			cancel()
+			w.mu.Lock()
+			if err != nil {
+				slog.Error("record huddle run error", "huddle", r.HuddleID, "error", err)
+			}
 		}
 		return
 	}

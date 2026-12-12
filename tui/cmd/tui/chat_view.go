@@ -11,6 +11,9 @@ import (
 func (m model) chatView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
+	if c.runLog != nil {
+		return m.renderHuddleLog(s)
+	}
 	if m.sidebarExclusive() {
 		return m.renderExclusiveSidebar(s)
 	}
@@ -58,54 +61,30 @@ func (m model) chatView() tea.View {
 			c.tools.follow = false
 		}
 	}
-	status, notice := m.footerLines()
-	if status != "" {
-		status = s.accent(status)
-	}
-	if notice != "" {
-		notice = s.muted(notice)
-	}
-	transcriptRoom := room
-	var feedback []string
-	if !c.timeline && showTranscript && c.huddle.Lifecycle == "created" && !fullPanel && m.height >= 3 {
-		for _, line := range []string{status, notice} {
-			if line != "" {
-				feedback = append(feedback, line)
-			}
-		}
-		// Use the two reserved footer rows for the hint and its blank separator.
-		// On very short screens, keep status and notices visible instead.
-		if len(feedback) <= room {
-			transcriptRoom -= len(feedback)
-			status, notice = c.startHint.startHint(s.width, s.styled), ""
-		} else {
-			feedback = nil
-		}
-	}
 	if showTranscript && fullPanel {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
-	} else if showTranscript && !c.timeline && transcriptRoom > 0 {
-		c.resolveTranscriptScroll(max(0, len(lines)-transcriptRoom), latestEntry, replyToFollow)
+	} else if showTranscript && !c.timeline && room > 0 {
+		c.resolveTranscriptScroll(max(0, len(lines)-room), latestEntry, replyToFollow)
 	}
 	end := max(0, len(lines)-c.scroll)
-	start := max(0, end-transcriptRoom)
+	start := max(0, end-room)
 	if fullPanel {
 		// Panels start at the top; chat keeps its bottom-anchored scroll position.
 		start = min(c.infoScroll, max(0, len(lines)-room))
 		end = min(len(lines), start+room)
 	} else if c.timeline {
-		maxTop := max(0, len(lines)-transcriptRoom)
+		maxTop := max(0, len(lines)-room)
 		start = maxTop
 		if selectedFirst >= 0 {
 			// Center the message within the transcript. If it doesn't fit,
 			// keep its number visible instead of centering the clipped block.
 			messageRows := selectedEnd - selectedFirst
-			start = clamp(selectedFirst-max(0, (transcriptRoom-messageRows)/2), 0, maxTop)
+			start = clamp(selectedFirst-max(0, (room-messageRows)/2), 0, maxTop)
 		}
-		end = min(len(lines), start+transcriptRoom)
+		end = min(len(lines), start+room)
 	}
 	badge, badgeCol := "", 0
-	if showTranscript && !fullPanel && !c.timeline && transcriptRoom > 0 && end < len(lines) {
+	if showTranscript && !fullPanel && !c.timeline && room > 0 && end < len(lines) {
 		badge = s.scrollBadge(len(lines) - end)
 		badgeCol = mainWidth - ansi.StringWidth(badge)
 		if badgeCol < 0 {
@@ -114,12 +93,10 @@ func (m model) chatView() tea.View {
 	}
 	for row := 0; row < room; row++ {
 		var line string
-		if row >= transcriptRoom {
-			line = feedback[row-transcriptRoom]
-		} else if start+row < end {
+		if start+row < end {
 			line = lines[start+row]
 		}
-		if badge != "" && row == transcriptRoom-1 {
+		if badge != "" && row == room-1 {
 			line = ansi.Truncate(line, badgeCol, "")
 			padding := badgeCol - ansi.StringWidth(line)
 			if s.styled && strings.IndexByte(line, ansi.ESC) >= 0 && !strings.HasSuffix(line, ansi.ResetStyle) {
@@ -140,20 +117,14 @@ func (m model) chatView() tea.View {
 		}
 		s.line(line)
 	}
-	feedbackRows := composer.y - room
-	if c.composerSize == composerMax || c.composerListOpen() {
-		for _, line := range []string{status, notice} {
-			if line != "" && feedbackRows > 0 {
-				s.line(line)
-				feedbackRows--
-			}
-		}
-	} else {
-		if feedbackRows == 2 {
-			s.line(status)
-		}
-		if feedbackRows > 0 {
-			s.line(notice)
+	for _, row := range composer.feedback {
+		switch {
+		case row.startHint:
+			s.line(c.startHint.startHint(s.width, s.styled))
+		case row.status:
+			s.line(s.accent(row.text))
+		default:
+			s.line(s.muted(row.text))
 		}
 	}
 	var cursor *tea.Cursor
@@ -261,10 +232,13 @@ func (m model) footerLines() (string, string) {
 	} else if c.state.Error != "" {
 		statusParts = append(statusParts, c.state.Error)
 	}
-	status = plain(strings.Join(statusParts, " · "))
-	notice := plain(c.notice)
+	if c.canContinue() {
+		statusParts = append([]string{"Alt+R to continue"}, statusParts...)
+	}
+	status = strings.Join(statusParts, " · ")
+	notice := c.notice
 	if q := c.queueView; q != nil && q.notice != "" {
-		notice = plain(q.notice)
+		notice = q.notice
 	}
 	if warning := c.draftSync.warning(c.draft); warning != "" {
 		if notice == "" {
@@ -274,7 +248,7 @@ func (m model) footerLines() (string, string) {
 		}
 	}
 	if c.draftErr != nil {
-		status, notice = plain(c.draftErr.Error()), ""
+		status, notice = c.draftErr.Error(), ""
 	}
 	if c.ready && c.state.SteeringQueued {
 		steering := "Steering... (waiting for command to finish)"
@@ -292,4 +266,52 @@ func (m model) footerLines() (string, string) {
 		}
 	}
 	return status, notice
+}
+
+type chatFeedbackRow struct {
+	text      string
+	status    bool
+	startHint bool
+}
+
+func wrapChatText(text string, width int) []string {
+	var rows []string
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		rows = append(rows, strings.Split(ansi.Wrap(plain(line), max(1, width), ""), "\n")...)
+	}
+	return rows
+}
+
+func (m model) chatFeedback() []chatFeedbackRow {
+	status, notice := m.footerLines()
+	var rows []chatFeedbackRow
+	for i, text := range []string{status, notice} {
+		if text != "" {
+			for _, row := range wrapChatText(strings.TrimSpace(text), m.width) {
+				rows = append(rows, chatFeedbackRow{text: row, status: i == 0})
+			}
+		}
+	}
+	c := m.chat
+	if c.huddle.Lifecycle == "created" && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools && m.height >= 3 {
+		rows = append(rows, chatFeedbackRow{startHint: true}, chatFeedbackRow{})
+	}
+	return rows
+}
+
+func fitChatFeedback(rows []chatFeedbackRow, available, width int) []chatFeedbackRow {
+	if available <= 0 {
+		return nil
+	}
+	if len(rows) <= available {
+		return rows
+	}
+	clipped := !rows[available].startHint && rows[available].text != ""
+	rows = rows[:available]
+	if !clipped {
+		return rows
+	}
+	last := &rows[len(rows)-1]
+	last.text = ansi.Truncate(last.text, max(0, width-1), "") + "…"
+	return rows
 }

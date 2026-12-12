@@ -18,7 +18,7 @@ export type ContextUsage = { tokens: number; contextWindow: number };
 export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
 export type RateLimits = { model: string; windows: RateLimitWindow[] };
-export type State = { queue?: QueueSummary & { revision: number }; tone?: Tone; messages: Message[]; status: "idle" | "running" | "failed"; error?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; thinkingLevels?: { model: string; levels: ModelThinkingLevel[] }; finishedReplyId?: number; steeringQueued?: boolean };
+export type State = { queue?: QueueSummary & { revision: number }; tone?: Tone; messages: Message[]; status: "idle" | "running" | "failed"; error?: string; continueFailureId?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; thinkingLevels?: { model: string; levels: ModelThinkingLevel[] }; finishedReplyId?: number; steeringQueued?: boolean };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
 
@@ -96,6 +96,10 @@ function sessionUsage(view: ConversationView): SessionUsage | undefined {
   if (input === 0 && output === 0) return undefined;
   // Pi's OpenAI adapters normalize missing cache counters to zero.
   return { input, output, cacheRead: cacheRead > 0 ? cacheRead : undefined };
+}
+
+export function runFailureText(failure: NonNullable<LiveState["runFailure"]>): string {
+  return `${failure.reason}${failure.detail ? `: ${failure.detail}` : ""}`;
 }
 
 export function snapshot(view: ConversationView, contextUsage?: ContextUsage, canFork = false): State {
@@ -190,11 +194,11 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage, ca
     steeringQueued: live?.run && inbox?.items.some((item) => item.mode === "steer") ? true : undefined,
   };
   if (state.status === "failed" && failure) {
-    if (failure.reason === "model_error" && failure.detail) {
-      state.usageLimitResetAtUnix = usageLimitResetAt(failure.detail);
+    if (failure.reason === "model_error") {
+      state.continueFailureId = String(failure.taskId);
+      if (failure.detail) state.usageLimitResetAtUnix = usageLimitResetAt(failure.detail);
     }
-    state.error = state.usageLimitResetAtUnix !== undefined ? "Usage limit reached"
-      : `${failure.reason}${failure.detail ? `: ${failure.detail}` : ""}`.slice(0, 4096);
+    state.error = state.usageLimitResetAtUnix !== undefined ? "Usage limit reached" : runFailureText(failure).slice(0, 4096);
   }
   // Bound oversized snapshots without silently changing argument values or
   // evicting the whole transcript for one large write/edit call.

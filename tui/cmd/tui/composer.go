@@ -173,6 +173,7 @@ type composerViewport struct {
 	top, rows               int
 	y, height               int // Screen coordinates, including borders.
 	boxed, actionFeedback   bool
+	feedback                []chatFeedbackRow
 	softWrap                bool
 	wrapMarker              string
 	vimNormalMode           bool
@@ -195,20 +196,10 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	if v.actionFeedback {
 		height--
 	}
-	feedbackRows := min(2, height-1) // Status and notice, if visible.
-	if c.composerSize == composerMax || c.composerListOpen() {
-		status, notice := m.footerLines()
-		used := 0
-		for _, line := range []string{status, notice} {
-			if line != "" {
-				used++
-			}
-		}
-		feedbackRows = min(feedbackRows, used)
-	}
+	feedback := m.chatFeedback()
 	if c.composerListOpen() {
-		feedbackRows = min(feedbackRows, max(0, height-2))
-		v.rows = min(composerListRows, max(1, height-feedbackRows-1))
+		feedback = fitChatFeedback(feedback, height-2, m.width)
+		v.rows = min(composerListRows, max(1, height-len(feedback)-1))
 		v.height = v.rows
 		v.y = height - v.height
 		if q := c.queueView; q != nil && q.edit != nil && q.edit.input != nil {
@@ -223,14 +214,19 @@ func (m model) chatLayout() (room int, v composerViewport) {
 			editor.label, editor.edited = "\U000f03eb Queue ["+strconv.Itoa(e.number)+"]", e.dirty() // nf-md-pencil
 			v = editor
 		}
-		return v.y - feedbackRows, v
+		v.feedback = feedback
+		return v.y - len(feedback), v
 	}
 	boxed := m.width >= 5 && height >= 7
 	borderRows := 0
 	if boxed {
 		borderRows = 2
 	}
-	available := height - feedbackRows - borderRows
+	available := height - borderRows
+	if c.composerSize == composerMax {
+		feedback = fitChatFeedback(feedback, available-1, m.width)
+		available -= len(feedback)
+	}
 	minRows, maxRows := 1, available
 	switch c.composerSize {
 	case composerIncreased:
@@ -239,8 +235,12 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	case composerMax:
 		minRows = available
 	default:
-		// Reserve a transcript row whenever the footer leaves room.
-		maxRows = min(maxComposerRows, max(1, available-1))
+		// Leave room for chat when a narrow terminal wraps the draft every few columns.
+		minChatRows := 1
+		if m.width < 8 {
+			minChatRows = 3
+		}
+		maxRows = min(maxComposerRows, max(1, available-minChatRows))
 	}
 	actionFeedback := v.actionFeedback
 	if m.width > 0 {
@@ -250,8 +250,9 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	}
 	v.actionFeedback, v.boxed = actionFeedback, boxed
 	v.height = v.rows + borderRows
-	room = height - feedbackRows - v.height
-	v.y = room + feedbackRows
+	v.feedback = fitChatFeedback(feedback, height-v.height, m.width)
+	room = height - len(v.feedback) - v.height
+	v.y = room + len(v.feedback)
 	if c.timeline && room == 0 {
 		// A maximized composer can leave no chat area to reuse.
 		room = max(1, m.height)

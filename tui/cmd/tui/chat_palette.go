@@ -65,6 +65,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Queue", hotkey: "q", run: openQueue, available: func(c *chatScreen) bool {
 			return c.huddle.Config.WorkspaceKey() != ""
 		}},
+		{label: "Log", hotkey: "l", run: openHuddleLog},
 	}}},
 }}
 

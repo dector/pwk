@@ -65,6 +65,7 @@ func run() error {
 	chat := huddles.RegisterChat(api, store, worker)
 	api.HandleFunc("POST /capabilities/check", chat.CheckCapabilities)
 	worker.ObserveFinishedReplies(chat.RecordFinishedReply)
+	worker.ObserveRunErrors(store.RecordRunError)
 	worker.HandleDelegation(chat.Delegate)
 	worker.LoadProjectRecoveryConfig(store.ProjectRecoveryConfig)
 	defer chat.Close()

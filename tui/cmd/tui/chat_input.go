@@ -370,6 +370,11 @@ func parseShellInput(input string) (script string, shell, private bool) {
 	return strings.TrimLeftFunc(input, unicode.IsSpace), true, private
 }
 
+func (c *chatScreen) canContinue() bool {
+	return c.ready && c.activity != "preparing" && c.pending == nil && c.activeWorker() == "" &&
+		c.state.Status == "failed" && c.state.ContinueFailureID != ""
+}
+
 func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	steerConfirmed := false
 	if key == "ctrl+enter" {
@@ -401,12 +406,19 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		return nil
 	}
 	if key == "alt+r" {
-		if c.pending == nil {
-			c.notice = "No uncertain request to retry"
+		if c.pending != nil {
+			// Replays are safe even while running: the server deduplicates requestId.
+			c.notice = "Retrying original request…"
+			return writeSocket(c, *c.pending)
+		}
+		if !c.canContinue() {
+			c.notice = "No failed run or unacknowledged request to retry"
 			return nil
 		}
-		// Replays are safe even while running: the server deduplicates requestId.
-		c.notice = "Retrying original request…"
+		c.pending = &command{keepDraft: true, wireCommand: wireCommand{
+			Type: "continue", RequestID: newRequestID(), FailureID: c.state.ContinueFailureID,
+		}}
+		c.notice = "Continuing failed run…"
 		return writeSocket(c, *c.pending)
 	}
 	if c.pending != nil {

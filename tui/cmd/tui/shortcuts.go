@@ -35,7 +35,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+X twice", "Interrupt current run"},
 	{"Ctrl+R", "Reconnect"},
 	{"Ctrl+T", "Cycle chat tone: RAW / ITERATE / TELL"},
-	{"Alt+R", "Retry unacknowledged request"},
+	{"Alt+R", "Retry unacknowledged request or continue failed run"},
 	{"Ctrl+P", "Switch preset before /start"},
 	{"Ctrl+Q", "Return to huddle history"},
 	{"Ctrl+D", "Save draft locally and quit"},

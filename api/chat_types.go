@@ -46,6 +46,7 @@ const (
 )
 
 type ChatCommand struct {
+	FailureID    string   `json:"failureId,omitempty"`
 	ReplyID      uint64   `json:"replyId,omitempty"`
 	Type         string   `json:"type"`
 	RequestID    string   `json:"requestId"`
@@ -91,6 +92,7 @@ type ChatState struct {
 	Messages              []ChatMessage        `json:"messages"`
 	Status                string               `json:"status"`
 	Error                 string               `json:"error"`
+	ContinueFailureID     string               `json:"continueFailureId,omitempty"`
 	UsageLimitResetAtUnix int64                `json:"usageLimitResetAtUnix"`
 	ContextUsage          *ContextUsage        `json:"contextUsage"`
 	SessionUsage          *SessionUsage        `json:"sessionUsage"`

@@ -24,6 +24,10 @@ type Engine interface {
 	Close() error
 }
 
+type continueEngine interface {
+	Continue(context.Context, string, pidur.Config, string, string) (string, error)
+}
+
 type promptQueueEngine interface {
 	RecallQueueItem(context.Context, string, string, string, int, string) (pidur.QueueSummary, error)
 	PromptQueue(context.Context, string, string, string, string, bool) (pidur.QueueSummary, string, error)

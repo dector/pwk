@@ -34,6 +34,7 @@ type Worker struct {
 	huddles            map[string]*huddleState
 	next               uint64
 	closed             bool
+	onRunError         func(context.Context, string, string, string) error
 	onFinishedReply    func(context.Context, string, uint64) error
 	loadRecoveryConfig func(context.Context, string, string) (Config, error)
 	delegate           func(context.Context, string, string, string) DelegationResult
@@ -119,6 +120,13 @@ func (w *Worker) ObserveFinishedReplies(fn func(context.Context, string, uint64)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.onFinishedReply = fn
+}
+
+// ObserveRunErrors registers the server's persistence callback before use.
+func (w *Worker) ObserveRunErrors(fn func(context.Context, string, string, string) error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.onRunError = fn
 }
 
 // LoadProjectRecoveryConfig registers the server's authoritative config lookup
@@ -230,6 +238,15 @@ func (w *Worker) submit(ctx context.Context, id string, config Config, requestID
 	r, err := w.call(ctx, p, command{Method: method, HuddleID: id, Config: &config, RequestID: requestID, Content: content, Tone: tone})
 	return SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, err
 }
+func (w *Worker) Continue(ctx context.Context, id string, config Config, requestID, failureID string) (string, error) {
+	p, err := w.activate(ctx, id, config)
+	if err != nil {
+		return "", err
+	}
+	r, err := w.call(ctx, p, command{Method: "continue", HuddleID: id, Config: &config, RequestID: requestID, FailureID: failureID})
+	return r.SubmissionID, err
+}
+
 func (w *Worker) RunShell(ctx context.Context, id string, config Config, script string, private bool) (string, error) {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {

@@ -48,6 +48,7 @@ type chatScreen struct {
 	timelineAction    *chatMessage
 	forking           *forkRequest
 	forkRetries       map[string]string
+	runLog            *huddleRunLog
 	showInfo          bool
 	showHelp          bool
 	showTools         bool

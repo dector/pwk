@@ -154,7 +154,7 @@ func writeSocket(c *chatScreen, cmd command) tea.Cmd {
 func (m model) markVisibleReplySeen() tea.Cmd {
 	c := m.chat
 	if c == nil || !c.ready || c.conn == nil || c.writing || m.terminalBlurred || c.composerSize == composerMax && !c.composerListOpen() ||
-		m.blackout.active || m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.timeline || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.filePicker != nil || c.draftReview != nil || c.subHuddlePeek() != nil {
+		m.blackout.active || m.gitloom != nil || m.rename != nil || m.sidebarExclusive() || c.timeline || c.scroll != 0 || c.jumpToTop || c.jumpToLatest || c.showInfo || c.showHelp || c.showTools || c.runLog != nil || c.showShortcuts || c.sidebarDialog || c.palette != nil || c.filePicker != nil || c.draftReview != nil || c.subHuddlePeek() != nil {
 		return nil
 	}
 	id := c.state.FinishedReplyID
@@ -445,7 +445,7 @@ func (m model) applySocketError(e serverEvent) tea.Cmd {
 		return queueRefresh
 	}
 	switch e.Code {
-	case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration", "queue_conflict":
+	case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration", "queue_conflict", "stale_failure":
 		c.pending = nil
 	default:
 		// A timeout or worker failure can follow a durable admission.

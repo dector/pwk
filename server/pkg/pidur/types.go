@@ -102,6 +102,7 @@ type State struct {
 	Messages              []Message            `json:"messages"`
 	Status                string               `json:"status"`
 	Error                 string               `json:"error,omitempty"`
+	ContinueFailureID     string               `json:"continueFailureId,omitempty"`
 	UsageLimitResetAtUnix int64                `json:"usageLimitResetAtUnix,omitempty"`
 	ContextUsage          *ContextUsage        `json:"contextUsage,omitempty"`
 	SessionUsage          *SessionUsage        `json:"sessionUsage,omitempty"`

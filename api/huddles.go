@@ -167,3 +167,15 @@ func (c *Client) PutDraft(ctx context.Context, uid string, input PutDraftRequest
 	version, err = payload.version()
 	return version, err == nil && status == http.StatusConflict, err
 }
+
+// RunErrorEntry records a failed huddle run. Timestamp is Unix milliseconds.
+type RunErrorEntry struct {
+	Timestamp int64  `json:"timestamp"`
+	Message   string `json:"message"`
+}
+
+func (c *Client) HuddleLog(ctx context.Context, uid string) ([]RunErrorEntry, error) {
+	var entries []RunErrorEntry
+	_, err := c.request(ctx, http.MethodGet, huddlePath(uid)+"/log", nil, &entries, 4<<20, http.StatusOK)
+	return entries, err
+}

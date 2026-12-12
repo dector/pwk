@@ -10,7 +10,7 @@ import { readQueueCounts, type QueueSummary } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { submitWithTone, ToneDoc } from "./tone.ts";
-import { snapshot, type RateLimitWindow } from "./state.ts";
+import { runFailureText, snapshot, type RateLimitWindow } from "./state.ts";
 import { DelegationBridge } from "./delegation.ts";
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey, type Command, type Config } from "./protocol.ts";
 import { agentToolConfig, createWorkspaces, requireSameConfig, type Huddle, type Workspace, type WorkspaceTools } from "./workspace.ts";
@@ -118,14 +118,25 @@ async function startWatch(id: string, huddle: Huddle): Promise<void> {
   const queue = huddle.workspace.promptQueue;
   if (queue) huddle.queueState = { ...await queue.summary(id), revision: 1 };
   huddles.set(id, huddle);
-  await publish(id, huddle);
   const { watch } = huddle;
+  let loggedFailure = "";
+  const recordFailure = async (live?: LiveState) => {
+    const failure = live?.runFailure;
+    if (!failure || failure.reason === "aborted" || failure.reason === "reset") return;
+    const failureId = String(failure.taskId);
+    if (failureId === loggedFailure) return;
+    await emit({ event: "run_error", huddleId: id, failureId, error: safeError(new Error(runFailureText(failure))) });
+    loggedFailure = failureId;
+  };
+  await recordFailure(watch.value.docs[LiveDoc.definition.kind] as LiveState | undefined);
+  await publish(id, huddle);
   let wasRunning = huddle.state.status === "running";
   let lastReply = huddle.state.finishedReplyId ?? 0;
   watch.start(async (call) => {
     if (call.kind !== "value") return;
-    await publish(id, huddle);
     const live = call.value.docs[LiveDoc.definition.kind] as LiveState | undefined;
+    await recordFailure(live);
+    await publish(id, huddle);
     const reply = huddle.state.finishedReplyId ?? 0;
     const ended = !live?.run && !live?.runFailure && (wasRunning || reply > lastReply);
     wasRunning = Boolean(live?.run);
@@ -325,6 +336,25 @@ async function execute(command: Command): Promise<void> {
       huddle.autoSendInterrupted = true;
       await huddle.conversation.abort(context);
       await emit({ id: command.id, ok: true });
+      return;
+    }
+    if (command.method === "continue") {
+      const conversation = huddle.conversation;
+      const { submissionId, replay } = await conversation.commit(async (tx) => {
+        // A replay must succeed even if that retry has already finished.
+        const existing = await tx.submissionByRequest(conversation.id, command.requestId!);
+        if (existing?.type === "continue") return { submissionId: existing.id, replay: true };
+        if (existing) throw new CommandError("invalid_request", "Request ID already in use");
+        const live = await tx.doc(LiveDoc, conversation.id);
+        if (live.run) throw new ConversationBusy(conversation.id);
+        if (live.runFailure?.reason !== "model_error" || String(live.runFailure.taskId) !== command.failureId) {
+          throw new CommandError("stale_failure", "That failed run is no longer available to continue");
+        }
+        const submissionId = await conversation.admit(tx, { type: "continue", requestId: command.requestId });
+        return { submissionId, replay: false };
+      }, context);
+      if (!replay) huddle.autoSendInterrupted = false;
+      await emit({ id: command.id, ok: true, submissionId: String(submissionId) });
       return;
     }
     if (command.tone !== undefined) {

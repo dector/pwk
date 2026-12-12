@@ -14,6 +14,7 @@ import (
 )
 
 type chatCommand struct {
+	FailureID    string     `json:"failureId,omitempty"`
 	ReplyID      uint64     `json:"replyId,omitempty"`
 	Type         string     `json:"type"`
 	RequestID    string     `json:"requestId"`
@@ -145,6 +146,10 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "tone requires a direct chat message and must be raw, iterate, or tell"})
 			continue
 		}
+		if cmd.Type == "continue" && (peek || cmd.Content != "" || strings.TrimSpace(cmd.FailureID) == "" || len(cmd.FailureID) > 256) {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "continue requires a failed run and a non-peek connection"})
+			continue
+		}
 		if cmd.Type == "steer" && (content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "steer requires a chat message, not a slash command or shell input"})
 			continue
@@ -159,7 +164,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			}
 		}
 		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || strings.HasPrefix(cmd.RequestID, "pwk:queue:") || strings.HasPrefix(cmd.RequestID, agentWorkerPrefix) ||
-			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && cmd.Type != "worker" && cmd.Type != "cancel_worker" && !cmd.queueMutation()) ||
+			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "continue" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && cmd.Type != "worker" && cmd.Type != "cancel_worker" && !cmd.queueMutation()) ||
 			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && content == "") ||
 			(cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") ||
 			(cmd.Type == "shell" && (peek || strings.ContainsRune(cmd.Content, 0))) {
@@ -208,7 +213,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	if ctx.Err() != nil {
 		return
 	}
-	if cmd.Type == "shell" || cmd.queueMutation() {
+	if cmd.Type == "shell" || cmd.Type == "continue" || cmd.queueMutation() {
 		// Keep admission reserved after disconnect until the worker replies or
 		// the operation times out. Enqueue can still update the other viewers.
 		ctx = context.WithoutCancel(ctx)
@@ -340,6 +345,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		submission, err = h.engine.Submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, cmd.Tone)
 	case "steer":
 		submission.ID, err = h.engine.Steer(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
+	case "continue":
+		if engine, ok := h.engine.(continueEngine); ok {
+			submission.ID, err = engine.Continue(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.FailureID)
+		} else {
+			err = &pidur.Error{Code: "invalid_command", Message: "This engine does not support continuing failed runs"}
+		}
 	case "interrupt":
 		err = h.engine.Interrupt(callCtx, uid, *huddle.Config, cmd.RequestID)
 	}
@@ -347,7 +358,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(engineError(cmd.RequestID, err))
 		return
 	}
-	if cmd.Type == "submit" && (huddle.Archived || huddle.Completed) {
+	if (cmd.Type == "submit" || cmd.Type == "continue") && (huddle.Archived || huddle.Completed) {
 		if err := h.store.Reactivate(callCtx, uid); err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
