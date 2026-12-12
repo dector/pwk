@@ -369,7 +369,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
-			} else if !m.chat.timeline && !m.chat.navigatingTranscript && m.chat.queueView == nil && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
+			} else if !m.chat.timeline && !m.chat.vimNormalMode && m.chat.queueView == nil && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
 				m.chat.insert(msg.Content)
 			}
 		} else if m.form != nil && !m.form.submitting {

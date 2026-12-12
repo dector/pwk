@@ -110,7 +110,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		badgeColor = muted
 	}
 	borderColor := badgeColor
-	if v.navigatingTranscript {
+	if v.vimNormalMode {
 		borderColor = ansi.RGBColor{R: 128, G: 128, B: 128}
 	}
 	borderStyle := ansi.NewStyle().ForegroundColor(borderColor)
@@ -150,7 +150,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		} else {
 			badge := v.toneBadge
 			if badge != "" && s.styled {
-				if v.navigatingTranscript {
+				if v.vimNormalMode {
 					badgeColor = borderColor
 				} else if v.toneLoading {
 					badgeColor = accent
@@ -181,7 +181,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		} else {
 			content = ansi.Truncate(line.text, available, "")
 		}
-		if index == v.cursorRow && !v.navigatingTranscript {
+		if index == v.cursorRow && !v.vimNormalMode {
 			cursor = tea.NewCursor(min(s.width-1, ansi.StringWidth(prefix)+column), y+row)
 			cursor.Shape, cursor.Blink = tea.CursorBar, false
 			if s.styled && v.boxed {

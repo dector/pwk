@@ -170,7 +170,7 @@ func (m model) chatView() tea.View {
 	} else if c.subs != nil {
 		m.renderChatSubHuddles(s, composer)
 	} else {
-		composer.navigatingTranscript = c.navigatingTranscript
+		composer.vimNormalMode = c.vimNormalMode
 		composer.tone = c.selectedTone()
 		composer.inputAccent = composerInputAccent(c.draft)
 		toneBadge := c.toneBadge()

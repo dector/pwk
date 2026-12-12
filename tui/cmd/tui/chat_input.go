@@ -167,7 +167,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.vimModeEnabled && !c.composerListOpen() && m.handleVimModeKey(stroke, key.IsRepeat) {
 		return m, nil
 	}
-	send := !c.navigatingTranscript && (pressed == "enter" || pressed == "ctrl+enter")
+	send := !c.vimNormalMode && (pressed == "enter" || pressed == "ctrl+enter")
 	if send && strings.TrimSpace(c.draft) == "/new" {
 		if c.pending != nil || c.writing {
 			c.notice = "Wait for the current request before using /new"
@@ -257,11 +257,11 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "pgdown":
 		c.scrollBy(max(1, m.height/3))
 	case "right":
-		if !c.navigatingTranscript && (m.width <= 0 || !m.leaveWrappedDraftEnd()) {
+		if !c.vimNormalMode && (m.width <= 0 || !m.leaveWrappedDraftEnd()) {
 			c.editDraftKey(key)
 		}
 	case "up", "down":
-		if !c.navigatingTranscript {
+		if !c.vimNormalMode {
 			if m.width <= 0 {
 				c.editDraftKey(key)
 			} else if pressed == "up" {
@@ -271,7 +271,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "home", "end":
-		if c.navigatingTranscript {
+		if c.vimNormalMode {
 			c.jumpTranscriptEdge(pressed == "home")
 		} else if m.width > 0 {
 			m.moveWrappedDraftEdge(pressed == "end")
@@ -279,7 +279,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.editDraftKey(key)
 		}
 	case "ctrl+home", "ctrl+end":
-		if c.navigatingTranscript {
+		if c.vimNormalMode {
 			c.jumpTranscriptEdge(pressed == "ctrl+home")
 		} else {
 			c.jumpDraftEdge(pressed == "ctrl+end")
@@ -288,11 +288,11 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "alt+r", "ctrl+p":
 		return m, c.sendChatInput(pressed, c.draft, false)
 	case "enter", "ctrl+enter", "alt+enter", "ctrl+alt+enter":
-		if !c.navigatingTranscript {
+		if !c.vimNormalMode {
 			return m, c.sendChatInput(pressed, c.draft, false)
 		}
 	default:
-		if !c.navigatingTranscript {
+		if !c.vimNormalMode {
 			c.editDraftKey(key)
 		}
 	}
@@ -303,7 +303,7 @@ func (m model) handleVimModeKey(pressed string, repeat bool) bool {
 	c := m.chat
 	if pressed == "esc" {
 		if !repeat {
-			c.navigatingTranscript = true
+			c.vimNormalMode = true
 		}
 		return true
 	}
@@ -311,7 +311,7 @@ func (m model) handleVimModeKey(pressed string, repeat bool) bool {
 	if pressed == "enter" && repeat {
 		return true
 	}
-	if !c.navigatingTranscript {
+	if !c.vimNormalMode {
 		return false
 	}
 	switch pressed {
@@ -321,7 +321,7 @@ func (m model) handleVimModeKey(pressed string, repeat bool) bool {
 				c.cursor = draftLineEnd([]rune(c.draft), c.cursor)
 				c.insert("\n")
 			}
-			c.navigatingTranscript = false
+			c.vimNormalMode = false
 		}
 	case "j":
 		c.scrollBy(1)

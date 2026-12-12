@@ -175,7 +175,7 @@ type composerViewport struct {
 	boxed, actionFeedback   bool
 	softWrap                bool
 	wrapMarker              string
-	navigatingTranscript    bool
+	vimNormalMode           bool
 	label                   string
 	edited                  bool
 	tone                    chatTone
