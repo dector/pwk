@@ -415,7 +415,7 @@ func TestSidebarSkillsFollowHuddleConfig(t *testing.T) {
 	}{
 		{`{"lifecycle":"created"}`, "—"},
 		{`{"lifecycle":"created","config":{"mode":"mini"}}`, "0"},
-		{`{"lifecycle":"created","config":{"mode":"normal","tools":["read"]}}`, "pending /start"},
+		{`{"lifecycle":"created","config":{"mode":"normal","tools":["read"]}}`, "pending startup"},
 		{`{"lifecycle":"started","config":{"mode":"normal","tools":["read"],"skills":["notes","review"]}}`, "2"},
 		{`{"lifecycle":"started","config":{"mode":"normal","tools":["read"],"skills":[]}}`, "0"},
 	} {

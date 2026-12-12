@@ -170,3 +170,72 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 		t.Fatalf("mini should not read instructions: %+v", mini.Config)
 	}
 }
+
+type autoStartTestEngine struct {
+	modeTestEngine
+	submit func(pidur.Config, string, string, pidur.Tone) pidur.SubmissionReceipt
+}
+
+func (e *autoStartTestEngine) Submit(_ context.Context, _ string, config pidur.Config, id, content string, tone pidur.Tone) (pidur.SubmissionReceipt, error) {
+	return e.submit(config, id, content, tone), nil
+}
+
+func TestFirstPlainPromptStartsHuddle(t *testing.T) {
+	ctx := context.Background()
+	cwd := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	preview, err := store.Create(ctx, "test", cwd, pidur.Config{CWD: cwd, Mode: "normal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id, prompt, tone = "first-request", "  first prompt\n", "raw"
+	engine := &autoStartTestEngine{}
+	var submissions int
+	engine.submit = func(config pidur.Config, gotID, gotPrompt string, gotTone pidur.Tone) pidur.SubmissionReceipt {
+		saved, err := store.Get(ctx, preview.UID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Lifecycle != "started" || !strings.Contains(config.SystemPrompt, "startup instructions") || config.SystemPrompt != saved.Config.SystemPrompt || len(engine.prepared) != 1 || len(engine.subscribed) != 1 {
+			t.Fatalf("prompt was not submitted with the frozen startup config: %+v", saved)
+		}
+		if gotID != id || gotPrompt != prompt || gotTone != tone {
+			t.Fatalf("submit got (%q, %q, %q), want (%q, %q, %q)", gotID, gotPrompt, gotTone, id, prompt, tone)
+		}
+		submissions++
+		return pidur.SubmissionReceipt{ID: "submission", Tone: gotTone}
+	}
+	chat := &Chat{store: store, engine: engine, preparing: make(map[string]bool)}
+	run := func(kind, text string, tone pidur.Tone) any {
+		var reply any
+		chat.processCommand(ctx, preview.UID, chatCommand{Type: kind, RequestID: id, Content: text, Tone: tone}, func(frame any) { reply = frame })
+		return reply
+	}
+	for _, input := range []struct{ kind, text string }{{"submit", " /unknown"}, {"submit", " !! echo hello"}, {"shell", "echo hello"}, {"enqueue", prompt}} {
+		if e, ok := run(input.kind, input.text, "").(errorFrame); !ok || e.Code != "not_started" {
+			t.Fatalf("%s with %q should not start a huddle: %+v", input.kind, input.text, e)
+		}
+	}
+	instructions := filepath.Join(cwd, "AGENTS.md")
+	writeModeTestFile(t, instructions, strings.Repeat("a", maxInstructions+1))
+	if e, ok := run("submit", prompt, tone).(errorFrame); !ok || e.Code != "configuration" || e.RequestID != id || submissions != 0 {
+		t.Fatalf("failed startup should reject the original prompt: %+v, %d submissions", e, submissions)
+	}
+	if saved, err := store.Get(ctx, preview.UID); err != nil || saved.Lifecycle != "created" {
+		t.Fatalf("failed startup should keep preview: %+v, %v", saved, err)
+	}
+	writeModeTestFile(t, instructions, "startup instructions")
+	for range 2 { // Replaying the same prompt forwards the same ID without starting again.
+		if ack, ok := run("submit", prompt, tone).(ackFrame); !ok || ack.RequestID != id || ack.SubmissionID != "submission" || ack.Tone != tone {
+			t.Fatalf("expected the prompt acknowledgment, got %+v", ack)
+		}
+	}
+	if submissions != 2 {
+		t.Fatalf("expected two submissions with the same request ID, got %d", submissions)
+	}
+}

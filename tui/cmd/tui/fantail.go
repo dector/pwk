@@ -9,7 +9,7 @@ import (
 )
 
 func (c *chatScreen) fantailWaitingToHatch() bool {
-	// The lifecycle update can arrive before the acknowledgment of our /start.
+	// The lifecycle update can arrive before the acknowledgment of the start request.
 	return c.fantailHatch == fantail.Unhatched && (c.huddle.Lifecycle == "created" ||
 		c.pending != nil && c.pending.startsHuddle)
 }

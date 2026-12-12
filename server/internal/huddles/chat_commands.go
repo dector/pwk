@@ -81,7 +81,7 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 	}
 	if huddle.Lifecycle == "created" {
 		commands = append(commands,
-			helpCommand{Command: "/start", Description: "Start the huddle"},
+			helpCommand{Command: "/start", Description: "Start without sending a prompt (the first plain prompt also starts the huddle)"},
 			helpCommand{Command: modeCommand, Description: "Choose whether to load AGENTS.md at startup"},
 			helpCommand{Command: "/+tool <read|bash|edit|write|worker>", Description: "Enable one tool before /start"},
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
@@ -264,10 +264,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
 		return
 	}
-	if cmd.Type == "start" {
-		if huddle.Lifecycle == "started" {
-			send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
-			return
+	text := strings.TrimSpace(cmd.Content)
+	autoStart := huddle.Lifecycle == "created" && cmd.Type == "submit" &&
+		text != "" && !strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "!")
+	if huddle.Lifecycle != "started" && (cmd.Type == "start" || autoStart) {
+		if autoStart {
+			defer h.prepareActivity(uid)()
 		}
 		config, err := resolveStartConfig(*huddle.Config)
 		if err == nil {
@@ -281,6 +283,10 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			send(engineError(cmd.RequestID, err))
 			return
 		}
+		// Submit under the same huddle lock, using the newly frozen config.
+		huddle.Config, huddle.Lifecycle = &config, "started"
+	}
+	if cmd.Type == "start" {
 		send(ackFrame{Type: "ack", RequestID: cmd.RequestID})
 		return
 	}

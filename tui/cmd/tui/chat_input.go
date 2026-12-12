@@ -510,14 +510,14 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		kind = "add_basic"
 	} else if text == "/start" {
 		kind = "start"
-	} else if parts[0] != "/mode" && c.huddle.Lifecycle == "created" {
+	} else if strings.HasPrefix(text, "/") && parts[0] != "/mode" && c.huddle.Lifecycle == "created" {
 		c.notice = "Choose Start in the Ctrl+, menu or type /start. Draft kept."
 		return nil
 	}
 	cmd := command{
 		wireCommand:  wireCommand{Type: kind, RequestID: newRequestID(), Content: input, Tool: tool},
 		keepDraft:    keepDraft,
-		startsHuddle: kind == "start" && c.huddle.Lifecycle == "created",
+		startsHuddle: c.huddle.Lifecycle == "created" && (kind == "start" || kind == "submit" && !strings.HasPrefix(text, "/")),
 	}
 	if kind == "submit" && !strings.HasPrefix(text, "/") {
 		cmd.Tone = c.toneSelection

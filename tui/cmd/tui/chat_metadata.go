@@ -38,9 +38,9 @@ func (c *chatScreen) configLines() []string {
 	prompt := config.SystemPrompt
 	skills := names(config.Skills)
 	if c.huddle.Lifecycle == "created" && agentMode == "normal" {
-		prompt = "AGENTS.md instructions will be loaded at /start"
+		prompt = "AGENTS.md instructions will be loaded at startup"
 		if slices.Contains(config.Tools, "read") {
-			skills = "discover ~/.agents/skills at /start (server)"
+			skills = "discover ~/.agents/skills at startup (server)"
 		}
 	} else if prompt == "" {
 		prompt = "none (no custom prompt)"
@@ -127,7 +127,7 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueW
 	if config := c.huddle.Config; config != nil {
 		skills = fmt.Sprint(len(config.Skills))
 		if c.huddle.Lifecycle == "created" && config.Mode == "normal" && slices.Contains(config.Tools, "read") {
-			skills = "pending /start"
+			skills = "pending startup"
 		}
 	}
 	var usage string

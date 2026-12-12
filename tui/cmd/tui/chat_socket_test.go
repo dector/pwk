@@ -149,3 +149,28 @@ func TestSocketErrorPendingRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewPromptUsesNormalAcknowledgement(t *testing.T) {
+	const prompt = "first prompt"
+	c := &chatScreen{
+		conn: &pwkapi.ChatConn{}, ready: true,
+		huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "created"}},
+		draft:  prompt, cursor: len(prompt),
+	}
+	m := model{chat: c}
+	if cmd := c.sendChatInput("enter", c.draft, false); cmd == nil || c.pending == nil || c.pending.Type != "submit" || !c.pending.startsHuddle || c.draft != prompt {
+		t.Fatalf("expected a plain prompt with its draft intact, got %+v, draft %q", c.pending, c.draft)
+	}
+	m.applySocketError(serverEvent{RequestID: c.pending.RequestID, Code: "configuration", Message: "startup failed"})
+	if c.pending != nil || c.draft != prompt {
+		t.Fatalf("startup failure should keep the draft, got pending %+v, draft %q", c.pending, c.draft)
+	}
+	c.writing = false
+	if cmd := c.sendChatInput("enter", c.draft, false); cmd == nil {
+		t.Fatal("expected to be able to send again after startup failed")
+	}
+	m.applySocketAck(serverEvent{RequestID: c.pending.RequestID})
+	if c.pending != nil || c.draft != "" {
+		t.Fatalf("acknowledgment should clear the sent draft, got pending %+v, draft %q", c.pending, c.draft)
+	}
+}

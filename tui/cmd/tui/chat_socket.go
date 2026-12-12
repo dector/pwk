@@ -22,7 +22,7 @@ type command struct {
 	recalledDraft string // Client-only: edited queue text to restore after acknowledgement.
 	shellDraft    string // Original composer text, including the prefix.
 	workerDraft   string // Original /worker input.
-	startsHuddle  bool   // Client-only: distinguish /start from a no-op on an active huddle.
+	startsHuddle  bool   // Client-only: this request starts a preview huddle.
 	keepDraft     bool   // Client-only: the command did not come from the composer.
 }
 
@@ -376,7 +376,8 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 	if m.fantailEnabled {
 		if c.pending.startsHuddle {
 			c.fantailHatch = fantail.HatchPending
-		} else if c.pending.Type == "submit" {
+		}
+		if c.pending.Type == "submit" {
 			m.fantail.AcknowledgeSubmission(c.huddle.UID, e.SubmissionID, c.pending.Content)
 		}
 	}

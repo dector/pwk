@@ -56,7 +56,7 @@ func (c *markdownCache) prepareStyle(width int, styled bool, messageCount int, c
 }
 
 func (c *markdownCache) startHint(width int, styled bool) string {
-	const hint = "Type `/start` to start"
+	const hint = "Send a prompt to start"
 	c.prepareStyle(len(hint), styled, 1, func(style *glamouransi.StyleConfig) {
 		blue, bold := "#6b98ff", true
 		style.Document.Color = &blue
