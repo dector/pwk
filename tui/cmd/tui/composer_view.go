@@ -13,11 +13,11 @@ var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}      // #D9A441
 var composerLavender = ansi.RGBColor{R: 184, G: 160, B: 240} // #B8A0F0
 var composerTeal = ansi.RGBColor{R: 92, G: 205, B: 184}      // #5CCDB8
 var composerMutedGold = mutedComposerColor(composerGold)
-var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120}        // #918978
-var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}          // #FF5F5C
-var composerCommandColor = ansi.RGBColor{R: 115, G: 191, B: 255}      // #73BFFF
-var composerBashColor = ansi.RGBColor{R: 240, G: 107, B: 154}         // #F06B9A
-var composerInvisibleBashColor = ansi.RGBColor{R: 88, G: 124, B: 245} // #587CF5
+var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120}         // #918978
+var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}           // #FF5F5C
+var composerCommandColor = ansi.RGBColor{R: 143, G: 191, B: 120}       // #8FBF78
+var composerBashColor = ansi.RGBColor{R: 240, G: 107, B: 154}          // #F06B9A
+var composerInvisibleBashColor = ansi.RGBColor{R: 115, G: 191, B: 255} // #73BFFF
 
 func composerInputAccent(input string) ansi.RGBColor {
 	_, shell, private := parseShellInput(input)

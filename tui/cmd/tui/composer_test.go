@@ -65,10 +65,10 @@ func TestChatComposerInputAccent(t *testing.T) {
 		draft string
 		color ansi.RGBColor
 	}{
-		{"/", ansi.RGBColor{R: 115, G: 191, B: 255}},
+		{"/", ansi.RGBColor{R: 143, G: 191, B: 120}},
 		{"!", ansi.RGBColor{R: 240, G: 107, B: 154}},
-		{"!!", ansi.RGBColor{R: 88, G: 124, B: 245}},
-		{"  !! echo hello", ansi.RGBColor{R: 88, G: 124, B: 245}},
+		{"!!", ansi.RGBColor{R: 115, G: 191, B: 255}},
+		{"  !! echo hello", ansi.RGBColor{R: 115, G: 191, B: 255}},
 		{"! ! echo hello", ansi.RGBColor{R: 240, G: 107, B: 154}},
 		{"plain / ! !!", composerTeal},
 		{"", composerTeal},
