@@ -17,7 +17,7 @@ var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120}        // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}          // #FF5F5C
 var composerCommandColor = ansi.RGBColor{R: 115, G: 191, B: 255}      // #73BFFF
 var composerBashColor = ansi.RGBColor{R: 240, G: 107, B: 154}         // #F06B9A
-var composerInvisibleBashColor = ansi.RGBColor{R: 255, G: 155, B: 84} // #FF9B54
+var composerInvisibleBashColor = ansi.RGBColor{R: 88, G: 124, B: 245} // #587CF5
 
 func composerInputAccent(input string) ansi.RGBColor {
 	_, shell, private := parseShellInput(input)
