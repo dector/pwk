@@ -27,6 +27,65 @@ var (
 	projectUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 )
 
+// localProjectName checks the launch directory before falling back to the Git root.
+func localProjectName(repoRoot string) string {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	home, _ := os.UserHomeDir()
+	if cwd == home {
+		return ""
+	}
+	name, err := readProjectName(cwd)
+	if err != nil || name != "" || repoRoot == "" || repoRoot == cwd || repoRoot == home {
+		return name
+	}
+	name, _ = readProjectName(repoRoot)
+	return name
+}
+
+func readProjectName(dir string) (string, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	data, _, err := readProjectConfig(root)
+	if err != nil || data == "" {
+		return "", err
+	}
+	doc, err := parseProjectConfig(data)
+	if err != nil {
+		return "", err
+	}
+	var project *kdly.Node
+	for i := range doc.Nodes {
+		if doc.Nodes[i].Name != "project" {
+			continue
+		}
+		if project != nil {
+			return "", errors.New("expected only one project declaration")
+		}
+		project = &doc.Nodes[i]
+	}
+	if project == nil {
+		return "", nil
+	}
+	var name string
+	for _, prop := range project.Properties {
+		if prop.Key != "name" {
+			continue
+		}
+		value := strings.TrimSpace(prop.Value.Value)
+		if name != "" || prop.Value.Type != kdly.ValueTypeString || !projectNamePattern.MatchString(value) {
+			return "", errors.New("expected one project name with 1–64 letters, digits, dots, underscores or hyphens")
+		}
+		name = value
+	}
+	return name, nil
+}
+
 func initProjectConfig(noUUID bool) (string, error) {
 	repo := currentRepoRoot()
 	if repo == "" {

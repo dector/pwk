@@ -78,7 +78,10 @@ func (m model) blackoutView() tea.View {
 	left, top := (width-fantail.Width)/2, (height-3)/2-2
 	blackoutBird.Draw(&buffer, m.blackout.frame, left, top)
 
+	primary, secondary := textWidth.Truncate(m.localProjectName, width, "…"), ""
+	labelRows := 1
 	if m.chat != nil {
+		labelRows = 2
 		title := strings.TrimSpace(plain(m.chat.huddle.Title))
 		if title == "" {
 			title = "Untitled huddle"
@@ -87,7 +90,7 @@ func (m model) blackoutView() tea.View {
 		if config := m.chat.huddle.Config; config != nil {
 			project = strings.TrimSpace(plain(config.ProjectName))
 		}
-		primary, secondary := textWidth.Truncate(title, width, "…"), ""
+		primary = textWidth.Truncate(title, width, "…")
 		if project != "" {
 			primary, secondary = textWidth.Truncate(project, width, "…"), primary
 		} else {
@@ -104,22 +107,22 @@ func (m model) blackoutView() tea.View {
 				}
 			}
 		}
-		// Drop the gap first in a short terminal, without covering the bird.
-		birdBottom := top + fantail.Rows
-		labelTop := max(birdBottom, min(birdBottom+1, height-2))
-		for i, label := range []struct {
-			text string
-			fg   ansi.RGBColor
-		}{
-			{primary, blackoutPrimaryColor},
-			{secondary, blackoutSecondaryColor},
-		} {
-			y := labelTop + i
-			w := textWidth.StringWidth(label.text)
-			if y >= 0 && y < height && w > 0 {
-				style := ansi.NewStyle().ForegroundColor(label.fg).BackgroundColor(blackoutBackground)
-				uv.NewStyledString(style.Styled(label.text)).Draw(buffer, uv.Rect((width-w)/2, y, w, 1))
-			}
+	}
+	// Drop the gap first in a short terminal, without covering the bird.
+	birdBottom := top + fantail.Rows
+	labelTop := max(birdBottom, min(birdBottom+1, height-labelRows))
+	for i, label := range []struct {
+		text string
+		fg   ansi.RGBColor
+	}{
+		{primary, blackoutPrimaryColor},
+		{secondary, blackoutSecondaryColor},
+	} {
+		y := labelTop + i
+		w := textWidth.StringWidth(label.text)
+		if y >= 0 && y < height && w > 0 {
+			style := ansi.NewStyle().ForegroundColor(label.fg).BackgroundColor(blackoutBackground)
+			uv.NewStyledString(style.Styled(label.text)).Draw(buffer, uv.Rect((width-w)/2, y, w, 1))
 		}
 	}
 

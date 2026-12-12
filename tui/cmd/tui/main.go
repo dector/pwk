@@ -44,6 +44,7 @@ type model struct {
 	showHeadless       bool
 	headlessOnly       bool
 	repoRoot           string
+	localProjectName   string
 	showAllRepos       bool
 	noRepoNotice       bool
 	viewPrefix         bool
@@ -248,19 +249,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	repoRoot := currentRepoRoot()
 	m := model{
-		config:         config,
-		serverURL:      serverURL,
-		historyMotto:   pickStartupMotto(),
-		repoRoot:       currentRepoRoot(),
-		client:         client,
-		draftStore:     store,
-		loading:        true,
-		kittyLogo:      kittyLogoSupported(),
-		fantailEnabled: true, // Temporary animation preview.
-		vimModeEnabled: vimModeEnabled,
-		width:          80,
-		height:         24,
+		config:           config,
+		serverURL:        serverURL,
+		historyMotto:     pickStartupMotto(),
+		repoRoot:         repoRoot,
+		localProjectName: localProjectName(repoRoot),
+		client:           client,
+		draftStore:       store,
+		loading:          true,
+		kittyLogo:        kittyLogoSupported(),
+		fantailEnabled:   true, // Temporary animation preview.
+		vimModeEnabled:   vimModeEnabled,
+		width:            80,
+		height:           24,
 	}
 	result, err := tea.NewProgram(m).Run()
 	if final, ok := result.(model); ok {
