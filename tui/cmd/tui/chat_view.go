@@ -227,7 +227,9 @@ func (m model) footerLines() (string, string) {
 	if c.activeWorker() != "" {
 		statusParts = append(statusParts, "worker running · Ctrl+X to cancel")
 	}
-	if resetAt := c.state.UsageLimitResetAtUnix; resetAt > 0 {
+	if c.ready && c.state.Status == "running" && c.state.Retry != nil {
+		statusParts = append(statusParts, modelRetryStatus(*c.state.Retry, time.Now()))
+	} else if resetAt := c.state.UsageLimitResetAtUnix; resetAt > 0 {
 		statusParts = append(statusParts, usageLimitStatus(resetAt, time.Now(), m.config.displayLocation()))
 	} else if c.state.Error != "" {
 		statusParts = append(statusParts, c.state.Error)

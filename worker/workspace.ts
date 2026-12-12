@@ -10,9 +10,9 @@ import type { DelegationBridge } from "./delegation.ts";
 import { forkPoint } from "./fork.ts";
 import { PromptQueue } from "./prompt-queue.ts";
 import { CommandError, isDirectoryKey, parseConfig, parseEntryId, workspaceKey, type Command, type Config } from "./protocol.ts";
-import { discoverWorkerProvider, ProviderConfigurationError } from "./provider.ts";
+import { discoverWorkerProvider, ProviderConfigurationError, type ProviderObservers } from "./provider.ts";
 import { openSqliteStorage, openSqliteWorkspace } from "./sqlite.ts";
-import { snapshot, type RateLimits, type RateLimitWindow, type State } from "./state.ts";
+import { snapshot, type RateLimits, type State } from "./state.ts";
 
 export type WorkspaceTools = [
   ReturnType<typeof createReadTool>, ReturnType<typeof createBashTool>,
@@ -39,6 +39,7 @@ export type Huddle = {
   config: Config;
   contextEstimate?: { tail: EntryId; tokens: Promise<number | undefined> };
   rateLimits?: RateLimits;
+  retry?: State["retry"];
   advertisedThinkingLevels: ModelThinkingLevel[];
 };
 
@@ -60,13 +61,13 @@ type WorkspaceOptions = {
   delegation: DelegationBridge;
   huddles: Map<string, Huddle>;
   projects: Map<string, Workspace>;
-  observeRateLimits: (id: string, huddle: Huddle | undefined, config: Config, windows: RateLimitWindow[]) => void;
+  providerObservers: (id: string, huddle: () => Huddle | undefined, config: Config) => ProviderObservers;
   publish: (id: string, huddle: Huddle) => Promise<void>;
   startWatch: (id: string, huddle: Huddle) => Promise<void>;
 };
 
 export function createWorkspaces({
-  context, dataDir, tools, delegation, huddles, projects, observeRateLimits, publish, startWatch,
+  context, dataDir, tools, delegation, huddles, projects, providerObservers, publish, startWatch,
 }: WorkspaceOptions) {
   const Bindings = defineDoc<{ ids: Record<string, ConversationId> }>({
     kind: "pwk.huddles", version: 1, scope: "session", initial: () => ({ ids: {} }),
@@ -97,7 +98,12 @@ export function createWorkspaces({
       const harness = await Harness.open(storage, {
         models,
         registry,
-        settings: { compaction: { enabled: false } },
+        settings: {
+          compaction: { enabled: false },
+          // Retry in the provider instead: Durable's generic error classifier
+          // retries ambiguous 429s and cannot honor per-response Retry-After.
+          retry: { enabled: false },
+        },
         env: ({ cwd }) => cwd !== undefined ? new NodeExecutionEnv({ cwd }) :
           key ? undefined : new NodeExecutionEnv({ cwd: config.cwd }),
         onReport(report) {
@@ -130,7 +136,7 @@ export function createWorkspaces({
     const { harness } = workspace;
     const provider = providerKey(id, config);
     let huddle: Huddle | undefined;
-    const discovered = await discoverWorkerProvider(config, (windows) => observeRateLimits(id, huddle, config, windows), provider);
+    const discovered = await discoverWorkerProvider(config, providerObservers(id, () => huddle, config), provider);
     const agent = agentConfig(workspace, config, provider);
     let conversation: Conversation;
     const v2 = Boolean(workspaceKey(config));

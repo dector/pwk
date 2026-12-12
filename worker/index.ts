@@ -7,10 +7,10 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { autoSendQueuedPrompt, executePromptQueue } from "./prompt-queue-command.ts";
 import { readQueueCounts, type QueueSummary } from "./prompt-queue.ts";
-import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError } from "./provider.ts";
+import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError, type ProviderObservers } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { submitWithTone, ToneDoc } from "./tone.ts";
-import { runFailureText, snapshot, type RateLimitWindow } from "./state.ts";
+import { runFailureText, snapshot } from "./state.ts";
 import { DelegationBridge } from "./delegation.ts";
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey, type Command, type Config } from "./protocol.ts";
 import { agentToolConfig, createWorkspaces, requireSameConfig, type Huddle, type Workspace, type WorkspaceTools } from "./workspace.ts";
@@ -28,7 +28,7 @@ const projects = new Map<string, Workspace>();
 const tools: WorkspaceTools = [createReadTool(), createBashTool(), createEditTool(), createWriteTool()];
 const delegation = new DelegationBridge(emit);
 const { workspaceDirectory, activate, createFork, readConversation } = createWorkspaces({
-  context, dataDir, tools, delegation, huddles, projects, observeRateLimits, publish, startWatch,
+  context, dataDir, tools, delegation, huddles, projects, providerObservers, publish, startWatch,
 });
 const pending = new Set<Promise<void>>();
 let closing = false;
@@ -93,6 +93,7 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const contextWindow = huddle.workspace.models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   huddle.state = snapshot(view, usage, Boolean(workspaceKey(huddle.config)));
+  if (huddle.state.status === "running") huddle.state.retry = huddle.retry;
   huddle.state.queue = huddle.queueState;
   huddle.state.tone = tone?.active ?? "raw";
   if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
@@ -103,10 +104,17 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   await emit({ event: "state", huddleId, ...stateRoute(huddle.config), state: huddle.state });
 }
 
-function observeRateLimits(huddleId: string, huddle: Huddle | undefined, config: Config, windows: RateLimitWindow[]): void {
-  if (!huddle || huddles.get(huddleId) !== huddle || huddle.config !== config) return;
-  huddle.rateLimits = { model: config.model, windows };
-  void publish(huddleId, huddle).catch(() => { void shutdown(1); });
+function providerObservers(huddleId: string, getHuddle: () => Huddle | undefined, config: Config): ProviderObservers {
+  function update(apply: (huddle: Huddle) => void) {
+    const huddle = getHuddle();
+    if (!huddle || huddles.get(huddleId) !== huddle || huddle.config.model !== config.model) return;
+    apply(huddle);
+    void publish(huddleId, huddle).catch(() => { void shutdown(1); });
+  }
+  return {
+    rateLimits: (windows) => update((huddle) => { huddle.rateLimits = { model: config.model, windows }; }),
+    retry: (retry) => update((huddle) => { huddle.retry = retry; }),
+  };
 }
 
 async function publishQueue(id: string, huddle: Huddle, summary: QueueSummary): Promise<void> {
@@ -306,7 +314,7 @@ async function execute(command: Command): Promise<void> {
       const toolsChanged = config.tools.includes("worker") !== old.tools.includes("worker");
       const toolsOnly = toolsChanged && config.model === old.model && config.thinking_level === old.thinking_level;
       const discovered = toolsOnly ? undefined
-        : await discoverWorkerProvider(config, (windows) => observeRateLimits(command.huddleId, huddle, config, windows), huddle.provider);
+        : await discoverWorkerProvider(config, providerObservers(command.huddleId, () => huddle, config), huddle.provider);
       await huddle.conversation.commit(async (tx) => {
         const live = await tx.doc(LiveDoc, huddle.conversation.id);
         const inbox = await tx.doc(InboxDoc, huddle.conversation.id);

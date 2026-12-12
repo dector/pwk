@@ -91,8 +91,8 @@ type model struct {
 
 	sidebarWidthPreference int
 
-	rateLimitTickPending  bool
-	usageLimitTickPending bool
+	rateLimitTickPending     bool
+	chatCountdownTickPending bool
 }
 
 func (m model) Init() tea.Cmd {

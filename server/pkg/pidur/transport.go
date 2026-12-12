@@ -287,6 +287,7 @@ func (w *Worker) fail(p *process, err error) {
 		state := s.state
 		state.Status = "failed"
 		state.Error = "worker unavailable"
+		state.Retry = nil
 		w.publishLocked(s, state)
 	}
 	w.mu.Unlock()

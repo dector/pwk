@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -486,5 +487,24 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	_, send = m.updateChatKey(key)
 	if send != nil || c.pending != nil {
 		t.Fatal("switching should not be available after /start")
+	}
+}
+
+func TestChatRetryStatus(t *testing.T) {
+	now := time.Unix(100, 0)
+	retry := pwkapi.ChatModelRetry{Attempt: 1, MaxAttempts: 3, RetryAtUnixMs: now.Add(1500 * time.Millisecond).UnixMilli()}
+	if got := modelRetryStatus(retry, now); got != "Retrying… 1/3 (in 2s)" {
+		t.Fatalf("waiting retry: %s", got)
+	}
+	retry.RetryAtUnixMs = 0
+	c := &chatScreen{ready: true}
+	c.state.Status, c.state.Retry = "running", &retry
+	m := model{chat: c}
+	if got, _ := m.footerLines(); got != "Retrying… 1/3" {
+		t.Fatalf("active retry: %s", got)
+	}
+	c.state.Status, c.state.Retry, c.state.ContinueFailureID = "failed", nil, "run"
+	if got, _ := m.footerLines(); !strings.Contains(got, "Alt+R to continue") || strings.Contains(got, "Retrying") {
+		t.Fatalf("failed retry: %s", got)
 	}
 }

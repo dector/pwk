@@ -2,6 +2,7 @@ import type { QueueSummary } from "./prompt-queue.ts";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { InboxDoc, UsageDoc, type ConversationView, type InboxState, type LiveState, type UsageState } from "@earendil-works/pi-durable";
 
+import { usageLimit, type ModelRetry } from "./model-retry.ts";
 import { toneInput, type Tone } from "./tone.ts";
 import { finalReply, originalDraft, turnBoundary } from "./fork.ts";
 
@@ -18,23 +19,9 @@ export type ContextUsage = { tokens: number; contextWindow: number };
 export type SessionUsage = { input: number; output: number; cacheRead?: number };
 export type RateLimitWindow = { usedPercent: number; windowMinutes: number; resetAtUnix?: number };
 export type RateLimits = { model: string; windows: RateLimitWindow[] };
-export type State = { queue?: QueueSummary & { revision: number }; tone?: Tone; messages: Message[]; status: "idle" | "running" | "failed"; error?: string; continueFailureId?: string; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; thinkingLevels?: { model: string; levels: ModelThinkingLevel[] }; finishedReplyId?: number; steeringQueued?: boolean };
+export type State = { queue?: QueueSummary & { revision: number }; tone?: Tone; messages: Message[]; status: "idle" | "running" | "failed"; error?: string; continueFailureId?: string; retry?: ModelRetry; usageLimitResetAtUnix?: number; contextUsage?: ContextUsage; sessionUsage?: SessionUsage; rateLimits?: RateLimits; thinkingLevels?: { model: string; levels: ModelThinkingLevel[] }; finishedReplyId?: number; steeringQueued?: boolean };
 const MAX_MESSAGES = 200;
 const MAX_STATE_BYTES = 6 * 1024 * 1024;
-
-function usageLimitResetAt(detail: string): number | undefined {
-  // The provider exposes the structured 429 body inside the model error text.
-  const body = detail.trim().replace(/^pwk API error \(429\):\s*/, "");
-  try {
-    const payload = JSON.parse(body);
-    const error = payload?.error ?? payload;
-    const reset = error?.resets_at;
-    if (error?.type === "usage_limit_reached" && Number.isSafeInteger(reset) && reset > 0) return reset;
-  } catch {
-    // Other model errors may not contain JSON.
-  }
-  return undefined;
-}
 
 export function messageText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -194,11 +181,10 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage, ca
     steeringQueued: live?.run && inbox?.items.some((item) => item.mode === "steer") ? true : undefined,
   };
   if (state.status === "failed" && failure) {
-    if (failure.reason === "model_error") {
-      state.continueFailureId = String(failure.taskId);
-      if (failure.detail) state.usageLimitResetAtUnix = usageLimitResetAt(failure.detail);
-    }
-    state.error = state.usageLimitResetAtUnix !== undefined ? "Usage limit reached" : runFailureText(failure).slice(0, 4096);
+    const limit = failure.reason === "model_error" && failure.detail ? usageLimit(failure.detail) : undefined;
+    if (failure.reason === "model_error") state.continueFailureId = String(failure.taskId);
+    state.usageLimitResetAtUnix = limit?.resetAtUnix;
+    state.error = limit ? "Usage limit reached" : runFailureText(failure).slice(0, 4096);
   }
   // Bound oversized snapshots without silently changing argument values or
   // evicting the whole transcript for one large write/edit call.

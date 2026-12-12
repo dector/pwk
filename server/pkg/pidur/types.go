@@ -94,6 +94,12 @@ type SubmissionReceipt struct {
 	Tone Tone // Current active tone when the submission requested a tone, including replays.
 }
 
+type ModelRetry struct {
+	Attempt       int   `json:"attempt"`
+	MaxAttempts   int   `json:"maxAttempts"`
+	RetryAtUnixMs int64 `json:"retryAtUnixMs,omitempty"`
+}
+
 type State struct {
 	Queue                 *QueueSummary        `json:"queue,omitempty"`
 	Tone                  Tone                 `json:"tone,omitempty"`
@@ -103,6 +109,7 @@ type State struct {
 	Status                string               `json:"status"`
 	Error                 string               `json:"error,omitempty"`
 	ContinueFailureID     string               `json:"continueFailureId,omitempty"`
+	Retry                 *ModelRetry          `json:"retry,omitempty"`
 	UsageLimitResetAtUnix int64                `json:"usageLimitResetAtUnix,omitempty"`
 	ContextUsage          *ContextUsage        `json:"contextUsage,omitempty"`
 	SessionUsage          *SessionUsage        `json:"sessionUsage,omitempty"`

@@ -85,6 +85,12 @@ type ModelThinkingLevels struct {
 	Levels []string `json:"levels"`
 }
 
+type ChatModelRetry struct {
+	Attempt       int   `json:"attempt"`
+	MaxAttempts   int   `json:"maxAttempts"`
+	RetryAtUnixMs int64 `json:"retryAtUnixMs,omitempty"`
+}
+
 type ChatState struct {
 	Tone                  ChatTone             `json:"tone"`
 	FinishedReplyID       uint64               `json:"finishedReplyId"`
@@ -93,6 +99,7 @@ type ChatState struct {
 	Status                string               `json:"status"`
 	Error                 string               `json:"error"`
 	ContinueFailureID     string               `json:"continueFailureId,omitempty"`
+	Retry                 *ChatModelRetry      `json:"retry,omitempty"`
 	UsageLimitResetAtUnix int64                `json:"usageLimitResetAtUnix"`
 	ContextUsage          *ContextUsage        `json:"contextUsage"`
 	SessionUsage          *SessionUsage        `json:"sessionUsage"`

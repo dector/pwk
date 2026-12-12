@@ -114,7 +114,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if tick := updated.syncRateLimitTick(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
-		if tick := updated.syncUsageLimitTick(); tick != nil {
+		if tick := updated.syncChatCountdownTick(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
 		if c := updated.chat; c != nil && c.subs != nil && c.subs.peek == nil {
@@ -294,8 +294,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case rateLimitTick:
 		m.rateLimitTickPending = false
 		return m, nil
-	case usageLimitTick:
-		m.usageLimitTickPending = false
+	case chatCountdownTick:
+		m.chatCountdownTickPending = false
 		return m, nil
 	case composerAnimationTick:
 		return m.updateComposerAnimation(msg)

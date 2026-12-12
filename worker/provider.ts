@@ -2,6 +2,7 @@ import { createProvider } from "@earendil-works/pi-ai/models";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import type { ModelThinkingLevel, ProviderStreams, StreamOptions } from "@earendil-works/pi-ai";
+import { retryModelStream, type ModelRetry } from "./model-retry.ts";
 import type { RateLimitWindow } from "./state.ts";
 
 export const providerId = "pwk";
@@ -101,7 +102,12 @@ function readRateLimits(headers: Record<string, string>): RateLimitWindow[] {
   });
 }
 
-function observedApi(api: ProviderStreams, observe?: (windows: RateLimitWindow[]) => void, responses = false, project?: string): ProviderStreams {
+export type ProviderObservers = {
+  rateLimits: (windows: RateLimitWindow[]) => void;
+  retry: (retry: ModelRetry | undefined) => void;
+};
+
+function observedApi(api: ProviderStreams, observe?: ProviderObservers, responses = false, project?: string): ProviderStreams {
   function withOptions<T extends StreamOptions>(options?: T) {
     let configured: StreamOptions | undefined = responses ? responsesOptions(options) : options;
     if (project) {
@@ -117,15 +123,19 @@ function observedApi(api: ProviderStreams, observe?: (windows: RateLimitWindow[]
     if (!observe) return configured;
     const onResponse: NonNullable<StreamOptions["onResponse"]> = async (response, model) => {
       const windows = readRateLimits(response.headers);
-      if (windows.length) observe(windows);
+      if (windows.length) observe.rateLimits(windows);
       await options?.onResponse?.(response, model);
     };
     return { ...configured, onResponse };
   }
   return {
     ...api,
-    stream: (model, context, options) => api.stream(model, context, withOptions(options)),
-    streamSimple: (model, context, options) => api.streamSimple(model, context, withOptions(options)),
+    stream: (model, context, options) => observe
+      ? retryModelStream((attempt) => api.stream(model, context, attempt), model, withOptions(options), observe.retry)
+      : api.stream(model, context, withOptions(options)),
+    streamSimple: (model, context, options) => observe
+      ? retryModelStream((attempt) => api.streamSimple(model, context, { ...options, ...attempt }), model, withOptions(options), observe.retry)
+      : api.streamSimple(model, context, withOptions(options)),
   };
 }
 
@@ -133,7 +143,7 @@ function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-export async function discoverWorkerProvider(config: { provider: string; model: string; base_url: string; project_name?: string }, observe?: (windows: RateLimitWindow[]) => void, providerId = config.provider) {
+export async function discoverWorkerProvider(config: { provider: string; model: string; base_url: string; project_name?: string }, observe?: ProviderObservers, providerId = config.provider) {
   const { model: modelId, base_url: baseUrl } = config;
   const { metadata, projectTracking } = await discoverModel(baseUrl, modelId);
   const project = projectTracking ? config.project_name : undefined;

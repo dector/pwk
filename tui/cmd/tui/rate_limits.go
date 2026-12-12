@@ -136,16 +136,37 @@ func usageLimitStatus(resetAtUnix int64, now time.Time, location *time.Location)
 	return "Usage limit reached · Retry in " + strings.Join(parts, " ") + " · Resets at " + resetAt.Format(layout)
 }
 
-type usageLimitTick struct{}
+func modelRetryStatus(retry pwkapi.ChatModelRetry, now time.Time) string {
+	status := fmt.Sprintf("Retrying… %d/%d", retry.Attempt, retry.MaxAttempts)
+	if remaining := retry.RetryAtUnixMs - now.UnixMilli(); retry.RetryAtUnixMs > 0 && remaining > 0 {
+		status += fmt.Sprintf(" (in %ds)", (remaining+999)/1000)
+	}
+	return status
+}
 
-func (m *model) syncUsageLimitTick() tea.Cmd {
+type chatCountdownTick struct{}
+
+func (m *model) syncChatCountdownTick() tea.Cmd {
 	now := time.Now()
-	if m.usageLimitTickPending || m.chat == nil || m.chat.state.UsageLimitResetAtUnix <= now.Unix() {
+	if m.chatCountdownTickPending || m.chat == nil {
 		return nil
 	}
-	m.usageLimitTickPending = true
-	delay := now.Truncate(time.Second).Add(time.Second).Sub(now)
-	return tea.Tick(delay, func(time.Time) tea.Msg { return usageLimitTick{} })
+	var delay time.Duration
+	if m.chat.state.UsageLimitResetAtUnix > now.Unix() {
+		delay = now.Truncate(time.Second).Add(time.Second).Sub(now)
+	}
+	if retry := m.chat.state.Retry; m.chat.ready && m.chat.state.Status == "running" && retry != nil && retry.RetryAtUnixMs > now.UnixMilli() {
+		remaining := time.UnixMilli(retry.RetryAtUnixMs).Sub(now)
+		next := (remaining-1)%time.Second + 1
+		if delay == 0 || next < delay {
+			delay = next
+		}
+	}
+	if delay <= 0 {
+		return nil
+	}
+	m.chatCountdownTickPending = true
+	return tea.Tick(delay, func(time.Time) tea.Msg { return chatCountdownTick{} })
 }
 
 type rateLimitTick struct{}
