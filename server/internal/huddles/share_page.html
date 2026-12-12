@@ -61,6 +61,12 @@ button:disabled { color: var(--muted); opacity: .65; }
 .assistant { color: var(--muted); }
 pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .88rem/1.6 var(--mono); }
 .message > pre { font: inherit; }
+.message-markdown { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); }
+.message-markdown > :first-child { margin-top: 0; }
+.message-markdown > :last-child { margin-bottom: 0; }
+.message-markdown h2 { font-size: 1.25em; }
+.message-markdown code { font-family: inherit; }
+.message-markdown pre { padding: .6rem .75rem; background: var(--paper); }
 summary { cursor: pointer; overflow-wrap: anywhere; }
 .tool-group { background: var(--raised); }
 .tool-group > summary { padding: .65rem 1rem; color: var(--muted); font: .8rem/1.5 var(--mono); }
@@ -151,7 +157,11 @@ summary { cursor: pointer; overflow-wrap: anywhere; }
         {{if .Number}}<a class="permalink" href="#message-{{.Number}}" aria-label="Message {{.Number}} permalink">#{{.Number}}</a>{{end}}
         {{if .Timestamp}}<time>{{timestamp (entryTime .Timestamp)}}</time>{{end}}
       </header>
+      {{if .Number}}
+      <div class="message-markdown">{{markdown .Text}}</div>
+      {{else}}
       <pre>{{.Text}}</pre>
+      {{end}}
     </article>
     {{end}}
     {{end}}

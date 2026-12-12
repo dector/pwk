@@ -1,6 +1,7 @@
 package huddles
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -14,6 +15,11 @@ import (
 	"time"
 
 	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/util"
 )
 
 const sharePath = "/share/"
@@ -189,7 +195,34 @@ var sharedPageCSP = func() string {
 	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(hash[:]) + "'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 }()
 
+// Keep Goldmark's safe HTML defaults, and render images as text so the page
+// never requests image URLs from the transcript.
+var sharedMarkdown = goldmark.New(goldmark.WithRendererOptions(
+	html.WithHardWraps(),
+	renderer.WithNodeRenderers(util.Prioritized(sharedImageAltRenderer{}, 100)),
+))
+
+type sharedImageAltRenderer struct{}
+
+func (sharedImageAltRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
+	reg.Register(ast.KindImage, func(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering {
+			html.DefaultWriter.Write(w, node.Text(source))
+		}
+		return ast.WalkSkipChildren, nil
+	})
+}
+
+func renderSharedMarkdown(text string) (template.HTML, error) {
+	var out bytes.Buffer
+	if err := sharedMarkdown.Convert([]byte(text), &out); err != nil {
+		return "", err
+	}
+	return template.HTML(out.String()), nil
+}
+
 var sharedPage = template.Must(template.New("share").Funcs(template.FuncMap{
+	"markdown":  renderSharedMarkdown,
 	"script":    func() template.JS { return template.JS(sharedPageScript) },
 	"timestamp": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"entryTime": func(ms int64) time.Time { return time.UnixMilli(ms) },
