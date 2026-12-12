@@ -73,6 +73,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		before, beforeTone = c.draft, c.toneSelection
 	}
 	next, cmd := m.update(msg)
+	if c != nil && c.draft != before {
+		c.composerWrapEnd = false
+	}
 	if updated, ok := next.(model); ok {
 		if updated.blackout.active && updated.chat != c {
 			updated.blackout.active = false

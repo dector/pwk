@@ -86,6 +86,8 @@ func (s *screen) scrollBadge(lines int) string {
 	return scrollBadgeStyle.Styled(" " + label + " ")
 }
 
+const softWrapMarker = "↪ "
+
 var messageNumberStyle = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 112, G: 112, B: 112})
 
 // Use a muted background with a matching foreground for contrast on both terminal themes.
@@ -157,10 +159,9 @@ func (s *screen) userMessageLines(text string, number, width int, numberStyle an
 		}
 		lines = append(lines, row)
 	}
-	const wrapMarker = "↪ "
-	markerWidth := ansi.StringWidth(wrapMarker)
+	markerWidth := ansi.StringWidth(softWrapMarker)
 	showMarker := inner-markerWidth >= 2
-	marker := wrapMarker
+	marker := softWrapMarker
 	if s.styled {
 		// Reset intensity without resetting the block's background.
 		marker = ansi.NewStyle(2).String() + marker + ansi.NewStyle(22).String()

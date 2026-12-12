@@ -32,6 +32,12 @@ func (c *chatScreen) insert(text string) {
 }
 
 func (c *chatScreen) editDraftKey(key tea.KeyPressMsg) {
+	draft, cursor := c.draft, c.cursor
+	defer func() {
+		if c.draft != draft || c.cursor != cursor {
+			c.composerWrapEnd = false
+		}
+	}()
 	r := []rune(c.draft)
 	switch key.String() {
 	case "left":
@@ -48,10 +54,8 @@ func (c *chatScreen) editDraftKey(key tea.KeyPressMsg) {
 		c.moveDraftCursor(r, key.String())
 	case "shift+enter":
 		c.insert("\n")
-	case "ctrl+a":
-		c.cursor = 0
-	case "ctrl+e":
-		c.cursor = len(r)
+	case "ctrl+a", "ctrl+e":
+		c.jumpDraftEdge(key.String() == "ctrl+e")
 	case "backspace":
 		if c.cursor > 0 {
 			c.draft = string(r[:c.cursor-1]) + string(r[c.cursor:])
@@ -77,6 +81,14 @@ func (c *chatScreen) editDraftKey(key tea.KeyPressMsg) {
 			c.insert(key.Text)
 		}
 	}
+}
+
+func (c *chatScreen) jumpDraftEdge(end bool) {
+	c.cursor = 0
+	if end {
+		c.cursor = len([]rune(c.draft))
+	}
+	c.composerWrapEnd = false
 }
 
 func draftLineEnd(r []rune, end int) int {
@@ -149,12 +161,20 @@ const (
 	composerMax
 )
 
+type composerLine struct {
+	text         string
+	start        int // Byte offset in the original draft.
+	continuation bool
+}
+
 type composerViewport struct {
-	lines                   []string
+	lines                   []composerLine
 	cursorRow, cursorColumn int // Column is a byte offset within the cursor row.
 	top, rows               int
 	y, height               int // Screen coordinates, including borders.
 	boxed, actionFeedback   bool
+	softWrap                bool
+	wrapMarker              string
 	navigatingTranscript    bool
 	label                   string
 	edited                  bool
@@ -222,7 +242,11 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		maxRows = min(maxComposerRows, max(1, available-1))
 	}
 	actionFeedback := v.actionFeedback
-	v = c.draftViewport(minRows, maxRows)
+	if m.width > 0 {
+		v = c.wrappedDraftViewport(m.width, minRows, maxRows, boxed)
+	} else {
+		v = c.draftViewport(minRows, maxRows)
+	}
 	v.actionFeedback, v.boxed = actionFeedback, boxed
 	v.height = v.rows + borderRows
 	room = height - feedbackRows - v.height
@@ -236,17 +260,39 @@ func (m model) chatLayout() (room int, v composerViewport) {
 }
 
 func (c *chatScreen) draftViewport(minRows, maxRows int) (v composerViewport) {
-	v.lines = strings.Split(c.draft, "\n")
+	start := 0
+	for text := range strings.SplitSeq(c.draft, "\n") {
+		v.lines = append(v.lines, composerLine{text: text, start: start})
+		start += len(text) + 1
+	}
+	c.positionDraftViewport(&v, c.draftCursorByte(), minRows, maxRows)
+	return v
+}
+
+func (c *chatScreen) draftCursorByte() int {
+	remaining := c.cursor
+	for offset := range c.draft {
+		if remaining == 0 {
+			return offset
+		}
+		remaining--
+	}
+	return len(c.draft)
+}
+
+func (c *chatScreen) positionDraftViewport(v *composerViewport, cursor, minRows, maxRows int) {
 	v.rows = clamp(len(v.lines), minRows, maxRows)
-	before := string([]rune(c.draft)[:c.cursor])
-	v.cursorRow = strings.Count(before, "\n")
-	v.cursorColumn = len(before) - strings.LastIndexByte(before, '\n') - 1
+	for i, line := range v.lines {
+		if line.start > cursor || (line.start == cursor && line.continuation && c.composerWrapEnd) {
+			break
+		}
+		v.cursorRow, v.cursorColumn = i, cursor-line.start
+	}
 	v.top = min(c.composerTop, max(0, len(v.lines)-v.rows))
 	// Wheel scrolling can look past the cursor until the next draft edit or move.
 	if !c.composerManualScroll {
 		v.top = clamp(v.top, max(0, v.cursorRow-v.rows+1), v.cursorRow)
 	}
-	return v
 }
 
 func clamp(value, low, high int) int { return min(max(value, low), high) }

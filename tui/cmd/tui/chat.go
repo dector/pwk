@@ -82,6 +82,7 @@ type chatScreen struct {
 	composerSize         composerSize
 	composerTop          int
 	composerManualScroll bool
+	composerWrapEnd      bool // Keep the cursor on the preceding row at a soft-wrap boundary.
 	navigatingTranscript bool
 	vimGReady            bool // Waiting for the second g in gg.
 	sidebarHidden        bool

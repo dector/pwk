@@ -256,11 +256,34 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.scrollBy(-max(1, m.height/3))
 	case "pgdown":
 		c.scrollBy(max(1, m.height/3))
-	case "home", "end", "ctrl+home", "ctrl+end":
-		if !c.navigatingTranscript && (pressed == "home" || pressed == "end") {
+	case "right":
+		if !c.navigatingTranscript && (m.width <= 0 || !m.leaveWrappedDraftEnd()) {
 			c.editDraftKey(key)
+		}
+	case "up", "down":
+		if !c.navigatingTranscript {
+			if m.width <= 0 {
+				c.editDraftKey(key)
+			} else if pressed == "up" {
+				m.moveWrappedDraftCursor(-1)
+			} else {
+				m.moveWrappedDraftCursor(1)
+			}
+		}
+	case "home", "end":
+		if c.navigatingTranscript {
+			c.jumpTranscriptEdge(pressed == "home")
+		} else if m.width > 0 {
+			m.moveWrappedDraftEdge(pressed == "end")
 		} else {
-			c.jumpTranscriptEdge(pressed == "home" || pressed == "ctrl+home")
+			c.editDraftKey(key)
+		}
+	case "ctrl+home", "ctrl+end":
+		if c.navigatingTranscript {
+			c.jumpTranscriptEdge(pressed == "ctrl+home")
+		} else {
+			c.jumpDraftEdge(pressed == "ctrl+end")
+			c.composerManualScroll = false
 		}
 	case "alt+r", "ctrl+p":
 		return m, c.sendChatInput(pressed, c.draft, false)

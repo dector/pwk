@@ -67,6 +67,21 @@ func composerCursorLine(before, after string, width int) (content string, column
 	return before + ansi.Truncate(after, width-column, ""), column
 }
 
+func (v composerViewport) inputGeometry(width int, scrollbar bool) (prefix string, available int) {
+	if v.boxed {
+		return "┃ ", width - 4 // Two borders and one space on each side.
+	}
+	available = width
+	if scrollbar {
+		available--
+	}
+	// Keep the wrapped composer's prefix stable with or without a scrollbar.
+	if available > 2 && !(v.softWrap && width == 3) {
+		prefix = "> "
+	}
+	return prefix, available - len(prefix)
+}
+
 func (s *screen) composer(v composerViewport, config *huddleConfig, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
 	accent, muted := composerToneColors(v.tone)
 	badgeColor := accent
@@ -84,20 +99,15 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		}
 		return borderStyle.Styled(text)
 	}
-	prefix, suffix := "> ", ""
-	available := s.width
 	scrollbar := len(v.lines) > v.rows && s.width > 1
+	prefix, available := v.inputGeometry(s.width, scrollbar)
+	textWidth := available
+	if v.softWrap {
+		textWidth = v.wrapWidth(s.width)
+	}
+	suffix := ""
 	if v.boxed {
-		prefix, suffix = paint("┃ "), paint(" ")
-		available -= 4 // Two borders and one space on each side.
-	} else {
-		if scrollbar {
-			available--
-		}
-		if available <= 2 {
-			prefix = ""
-		}
-		available -= len(prefix)
+		prefix, suffix = paint(prefix), paint(" ")
 	}
 
 	thumbStart, thumbSize := 0, 0
@@ -131,23 +141,29 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 	var cursor *tea.Cursor
 	for row := 0; row < v.rows; row++ {
 		index := v.top + row
-		var line string
+		var line composerLine
 		if index < len(v.lines) {
 			line = v.lines[index]
 		}
 		var content string
-		if index == v.cursorRow {
-			var column int
-			content, column = composerCursorLine(line[:v.cursorColumn], line[v.cursorColumn:], available)
-			if !v.navigatingTranscript {
-				cursor = tea.NewCursor(ansi.StringWidth(prefix)+column, y+row)
-				cursor.Shape, cursor.Blink = tea.CursorBar, false
-				if s.styled && v.boxed {
-					cursor.Color = accent
-				}
+		var column int
+		if v.softWrap {
+			marker := v.lineMarker(line)
+			content = s.muted(marker) + ansi.Truncate(line.text, textWidth-ansi.StringWidth(marker), "…")
+			if index == v.cursorRow {
+				column = min(textWidth, ansi.StringWidth(marker+line.text[:v.cursorColumn]))
 			}
+		} else if index == v.cursorRow {
+			content, column = composerCursorLine(line.text[:v.cursorColumn], line.text[v.cursorColumn:], available)
 		} else {
-			content = ansi.Truncate(line, available, "")
+			content = ansi.Truncate(line.text, available, "")
+		}
+		if index == v.cursorRow && !v.navigatingTranscript {
+			cursor = tea.NewCursor(min(s.width-1, ansi.StringWidth(prefix)+column), y+row)
+			cursor.Shape, cursor.Blink = tea.CursorBar, false
+			if s.styled && v.boxed {
+				cursor.Color = accent
+			}
 		}
 		edge := ""
 		if scrollbar {

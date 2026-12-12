@@ -20,10 +20,10 @@ func TestChatComposerBorder(t *testing.T) {
 		want          string
 		cursor        tea.Position
 	}{
-		{10, 7, "╭━━━━━━━━╮\n┃ def界g ┃\n╰━━━━━━━━╯", tea.Position{X: 7, Y: 5}},
-		{5, 7, "╭━━━╮\n┃ g ┃\n╰━━━╯", tea.Position{X: 2, Y: 5}},
-		{4, 7, "> gh", tea.Position{X: 2, Y: 6}},
-		{10, 6, "> bcdef界g", tea.Position{X: 9, Y: 5}},
+		{10, 7, "╭━━━━━━━━╮\n┃ abcdef ┃\n┃ ↪ 界gh ┃\n╰━━━━━━━━╯", tea.Position{X: 6, Y: 5}},
+		{5, 7, "╭━━━╮\n┃ … ▓\n┃ g ░\n╰━━━╯", tea.Position{X: 2, Y: 5}},
+		{4, 7, "> …░\n> g░\n> h▓", tea.Position{X: 2, Y: 5}},
+		{10, 6, "> abcdef\n> ↪ 界gh", tea.Position{X: 6, Y: 5}},
 	} {
 		m := model{chat: c, width: tc.width, height: tc.height}
 		view := m.chatView()
