@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -88,6 +89,9 @@ type model struct {
 	workingHuddles     map[string]bool
 	failedHuddles      map[string]bool
 	queuedPrompts      map[string]int
+	repoHuddleIDs      map[string]bool
+	repoHuddlesChecked time.Time
+	repoHuddleUpdates  map[string]bool
 
 	sidebarWidthPreference int
 

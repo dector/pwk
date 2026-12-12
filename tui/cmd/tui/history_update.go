@@ -14,6 +14,21 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 	if msg.failed {
 		return m, nextHistoryWorkingTick()
 	}
+	if !msg.repoHuddlesChecked.IsZero() {
+		m.repoHuddlesChecked = msg.repoHuddlesChecked
+		if msg.repoHuddleIDs != nil {
+			m.repoHuddleIDs = msg.repoHuddleIDs
+		}
+	}
+	m.repoHuddleUpdates = nil
+	for uid := range m.repoHuddleIDs {
+		if msg.attention[uid] || msg.failures[uid] {
+			if m.repoHuddleUpdates == nil {
+				m.repoHuddleUpdates = make(map[string]bool)
+			}
+			m.repoHuddleUpdates[uid] = true
+		}
+	}
 	if c := m.chat; c != nil {
 		if msg.children != nil {
 			c.huddle.ChildCount = msg.children[c.huddle.UID]

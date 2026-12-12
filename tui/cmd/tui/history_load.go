@@ -109,13 +109,15 @@ func (m model) checkDraftHistories(huddles []huddle, drafts map[string]string) {
 type historyWorkingTick struct{}
 
 type historyWorkingLoaded struct {
-	huddles         map[string]bool
-	attention       map[string]bool
-	failures        map[string]bool
-	queues          map[string]int
-	children        map[string]int
-	runningChildren map[string]int
-	failed          bool
+	huddles            map[string]bool
+	attention          map[string]bool
+	failures           map[string]bool
+	queues             map[string]int
+	children           map[string]int
+	runningChildren    map[string]int
+	repoHuddleIDs      map[string]bool
+	repoHuddlesChecked time.Time
+	failed             bool
 }
 
 func nextHistoryWorkingTick() tea.Cmd {
@@ -123,6 +125,7 @@ func nextHistoryWorkingTick() tea.Cmd {
 }
 
 func (m model) fetchWorkingHuddles() tea.Cmd {
+	inRepoChat := m.chat != nil && huddleInRepo(m.chat.huddle, m.repoRoot)
 	return func() tea.Msg {
 		status, err := m.client.WorkingHuddles(context.Background())
 		if err != nil {
@@ -138,9 +141,26 @@ func (m model) fetchWorkingHuddles() tea.Cmd {
 		if status.Attention == nil { // Older servers only return the working IDs.
 			return historyWorkingLoaded{huddles: asSet(status.Working)}
 		}
-		return historyWorkingLoaded{
+		msg := historyWorkingLoaded{
 			huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed),
 			queues: status.Queues, children: status.Children, runningChildren: status.RunningChildren,
 		}
+		// The status feed has only IDs. Refresh eligibility less often than status,
+		// and only while there's something to count in the chat sidebar.
+		if inRepoChat && len(status.Attention)+len(status.Failed) > 0 && time.Since(m.repoHuddlesChecked) >= 10*time.Second {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			huddles, err := fetchHuddleList(ctx, m.client, pwkapi.ListHuddlesOptions{TopLevel: true})
+			msg.repoHuddlesChecked = time.Now()
+			if err == nil {
+				msg.repoHuddleIDs = make(map[string]bool)
+				for _, h := range huddles {
+					if !h.Archived && h.ParentUID == "" && huddleInRepo(h, m.repoRoot) {
+						msg.repoHuddleIDs[h.UID] = true
+					}
+				}
+			}
+		}
+		return msg
 	}
 }

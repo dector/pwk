@@ -72,29 +72,53 @@ func (c *chatScreen) sidebarDraftIndicator(s *screen) string {
 	}
 }
 
-func (c *chatScreen) sidebarTitleLine(s *screen, title string, width int, top, dim bool) string {
-	title = ansi.Truncate(title, width, "…")
-	padding := (width - ansi.StringWidth(title)) / 2
-	band := strings.Repeat(" ", padding) + title
-	var indicator string
+func (c *chatScreen) sidebarTitleLine(s *screen, title string, width int, top, dim bool, updates int) string {
+	var indicator, badge string
 	if top {
 		indicator = c.sidebarDraftIndicator(s)
+		if updates > 0 {
+			badge = "\U000f009a " + strconv.Itoa(updates) // nf-md-bell
+			if indicator != "" {
+				badge += " "
+			}
+		}
 	}
 	indicatorWidth := ansi.StringWidth(indicator)
-	// Keep the indicator flush right without breaking the gold band behind it.
+	// Keep the draft indicator flush right and reserve space for the bell badge.
 	overlap := max(0, indicatorWidth-sidebarTitleRight)
 	space := width - overlap
-	band = ansi.Truncate(band, space, "")
-	band += strings.Repeat(" ", space-ansi.StringWidth(band))
-	if overlap > 0 {
-		band += ansi.Truncate(ansi.Strip(indicator), overlap, "")
+	if badgeWidth := ansi.StringWidth(badge); badgeWidth < space {
+		space -= badgeWidth
+	} else {
+		badge = ""
 	}
+	title = ansi.Truncate(title, width, "…")
+	padding := (width - ansi.StringWidth(title)) / 2
+	if badge != "" {
+		title = ansi.Truncate(title, space, "…")
+		padding = min(padding, space-ansi.StringWidth(title))
+	}
+	band := ansi.Truncate(strings.Repeat(" ", padding)+title, space, "")
+	band += strings.Repeat(" ", space-ansi.StringWidth(band))
+	draftOnBand := ansi.Truncate(ansi.Strip(indicator), overlap, "")
 	if s.styled {
 		style := sidebarTitleStyle
 		if dim {
 			style = sidebarTitleDimStyle
 		}
-		band = style.Styled(band)
+		if badge == "" {
+			band = style.Styled(band + draftOnBand)
+		} else {
+			badgeBackground := ansi.RGBColor{R: 43, G: 79, B: 132}
+			if dim {
+				badgeBackground = ansi.RGBColor{R: 36, G: 61, B: 98}
+			}
+			badgeStyle := style.BackgroundColor(badgeBackground).
+				ForegroundColor(ansi.RGBColor{R: 244, G: 247, B: 252})
+			band = style.Styled(band) + badgeStyle.Styled(badge) + style.Styled(draftOnBand)
+		}
+	} else {
+		band += badge + draftOnBand
 	}
 	right := strings.Repeat(" ", max(0, sidebarTitleRight-indicatorWidth)) + ansi.TruncateLeft(indicator, overlap, "")
 	return strings.Repeat(" ", sidebarTitleLeft) + band + right
@@ -185,12 +209,19 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 	if footer.hasGit {
 		git = c.git.stats.sidebarRows(s, width)
 	}
+	updates := 0
+	if huddleInRepo(c.huddle, m.repoRoot) {
+		updates = len(m.repoHuddleUpdates)
+		if m.repoHuddleUpdates[c.huddle.UID] {
+			updates--
+		}
+	}
 	rows := make([]string, room)
 	for row := range rows {
 		metadataRow := row - metadataTop
 		switch {
 		case row < len(footer.title):
-			rows[row] = c.sidebarTitleLine(s, footer.title[row], width-sidebarTitleLeft-sidebarTitleRight, row == 0, m.terminalBlurred)
+			rows[row] = c.sidebarTitleLine(s, footer.title[row], width-sidebarTitleLeft-sidebarTitleRight, row == 0, m.terminalBlurred, updates)
 		case metadataRow < 0:
 			// Blank line after the title.
 		case c.sidebarFocused && row == footer.buttonRow:

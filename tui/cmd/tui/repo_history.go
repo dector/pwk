@@ -27,13 +27,14 @@ func (m model) inRepoView() bool {
 }
 
 func (m model) includesRepoHuddle(h huddle) bool {
-	if !m.inRepoView() {
-		return true
-	}
+	return !m.inRepoView() || huddleInRepo(h, m.repoRoot)
+}
+
+func huddleInRepo(h huddle, root string) bool {
 	// CWD is a server-side path, so compare paths without opening it locally.
-	if !filepath.IsAbs(h.CWD) {
+	if root == "" || !filepath.IsAbs(h.CWD) {
 		return false
 	}
-	rel, err := filepath.Rel(m.repoRoot, h.CWD)
+	rel, err := filepath.Rel(root, h.CWD)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
