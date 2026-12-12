@@ -251,18 +251,25 @@ func (m model) renderExclusiveSidebar(s *screen) tea.View {
 	return m.finishChatView(s, s.view(), nil)
 }
 
-func sidebarQueueLabel(count int, autoAdvance bool) string {
-	icon := "\U000f03e4" // nf-md-pause
-	if autoAdvance {
-		icon = "\U000f040a" // nf-md-play
+func sidebarQueueLabel(queue queueSummary) string {
+	const (
+		play  = "\U000f040a" // nf-md-play
+		pause = "\U000f03e4" // nf-md-pause
+	)
+	var groups []string
+	if queue.AutoSendCount > 0 {
+		groups = append(groups, play+" "+strconv.Itoa(queue.AutoSendCount))
 	}
-	return icon + " Queue " + strconv.Itoa(count)
+	if regular := queue.Count - queue.AutoSendCount; regular > 0 {
+		groups = append(groups, pause+" "+strconv.Itoa(regular))
+	}
+	return "Next " + strings.Join(groups, " · ")
 }
 
 func (c *chatScreen) sidebarCountsLabel() string {
 	var counts []string
 	if c.huddle.Config.WorkspaceKey() != "" && c.queue.Count > 0 {
-		counts = append(counts, sidebarQueueLabel(c.queue.Count, c.queue.AutoAdvance))
+		counts = append(counts, sidebarQueueLabel(c.queue))
 	}
 	if total := c.huddle.ChildCount; total > 0 {
 		if c.runningSubHuddles == nil {

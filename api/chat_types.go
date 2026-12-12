@@ -113,8 +113,9 @@ type HelpCommand struct {
 }
 
 type QueueSummary struct {
-	Count       int  `json:"count"`
-	AutoAdvance bool `json:"autoAdvance"`
+	Count         int  `json:"count"`
+	AutoAdvance   bool `json:"autoAdvance"`
+	AutoSendCount int  `json:"autoSendCount"`
 }
 
 type StartupPreview struct {
