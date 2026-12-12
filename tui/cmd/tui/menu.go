@@ -30,11 +30,44 @@ type menuSearch struct {
 
 // menuView draws the shared popup. Callers own actions, search state, and hotkey matching.
 type menuView struct {
-	items                                     []menuItem
-	selected                                  int
-	title, section, prompt, status, extraHint string
-	showHints                                 bool
-	search                                    *menuSearch
+	items                             []menuItem
+	selected                          int
+	title, section, status, extraHint string
+	showHints, confirmArchive         bool
+	search                            *menuSearch
+}
+
+func archiveConfirmationKey(key string, selected *int) (submit, yes bool) {
+	switch strings.ToLower(key) {
+	case "h":
+		*selected = 0
+	case "l":
+		*selected = 1
+	case "n":
+		return true, false
+	case "y":
+		return true, true
+	case "enter":
+		return true, *selected == 1
+	}
+	return false, false
+}
+
+func archiveConfirmationButtons(s *screen, width, selected int) string {
+	labels, gap := [2]string{"[ No ]", "[ Yes ]"}, "  "
+	if width < 16 {
+		labels, gap = [2]string{"N", "Y"}, " "
+	}
+	labels[selected] = menuChevron + labels[selected]
+	if width < 4 {
+		return labels[selected]
+	}
+	if s.styled {
+		labels[selected] = ansi.NewStyle().ForegroundColor(ansi.BrightWhite).
+			BackgroundColor(ansi.RGBColor{}).Styled(labels[selected])
+	}
+	buttons := strings.Join(labels[:], gap)
+	return strings.Repeat(" ", max(0, (width-ansi.StringWidth(buttons))/2)) + buttons
 }
 
 func moveMenuSelection(key string, selected *int, count int) bool {
@@ -54,7 +87,7 @@ func moveMenuSelection(key string, selected *int, count int) bool {
 
 func (v menuView) render(s *screen, height int, background string) string {
 	width, height := min(menuWidth, s.width), max(1, height)
-	boxed := width >= 8 && height >= 3
+	boxed := width >= 8 && height >= 3 && (!v.confirmArchive || height >= 4)
 	inner, capacity, padding := width, height, 0
 	var rows []string
 	border := func(text string) string { return s.paint(text, ansi.AttrBrightWhiteForegroundColor) }
@@ -106,8 +139,8 @@ func (v menuView) render(s *screen, height int, background string) string {
 		rows = append(rows, text)
 	}
 	itemCount := max(1, len(v.items))
-	if v.prompt != "" && capacity > itemCount {
-		row(s.muted(v.prompt), "", false)
+	if v.confirmArchive && capacity > itemCount {
+		row(s.muted("Archive this huddle?"), "", false)
 		capacity--
 	} else if v.search != nil && capacity > 1 {
 		query := v.search.query
@@ -124,7 +157,7 @@ func (v menuView) render(s *screen, height int, background string) string {
 	}
 
 	// Drop decoration before cutting action rows on short terminals.
-	footer := v.showHints && capacity >= itemCount+2
+	footer := (v.showHints || v.confirmArchive) && capacity >= itemCount+2
 	if footer {
 		capacity -= 2
 	}
@@ -145,13 +178,15 @@ func (v menuView) render(s *screen, height int, background string) string {
 	if showGroups {
 		capacity -= groupRows
 	}
-	if boxed && v.search == nil && v.prompt == "" && v.status == "" && capacity > itemCount {
+	if boxed && v.search == nil && !v.confirmArchive && v.status == "" && capacity > itemCount {
 		row("", "", false)
 		capacity--
 	}
 	switch {
 	case v.status != "":
 		row(s.muted(v.status), "", false)
+	case v.confirmArchive:
+		row(archiveConfirmationButtons(s, inner, v.selected), "", false)
 	case len(v.items) == 0:
 		row(s.muted("No matching actions"), "", false)
 	default:
@@ -210,7 +245,9 @@ func (v menuView) render(s *screen, height int, background string) string {
 	}
 	if footer {
 		hints := "↑/↓ Select"
-		if v.extraHint != "" {
+		if v.confirmArchive {
+			hints = "h/l Select · Y/N · Esc Back"
+		} else if v.extraHint != "" {
 			hints += " · " + v.extraHint
 		}
 		row("", "", false)

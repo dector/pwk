@@ -21,12 +21,20 @@ func (m model) postArchive(uid string) huddleArchived {
 	return huddleArchived{uid: uid, err: m.client.ArchiveHuddle(context.Background(), uid)}
 }
 
+type historyMenuLevel int
+
+const (
+	historyMenuRoot historyMenuLevel = iota
+	historyMenuGo
+	historyMenuHuddle
+	historyMenuArchive
+)
+
 type huddleMenuAction int
 
 const (
-	confirmArchiveAction huddleMenuAction = iota
-	cancelArchiveAction
-	archiveAction
+	openHuddleMenuAction huddleMenuAction = iota
+	confirmArchiveAction
 	renameAction
 	openGoAction
 	toggleBlackoutAction
@@ -39,25 +47,32 @@ type huddleMenuItem struct {
 }
 
 func (m model) huddleMenuItems() []huddleMenuItem {
-	if m.confirmArchive {
-		return []huddleMenuItem{{"Cancel", "N", cancelArchiveAction}, {"Archive", "Y", archiveAction}}
-	}
-	if m.menuGo {
+	switch m.menuLevel {
+	case historyMenuGo:
 		return []huddleMenuItem{{blackoutAction.label, blackoutAction.hotkey, toggleBlackoutAction}}
+	case historyMenuHuddle:
+		return m.historyHuddleActions()
 	}
-	goItem := huddleMenuItem{"Go", "g", openGoAction}
-	if m.menuUID == "" {
-		return []huddleMenuItem{goItem}
+	items := []huddleMenuItem{{"Go", "g", openGoAction}}
+	if len(m.historyHuddleActions()) > 0 {
+		items = append(items, huddleMenuItem{"Huddle", "h", openHuddleMenuAction})
+	}
+	return items
+}
+
+func (m model) historyHuddleActions() []huddleMenuItem {
+	h, found := m.menuHuddle()
+	if !found {
+		return nil
 	}
 	var items []huddleMenuItem
-	h, found := m.menuHuddle()
-	if (m.subHuddleParent() == "" && !m.showArchived) || (m.subHuddleParent() != "" && found && !h.Archived) {
-		items = append(items, huddleMenuItem{"Rename", "r", renameAction}, huddleMenuItem{"Archive", "A", confirmArchiveAction})
+	if (m.subHuddleParent() == "" && !m.showArchived) || (m.subHuddleParent() != "" && !h.Archived) {
+		items = append(items, huddleMenuItem{"Rename", "r", renameAction}, huddleMenuItem{"Archive", "a", confirmArchiveAction})
 	}
-	if found && h.ChildCount > 0 {
+	if h.ChildCount > 0 {
 		items = append(items, huddleMenuItem{"Sub-huddles", "s", openSubHuddlesAction})
 	}
-	return append(items, goItem)
+	return items
 }
 
 func (m model) huddleMenuOpen() bool {
@@ -66,7 +81,7 @@ func (m model) huddleMenuOpen() bool {
 
 func (m *model) closeHuddleMenu() {
 	m.menuUID = ""
-	m.menuIndex, m.confirmArchive, m.menuGo, m.generalMenu = 0, false, false, false
+	m.menuIndex, m.menuLevel, m.generalMenu = 0, historyMenuRoot, false
 }
 
 func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -74,18 +89,38 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case pressed == "ctrl+c" || pressed == "ctrl+q":
 		return m, tea.Quit
-	case pressed == "esc" && m.menuGo:
-		m.menuGo = false
-		m.menuIndex = len(m.huddleMenuItems()) - 1
-		return m, nil
-	case pressed == "esc" || isMenuKey(key):
+	case isMenuKey(key):
 		m.closeHuddleMenu()
+		return m, nil
+	case pressed == "esc":
+		switch m.menuLevel {
+		case historyMenuArchive:
+			m.menuIndex, m.menuLevel = 0, historyMenuHuddle
+		case historyMenuHuddle, historyMenuGo:
+			m.menuIndex, m.menuLevel = 0, historyMenuRoot
+		default:
+			m.closeHuddleMenu()
+		}
 		return m, nil
 	}
 	if m.archiving {
 		return m, nil
 	}
+	if m.menuLevel == historyMenuArchive {
+		submit, yes := archiveConfirmationKey(pressed, &m.menuIndex)
+		if submit {
+			if yes {
+				m.archiving = true
+				return m, m.archiveHuddle(m.menuUID)
+			}
+			m.closeHuddleMenu()
+		}
+		return m, nil
+	}
 	items := m.huddleMenuItems()
+	if len(items) == 0 {
+		return m, nil
+	}
 	m.menuIndex = min(m.menuIndex, len(items)-1)
 	if moveMenuSelection(pressed, &m.menuIndex, len(items)) {
 		return m, nil
@@ -111,18 +146,15 @@ func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd
 			return m, cmd
 		}
 	case openGoAction:
-		m.menuIndex, m.menuGo = 0, true
+		m.menuIndex, m.menuLevel = 0, historyMenuGo
+	case openHuddleMenuAction:
+		m.menuIndex, m.menuLevel = 0, historyMenuHuddle
 	case toggleBlackoutAction:
 		m.closeHuddleMenu()
 		cmd := toggleBlackout(&m)
 		return m, cmd
 	case confirmArchiveAction:
-		m.menuIndex, m.confirmArchive = 0, true
-	case cancelArchiveAction:
-		m.closeHuddleMenu()
-	case archiveAction:
-		m.archiving = true
-		return m, m.archiveHuddle(m.menuUID)
+		m.menuIndex, m.menuLevel = 0, historyMenuArchive
 	case renameAction:
 		for _, h := range m.huddles {
 			if h.UID == m.menuUID {
@@ -140,31 +172,30 @@ func (m model) renderHuddleMenu(s *screen, history string) string {
 	if m.menuUID != "" {
 		v.title = m.huddleMenuTitle()
 	}
-	if m.menuGo {
-		v.section = chatGoActions.section
-	}
-	if m.confirmArchive && !m.archiving {
-		v.prompt = "Archive this huddle?"
-	}
 	if m.archiving {
 		v.status = "Archiving…"
-	} else {
-		for _, item := range m.huddleMenuItems() {
-			group := ""
-			switch item.action {
-			case renameAction, confirmArchiveAction, openSubHuddlesAction:
-				group = "HUDDLE"
-			case openGoAction:
-				group = "TOOLS"
-			}
-			v.items = append(v.items, menuItem{
-				label: item.label, hotkey: item.shortcut, group: group,
-				opensMenu: item.action == confirmArchiveAction || item.action == openGoAction,
-			})
-		}
-		v.selected = min(v.selected, len(v.items)-1)
-		v.showHints = true
+		return v.render(s, m.height, history)
 	}
+	switch m.menuLevel {
+	case historyMenuArchive:
+		v.confirmArchive = true
+		return v.render(s, m.height, history)
+	case historyMenuHuddle:
+		v.section = "Huddle"
+	case historyMenuGo:
+		v.section = chatGoActions.section
+	}
+	for _, item := range m.huddleMenuItems() {
+		group := ""
+		if m.menuLevel == historyMenuRoot {
+			group = "TOOLS"
+		}
+		v.items = append(v.items, menuItem{
+			label: item.label, hotkey: item.shortcut, group: group,
+			opensMenu: item.action == confirmArchiveAction || item.action == openGoAction || item.action == openHuddleMenuAction,
+		})
+	}
+	v.showHints = true
 	return v.render(s, m.height, history)
 }
 

@@ -116,13 +116,12 @@ func TestChatPaletteArchive(t *testing.T) {
 		t.Fatalf("expected the Archive submenu with lowercase a:\n%s", view)
 	}
 	pressChatKeys(t, m, archiveKey)
-	if view := m.View().Content; !strings.Contains(view, "Archive this huddle?") || !strings.Contains(view, "Cancel") ||
-		!strings.Contains(view, "y   ┃") || strings.Contains(view, "Archive ›") || strings.Contains(view, "Archive...") {
-		t.Fatalf("expected confirmation with an unmarked Archive action:\n%s", view)
+	if view := m.View().Content; !strings.Contains(view, "Archive this huddle?") || !strings.Contains(view, "›[ No ]  [ Yes ]") {
+		t.Fatalf("expected horizontal confirmation buttons with No selected:\n%s", view)
 	}
 	pressChatKeys(t, m, enter)
 	if c.palette != nil || c.draft != "keep this" {
-		t.Fatal("Enter should select Cancel by default without changing the draft")
+		t.Fatal("Enter should activate No by default without changing the draft")
 	}
 	pressChatKeys(t, m, toggleChatPalette, huddleKey, archiveKey)
 	_, cmd := m.Update(yes)

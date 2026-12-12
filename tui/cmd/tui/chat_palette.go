@@ -17,13 +17,15 @@ type chatAction struct {
 }
 
 type chatPaletteLevel struct {
-	section, prompt string
-	items           []chatAction
-	itemsForChat    func(*chatScreen) []chatAction
+	section      string
+	items        []chatAction
+	itemsForChat func(*chatScreen) []chatAction
 }
 
 var blackoutAction = chatAction{label: "Blackout", hotkey: "b", run: toggleBlackout}
 var chatGoActions = chatPaletteLevel{section: "Go", items: []chatAction{blackoutAction}}
+
+var chatArchiveConfirmation = chatPaletteLevel{}
 
 var chatActions = chatPaletteLevel{items: []chatAction{
 	{label: "Start", hotkey: "s", group: "CHAT", run: startChatFromMenu, available: func(c *chatScreen) bool {
@@ -56,13 +58,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 	}}},
 	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{items: []chatAction{
 		{label: "Rename", hotkey: "r", run: renameChat},
-		{label: "Archive", hotkey: "a", submenu: &chatPaletteLevel{
-			prompt: "Archive this huddle?",
-			items: []chatAction{
-				{label: "Cancel", hotkey: "n"},
-				{label: "Archive", hotkey: "y", run: archiveChat},
-			},
-		}},
+		{label: "Archive", hotkey: "a", submenu: &chatArchiveConfirmation},
 		{label: "Interrupt", hotkey: "x", run: interruptFromPalette, available: (*chatScreen).canInterrupt},
 		{label: "Timeline", hotkey: "t", run: openTimeline},
 		{label: "Sub-huddles", hotkey: "s", run: openChatSubHuddles},
@@ -191,6 +187,17 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		}
 		return nil
 	}
+	if p.level() == &chatArchiveConfirmation {
+		submit, yes := archiveConfirmationKey(pressed, &p.index)
+		if submit {
+			if yes {
+				return archiveChat(m)
+			}
+			*palette = nil
+		}
+		return nil
+	}
+
 	if p.searching {
 		switch pressed {
 		case "backspace":
@@ -204,7 +211,7 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 			}
 			return nil
 		}
-	} else if pressed == "/" && p.level().prompt == "" {
+	} else if pressed == "/" {
 		p.searching = true
 		return nil
 	}
@@ -323,7 +330,11 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	if p.archiving {
 		return (menuView{title: title, status: "Archiving…"}).render(s, height, background)
 	}
-	v := menuView{title: title, selected: p.index, section: p.level().section, prompt: p.level().prompt}
+	v := menuView{title: title, selected: p.index, section: p.level().section}
+	if p.level() == &chatArchiveConfirmation {
+		v.confirmArchive = true
+		return v.render(s, height, background)
+	}
 	for _, item := range p.items() {
 		v.items = append(v.items, menuItem{
 			label: item.label, hotkey: item.hotkey, group: item.group, italic: item.italic,
@@ -332,7 +343,7 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	}
 	if p.searching || p.query != "" {
 		v.search = &menuSearch{query: p.query, editing: p.searching}
-	} else if v.prompt == "" {
+	} else {
 		v.showHints, v.extraHint = true, "/ Search"
 	}
 	return v.render(s, height, background)

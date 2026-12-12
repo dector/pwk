@@ -79,9 +79,8 @@ type model struct {
 	generation         uint64
 	menuUID            string
 	generalMenu        bool
-	menuGo             bool
+	menuLevel          historyMenuLevel
 	menuIndex          int
-	confirmArchive     bool
 	archiving          bool
 	preview            historySelection
 	git                gitStatsSelection
