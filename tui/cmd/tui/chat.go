@@ -55,6 +55,7 @@ type chatScreen struct {
 	tools             toolPanel
 	helpState         string
 	help              []helpCommand
+	commands          []helpCommand
 	infoScroll        int
 	state             chatState
 	queue             queueSummary

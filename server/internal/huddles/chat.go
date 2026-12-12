@@ -159,10 +159,11 @@ func (h *Chat) setActivity(uid string, preparing bool) {
 }
 
 type huddleFrame struct {
-	Type    string          `json:"type"`
-	Huddle  Huddle          `json:"huddle"`
-	Preset  string          `json:"preset,omitempty"`
-	Startup *startupPreview `json:"startup,omitempty"`
+	Type     string          `json:"type"`
+	Huddle   Huddle          `json:"huddle"`
+	Preset   string          `json:"preset,omitempty"`
+	Startup  *startupPreview `json:"startup,omitempty"`
+	Commands []helpCommand   `json:"commands,omitempty"`
 }
 
 func (h *Chat) configuredHuddle(ctx context.Context, uid string) (Huddle, error) {
@@ -355,6 +356,9 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		// Recheck warnings on open without replacing the saved project label.
 		_, huddle.ProjectWarning = huddleProject(huddle.CWD)
 		frame := huddleFrame{Type: "huddle", Huddle: huddle, Preset: previewPreset(huddle)}
+		if !peek {
+			frame.Commands = huddleCommands(huddle)
+		}
 		if huddle.Lifecycle == "created" {
 			frame.Startup = previewStartup(*huddle.Config)
 		}

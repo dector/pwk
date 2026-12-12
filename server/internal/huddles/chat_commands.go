@@ -67,7 +67,7 @@ type helpFrame struct {
 	Commands  []helpCommand `json:"commands"`
 }
 
-func huddleHelp(requestID string, huddle Huddle) helpFrame {
+func huddleCommands(huddle Huddle) []helpCommand {
 	commands := []helpCommand{
 		{Command: "/help", Description: "Show commands available in this huddle state"},
 		{Command: "/info", Description: "Show huddle configuration"},
@@ -97,7 +97,7 @@ func huddleHelp(requestID string, huddle Huddle) helpFrame {
 			helpCommand{Command: "! <command>", Description: "Run Bash in the huddle; include the result in agent context"},
 			helpCommand{Command: "!! <command>", Description: "Run Bash in the huddle; show the result only here"})
 	}
-	return helpFrame{Type: "help", RequestID: requestID, Lifecycle: huddle.Lifecycle, Commands: commands}
+	return commands
 }
 
 func engineError(requestID string, err error) errorFrame {
@@ -229,7 +229,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			send(engineError(cmd.RequestID, err))
 			return
 		}
-		send(huddleHelp(cmd.RequestID, huddle))
+		send(helpFrame{Type: "help", RequestID: cmd.RequestID, Lifecycle: huddle.Lifecycle, Commands: huddleCommands(huddle)})
 		return
 	}
 	huddle, err := h.configuredHuddle(callCtx, uid)

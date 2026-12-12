@@ -68,6 +68,7 @@ func (c *chatScreen) disconnect() {
 	c.activity = ""
 	c.workers = nil
 	c.startup = nil
+	c.commands = nil
 	c.seenReplyID = 0
 	c.animationFrame, c.animationPending = 0, false
 	c.interruptUntil, c.interruptNoticeUntil = time.Time{}, time.Time{}
@@ -215,7 +216,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "huddle":
 			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
 			cwdChanged := c.huddle.CWD != e.Huddle.CWD
-			c.huddle, c.startup = huddle{wireHuddle: e.Huddle}, e.Startup
+			c.huddle, c.startup, c.commands = huddle{wireHuddle: e.Huddle}, e.Startup, e.Commands
 			if cwdChanged {
 				c.git.stop()
 				gitRefresh = m.loadSidebarGit()
@@ -279,6 +280,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				c.pending = nil
 				c.help, c.helpState = e.Commands, e.Lifecycle
+				c.commands = e.Commands
 				c.showHelp, c.showInfo, c.showTools, c.infoScroll = true, false, false, 0
 				c.blurSidebar()
 				c.notice = ""

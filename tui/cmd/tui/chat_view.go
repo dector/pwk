@@ -299,7 +299,12 @@ func (m model) chatStatusLine(s *screen, perch, sidebarVisible bool) string {
 		line = s.muted(notice)
 	case status != "":
 		line = s.accent(status)
-	case m.width < sidebarMinimumWidth && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools:
+	case c.commandHintVisible():
+		if hint := slashCommandHint(c.draft, c.commands); hint != "" {
+			line = s.paint(plain(hint), ansi.AttrBrightBlackForegroundColor)
+		}
+	}
+	if line == "" && m.width < sidebarMinimumWidth && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
 		return c.git.stats.compactRow(m.width).render(s)
 	}
 	if perch {
