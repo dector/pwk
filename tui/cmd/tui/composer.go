@@ -174,6 +174,7 @@ type composerViewport struct {
 	y, height               int // Screen coordinates, including borders.
 	boxed, actionFeedback   bool
 	feedback                []chatFeedbackRow
+	gitRow                  compactGitRow
 	softWrap                bool
 	wrapMarker              string
 	vimNormalMode           bool
@@ -257,6 +258,13 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		// A maximized composer can leave no chat area to reuse.
 		room = max(1, m.height)
 		return room, composerViewport{y: room}
+	}
+	// Use a transcript row without moving the prompt or displacing feedback.
+	if room > 1 && m.width < sidebarMinimumWidth && !c.timeline && !c.showInfo && !c.showHelp && !c.showTools {
+		v.gitRow = c.git.stats.compactRow(m.width)
+		if v.gitRow.branch != "" {
+			room--
+		}
 	}
 	return room, v
 }

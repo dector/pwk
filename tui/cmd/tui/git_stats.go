@@ -12,6 +12,8 @@ import (
 	"github.com/dector/pwk/api"
 )
 
+const gitBranchIcon = ""
+
 type gitStats pwkapi.GitStats
 
 type gitStatsSelection struct {
@@ -105,8 +107,38 @@ func (g *gitStats) hasSidebarStats() bool {
 	return g != nil && g.Sidebar != nil
 }
 
+type compactGitRow struct {
+	branch, added, removed string
+}
+
+func (g *gitStats) compactRow(width int) compactGitRow {
+	if !g.hasSidebarStats() {
+		return compactGitRow{}
+	}
+	added, removed := "+"+strconv.Itoa(g.Added), "-"+strconv.Itoa(g.Removed)
+	label := gitBranchIcon
+	remaining := width - ansi.StringWidth(label) - len(added) - len(removed) - 2
+	if remaining < 0 {
+		return compactGitRow{}
+	}
+	if branch := strings.TrimSpace(plain(g.Sidebar.Branch)); branch != "" {
+		if remaining < 2 {
+			return compactGitRow{}
+		}
+		label += " " + ansi.Truncate(branch, remaining-1, "…")
+	}
+	return compactGitRow{label, added, removed}
+}
+
+func (r compactGitRow) render(s *screen) string {
+	if r.branch == "" {
+		return ""
+	}
+	line := s.muted(r.branch) + " " + s.paint(r.added, 32) + " " + s.paint(r.removed, 31)
+	return strings.Repeat(" ", s.width-ansi.StringWidth(line)) + line
+}
+
 func (g *gitStats) sidebarRows(s *screen, panelWidth int) [sidebarGitHeight]string {
-	const branchIcon = ""
 	var divergence string
 	if g.Ahead != nil && *g.Ahead > 0 {
 		divergence += " " + s.paint("↑"+sidebarCount(*g.Ahead, 7), 94)
@@ -115,12 +147,12 @@ func (g *gitStats) sidebarRows(s *screen, panelWidth int) [sidebarGitHeight]stri
 		divergence += " " + s.paint("↓"+sidebarCount(*g.Behind, 7), 91)
 	}
 	branch := plain(g.Sidebar.Branch)
-	if room := panelWidth - 1 - ansi.StringWidth(branchIcon+divergence); branch != "" && room > 0 {
+	if room := panelWidth - 1 - ansi.StringWidth(gitBranchIcon+divergence); branch != "" && room > 0 {
 		branch = " " + middleEllipsis(branch, room)
 	} else {
 		branch = ""
 	}
-	branchLine := s.muted(branchIcon+branch) + divergence
+	branchLine := s.muted(gitBranchIcon+branch) + divergence
 	branchLine = strings.Repeat(" ", panelWidth-ansi.StringWidth(branchLine)) + branchLine
 
 	const labelWidth = len("Files")

@@ -127,6 +127,9 @@ func (m model) chatView() tea.View {
 			s.line(s.muted(row.text))
 		}
 	}
+	if git := composer.gitRow.render(s); git != "" {
+		s.line(git)
+	}
 	var cursor *tea.Cursor
 	if c.timeline {
 		// Keep the same chat and sidebar geometry; only the composer is hidden.
