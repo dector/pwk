@@ -72,62 +72,29 @@ func (c *chatScreen) sidebarDraftIndicator(s *screen) string {
 	}
 }
 
-func (c *chatScreen) sidebarTitleLine(s *screen, title string, width int, top, dim bool, updates, badgeOffset int) string {
-	var indicator, badge, badgeLeft, badgeRight string
+func (c *chatScreen) sidebarTitleLine(s *screen, title string, width int, top, dim bool) string {
+	title = ansi.Truncate(title, width, "…")
+	padding := (width - ansi.StringWidth(title)) / 2
+	band := strings.Repeat(" ", padding) + title
+	var indicator string
 	if top {
 		indicator = c.sidebarDraftIndicator(s)
 	}
 	indicatorWidth := ansi.StringWidth(indicator)
-	// Keep the draft indicator flush right and reserve space for the bell badge.
+	// Keep the indicator flush right without breaking the gold band behind it.
 	overlap := max(0, indicatorWidth-sidebarTitleRight)
 	space := width - overlap
-	if top && updates > 0 {
-		badge = " \U000f009a " + strconv.Itoa(updates) + " " // nf-md-bell
-		gap := 0
-		if indicator != "" {
-			gap = 1
-		}
-		// Reserve a column on each side so only the badge moves.
-		badgeWidth := ansi.StringWidth(badge) + gap
-		switch {
-		case badgeWidth+2 < space:
-			space -= badgeWidth + 2
-			badgeLeft = strings.Repeat(" ", 1+badgeOffset)
-			badgeRight = strings.Repeat(" ", 1-badgeOffset+gap)
-		case badgeWidth < space:
-			space -= badgeWidth
-			badgeRight = strings.Repeat(" ", gap)
-		default:
-			badge = ""
-		}
-	}
-	title = ansi.Truncate(title, width, "…")
-	padding := (width - ansi.StringWidth(title)) / 2
-	if badge != "" {
-		title = ansi.Truncate(title, space, "…")
-		padding = min(padding, space-ansi.StringWidth(title))
-	}
-	band := ansi.Truncate(strings.Repeat(" ", padding)+title, space, "")
+	band = ansi.Truncate(band, space, "")
 	band += strings.Repeat(" ", space-ansi.StringWidth(band))
-	draftOnBand := ansi.Truncate(ansi.Strip(indicator), overlap, "")
+	if overlap > 0 {
+		band += ansi.Truncate(ansi.Strip(indicator), overlap, "")
+	}
 	if s.styled {
 		style := sidebarTitleStyle
 		if dim {
 			style = sidebarTitleDimStyle
 		}
-		if badge == "" {
-			band = style.Styled(band + draftOnBand)
-		} else {
-			badgeBackground := ansi.RGBColor{R: 43, G: 79, B: 132}
-			if dim {
-				badgeBackground = ansi.RGBColor{R: 36, G: 61, B: 98}
-			}
-			badgeStyle := style.BackgroundColor(badgeBackground).
-				ForegroundColor(ansi.RGBColor{R: 244, G: 247, B: 252})
-			band = style.Styled(band+badgeLeft) + badgeStyle.Styled(badge) + style.Styled(badgeRight+draftOnBand)
-		}
-	} else {
-		band += badgeLeft + badge + badgeRight + draftOnBand
+		band = style.Styled(band)
 	}
 	right := strings.Repeat(" ", max(0, sidebarTitleRight-indicatorWidth)) + ansi.TruncateLeft(indicator, overlap, "")
 	return strings.Repeat(" ", sidebarTitleLeft) + band + right
@@ -218,13 +185,12 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 	if footer.hasGit {
 		git = c.git.stats.sidebarRows(s, width)
 	}
-	updates := m.sidebarBadgeCount()
 	rows := make([]string, room)
 	for row := range rows {
 		metadataRow := row - metadataTop
 		switch {
 		case row < len(footer.title):
-			rows[row] = c.sidebarTitleLine(s, footer.title[row], width-sidebarTitleLeft-sidebarTitleRight, row == 0, m.terminalBlurred, updates, c.sidebarBadgeOffset)
+			rows[row] = c.sidebarTitleLine(s, footer.title[row], width-sidebarTitleLeft-sidebarTitleRight, row == 0, m.terminalBlurred)
 		case metadataRow < 0:
 			// Blank line after the title.
 		case c.sidebarFocused && row == footer.buttonRow:
@@ -251,77 +217,6 @@ func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
 		}
 	}
 	return rows
-}
-
-const (
-	sidebarBadgeShakeInterval = 10 * time.Second
-	sidebarBadgeShakeStep     = 120 * time.Millisecond
-)
-
-type sidebarBadgeTick time.Time
-
-func (m model) sidebarBadgeCount() int {
-	c := m.chat
-	if len(m.repoHuddleUpdates) == 0 || c == nil || !huddleInRepo(c.huddle, m.repoRoot) {
-		return 0
-	}
-	count := len(m.repoHuddleUpdates)
-	if m.repoHuddleUpdates[c.huddle.UID] {
-		count--
-	}
-	return count
-}
-
-func (m model) sidebarBadgeAnimating() bool {
-	c := m.chat
-	if m.terminalBlurred || m.blackout.active || m.gitloom != nil || m.sidebarBadgeCount() == 0 ||
-		c.runLog != nil || c.draftReview != nil || c.subHuddlePeek() != nil {
-		return false
-	}
-	if m.sidebarExclusive() {
-		return m.height > 1
-	}
-	room, _ := m.chatLayout()
-	return m.sidebarVisible(room)
-}
-
-func (m model) syncSidebarBadge() tea.Cmd {
-	c := m.chat
-	if c == nil {
-		return nil
-	}
-	if !m.sidebarBadgeAnimating() {
-		c.sidebarBadgeOffset = 0
-		c.sidebarBadgeNext = time.Time{}
-		return nil
-	}
-	if !c.sidebarBadgeNext.IsZero() {
-		return nil
-	}
-	return c.scheduleSidebarBadgeTick(sidebarBadgeShakeInterval)
-}
-
-func (c *chatScreen) scheduleSidebarBadgeTick(delay time.Duration) tea.Cmd {
-	c.sidebarBadgeNext = time.Now().Add(delay)
-	tick := sidebarBadgeTick(c.sidebarBadgeNext)
-	return tea.Tick(delay, func(time.Time) tea.Msg { return tick })
-}
-
-func (m model) updateSidebarBadge(msg sidebarBadgeTick) tea.Cmd {
-	c := m.chat
-	if c == nil || c.sidebarBadgeNext != time.Time(msg) || c.sidebarBadgeNext.IsZero() {
-		return nil
-	}
-	switch c.sidebarBadgeOffset {
-	case 0:
-		c.sidebarBadgeOffset = -1
-	case -1:
-		c.sidebarBadgeOffset = 1
-	case 1:
-		c.sidebarBadgeOffset = 0
-		return c.scheduleSidebarBadgeTick(sidebarBadgeShakeInterval - 2*sidebarBadgeShakeStep)
-	}
-	return c.scheduleSidebarBadgeTick(sidebarBadgeShakeStep)
 }
 
 func (m model) sidebarExclusive() bool {

@@ -9,6 +9,12 @@ import (
 )
 
 func (m model) chatView() tea.View {
+	view := m.chatBodyView()
+	view.Content = m.overlayNotificationBadge(view.Content)
+	return view
+}
+
+func (m model) chatBodyView() tea.View {
 	c := m.chat
 	s := newScreen(m.width)
 	if c.runLog != nil {

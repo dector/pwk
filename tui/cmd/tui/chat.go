@@ -90,8 +90,6 @@ type chatScreen struct {
 	sidebarHidden        bool
 	sidebarFocused       bool
 	sidebarDialog        bool
-	sidebarBadgeOffset   int
-	sidebarBadgeNext     time.Time
 	git                  gitStatsSelection
 	showShortcuts        bool
 	shortcutsTop         int
@@ -106,6 +104,9 @@ type chatScreen struct {
 	interruptDisarmed    bool
 	steerUntil           time.Time
 	steerRunEnded        bool
+
+	notificationBadgeOffset int
+	notificationBadgeNext   time.Time
 
 	fantailHatch     fantail.HatchState
 	animationFrame   int
