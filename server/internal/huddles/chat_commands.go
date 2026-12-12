@@ -29,8 +29,12 @@ func validQueueItemID(id string) bool {
 	return len(id) <= 256 && strings.TrimSpace(id) != ""
 }
 
+func (cmd chatCommand) enqueues() bool {
+	return cmd.Type == "enqueue" || cmd.Type == "enqueue_auto"
+}
+
 func (cmd chatCommand) queueMutation() bool {
-	return cmd.Type == "enqueue" || cmd.Type == "edit_queued" || cmd.Type == "send_queued" || cmd.Type == "recall_queued"
+	return cmd.enqueues() || cmd.Type == "edit_queued" || cmd.Type == "send_queued" || cmd.Type == "recall_queued"
 }
 
 type shellResultFrame struct {
@@ -144,9 +148,9 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 		}
 		if cmd.queueMutation() {
 			plainPrompt := content != "" && !strings.HasPrefix(content, "/") && !strings.HasPrefix(content, "!")
-			if peek || (cmd.Type == "enqueue" || cmd.Type == "edit_queued") && !plainPrompt ||
+			if peek || (cmd.enqueues() || cmd.Type == "edit_queued") && !plainPrompt ||
 				cmd.Type == "recall_queued" && cmd.Content != "" ||
-				cmd.Type != "enqueue" && (!validQueueItemID(cmd.QueueItemID) || cmd.QueueVersion < 1) {
+				!cmd.enqueues() && (!validQueueItemID(cmd.QueueItemID) || cmd.QueueVersion < 1) {
 				send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "invalid prompt queue command"})
 				continue
 			}
@@ -277,25 +281,23 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Prompt queues require a V2 huddle"})
 			return
 		}
-		var summary pidur.QueueSummary
 		var submissionID string
-		if cmd.Type == "enqueue" {
-			summary, err = queue.PromptQueue(callCtx, uid, huddle.Config.ProjectUUID, cmd.RequestID, cmd.Content)
+		if cmd.enqueues() {
+			_, submissionID, err = queue.PromptQueue(callCtx, uid, huddle.Config.ProjectUUID, cmd.RequestID, cmd.Content, cmd.Type == "enqueue_auto")
 		} else if cmd.Type == "recall_queued" {
-			summary, err = queue.RecallQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, cmd.RequestID)
+			_, err = queue.RecallQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, cmd.RequestID)
 		} else {
 			sendItem := cmd.Type == "send_queued"
 			content := cmd.Content
 			if sendItem {
 				content = ""
 			}
-			summary, submissionID, err = queue.ChangeQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, content, sendItem)
+			_, submissionID, err = queue.ChangeQueueItem(callCtx, uid, huddle.Config.ProjectUUID, cmd.QueueItemID, cmd.QueueVersion, content, sendItem)
 		}
 		if err != nil {
 			send(engineError(cmd.RequestID, err))
 			return
 		}
-		h.broadcastQueue(uid, summary)
 		if submissionID != "" && (huddle.Archived || huddle.Completed) {
 			if err := h.store.Reactivate(callCtx, uid); err != nil {
 				send(engineError(cmd.RequestID, err))

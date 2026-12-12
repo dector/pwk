@@ -132,15 +132,6 @@ type queueFrame struct {
 	pidur.QueueSummary
 }
 
-// The huddle operation lock orders queue updates with initial queue summaries.
-func (h *Chat) broadcastQueue(uid string, summary pidur.QueueSummary) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, send := range h.viewers[uid] {
-		send(queueFrame{Type: "queue", QueueSummary: summary})
-	}
-}
-
 type activityFrame struct {
 	Type     string `json:"type"`
 	Activity string `json:"activity"`
@@ -317,6 +308,15 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			sub.Cancel()
 		}
 	}()
+	// Queue data travels with the latest worker state, even if intermediate
+	// updates were coalesced. Keep the existing queue event for clients.
+	var lastQueue *pidur.QueueSummary
+	sendQueue := func(summary *pidur.QueueSummary) {
+		if summary != nil && (lastQueue == nil || *lastQueue != *summary) {
+			send(queueFrame{Type: "queue", QueueSummary: *summary})
+			lastQueue = summary
+		}
+	}
 	// Only started huddles subscribe: subscribing activates the durable conversation.
 	refresh := func() error {
 		if sub == nil {
@@ -346,13 +346,6 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 				frame := sub.Snapshot
 				snapshot = &frame
 				sub.Snapshot = pidur.Frame{}
-				if queue, ok := h.engine.(promptQueueEngine); ok && huddle.Config.ProjectUUID != "" {
-					var summary pidur.QueueSummary
-					summary, err = queue.PromptQueue(callCtx, uid, huddle.Config.ProjectUUID, "", "")
-					if err == nil {
-						send(queueFrame{Type: "queue", QueueSummary: summary})
-					}
-				}
 			}
 		}
 		unlock()
@@ -367,6 +360,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		send(frame)
 		if snapshot != nil {
+			sendQueue(snapshot.State.Queue)
+			snapshot.State.Queue = nil
 			if id := snapshot.State.FinishedReplyID; !peek && id != 0 {
 				if err := sendSync(*snapshot); err != nil {
 					return err
@@ -420,6 +415,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			_ = conn.Close(websocket.StatusPolicyViolation, "subscription closed or client too slow")
 			return
 		case frame := <-frames:
+			sendQueue(frame.State.Queue)
+			frame.State.Queue = nil
 			send(frame)
 		}
 	}

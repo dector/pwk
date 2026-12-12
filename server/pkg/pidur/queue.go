@@ -5,14 +5,17 @@ import (
 )
 
 type QueueSummary struct {
-	Count       int  `json:"count"`
-	AutoAdvance bool `json:"autoAdvance"`
+	Revision      uint64 `json:"revision,omitempty"`
+	AutoSendCount int    `json:"autoSendCount,omitempty"`
+	Count         int    `json:"count"`
+	AutoAdvance   bool   `json:"autoAdvance"`
 }
 
 type QueuePreview struct {
-	ID      string `json:"id"`
-	Version int    `json:"version"`
-	Preview string `json:"preview"`
+	AutoSend bool   `json:"autoSend,omitempty"`
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	Preview  string `json:"preview"`
 }
 
 type QueueItem struct {
@@ -41,16 +44,16 @@ func (w *Worker) QueueCounts(ctx context.Context, projects map[string][]string) 
 	return r.QueueCounts, nil
 }
 
-// PromptQueue reads the summary or appends a prompt without submitting it to the agent.
-func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, content string) (QueueSummary, error) {
-	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, RequestID: requestID, Content: content})
+// PromptQueue appends a prompt, optionally eligible to send automatically.
+func (w *Worker) PromptQueue(ctx context.Context, id, projectUUID, requestID, content string, autoSend bool) (QueueSummary, string, error) {
+	r, err := w.promptQueue(ctx, command{HuddleID: id, ProjectUUID: projectUUID, RequestID: requestID, Content: content, QueueAutoSend: autoSend})
 	if err != nil {
-		return QueueSummary{}, err
+		return QueueSummary{}, "", err
 	}
 	if r.Queue == nil || r.Queue.Count < 0 {
-		return QueueSummary{}, &Error{"engine_error", "worker returned an invalid queue summary"}
+		return QueueSummary{}, "", &Error{"engine_error", "worker returned an invalid queue summary"}
 	}
-	return *r.Queue, nil
+	return *r.Queue, r.SubmissionID, nil
 }
 
 func (w *Worker) QueuePreviews(ctx context.Context, id, projectUUID string, offset int) ([]QueuePreview, error) {

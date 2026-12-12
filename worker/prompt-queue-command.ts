@@ -1,5 +1,5 @@
 import type { Context } from "@earendil-works/chord/context";
-import { ConversationBusy } from "@earendil-works/pi-durable";
+import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import type { PromptQueue } from "./prompt-queue.ts";
 import { CommandError, type Command } from "./protocol.ts";
 import type { Huddle } from "./workspace.ts";
@@ -27,19 +27,7 @@ async function useQueueItem(command: Command, huddle: Huddle, queue: PromptQueue
   } else if (command.queueSend) {
     const item = await queue.reserveSend(uid, id, command.queueVersion!);
     if (typeof item === "string") throw queueItemError(item);
-    let submissionId = item.submissionId;
-    if (!submissionId) {
-      try {
-        const submission = await huddle.conversation.submit({
-          type: "input", content: item.content, requestId: `pwk:queue:${id}`, whenBusy: "reject",
-        }, context);
-        submissionId = String(submission.id);
-      } catch (error) {
-        if (error instanceof ConversationBusy) await queue.finishSend(uid, id, null);
-        throw error;
-      }
-      await queue.finishSend(uid, id, submissionId);
-    }
+    const submissionId = await submitQueuedPrompt(huddle, queue, uid, id, item, context);
     await reply({ submissionId, queue: await queue.summary(uid) });
   } else if (command.content !== undefined) {
     const failure = await queue.edit(uid, id, command.queueVersion!, command.content);
@@ -66,9 +54,57 @@ export async function executePromptQueue(command: Command, huddle: Huddle | unde
     await useQueueItem(command, huddle, queue, command.queueItemId, context, reply);
     return;
   }
-  const summary = command.requestId === undefined
-    ? await queue.summary(command.huddleId)
-    : await queue.append(command.huddleId, command.requestId, command.content!);
-  if (!summary) throw new CommandError("invalid_request", "Request ID was already used for a different queued prompt");
-  await reply({ queue: summary });
+  if (command.requestId === undefined) {
+    await reply({ queue: await queue.summary(command.huddleId) });
+    return;
+  }
+  const appended = await queue.append(command.huddleId, command.requestId, command.content!, command.queueAutoSend);
+  if (!appended) throw new CommandError("invalid_request", "Request ID was already used for a different queued prompt");
+  const submissionId = command.queueAutoSend && appended.added
+    ? await autoSendQueuedPrompt(command.huddleId, huddle, context, true)
+    : undefined;
+  await reply({ queue: submissionId ? await queue.summary(command.huddleId) : appended.summary, submissionId });
+}
+
+async function submitQueuedPrompt(
+  huddle: Huddle, queue: PromptQueue, uid: string, id: string,
+  item: { content: string; submissionId: string | null }, context: Context,
+  mode: "manual" | "auto" | "new-auto" = "manual",
+): Promise<string | undefined> {
+  if (item.submissionId) return item.submissionId;
+  const draft = { type: "input", content: item.content, requestId: `pwk:queue:${id}`, whenBusy: "reject" } as const;
+  let submissionId: string | null = null;
+  try {
+    if (mode === "manual") {
+      submissionId = String((await huddle.conversation.submit(draft, context)).id);
+    } else {
+      // Check the durable run state in the same commit as admission. The watch
+      // may be behind, and an automatic send must never steer a running agent.
+      submissionId = await huddle.conversation.commit(async (tx) => {
+        const existing = await tx.submissionByRequest(huddle.conversation.id, draft.requestId);
+        if (existing?.type === "input") return String(existing.id);
+        const live = await tx.doc(LiveDoc, huddle.conversation.id);
+        if (live.run || (mode === "auto" && live.runFailure)) return null;
+        return String(await huddle.conversation.admit(tx, draft));
+      }, context);
+    }
+  } catch (error) {
+    if (error instanceof ConversationBusy) await queue.finishSend(uid, id, null);
+    throw error;
+  }
+  await queue.finishSend(uid, id, submissionId);
+  if (submissionId) huddle.autoSendInterrupted = false;
+  return submissionId ?? undefined;
+}
+
+// Called on the huddle's command lane, so sends, edits, recalls and interrupts
+// cannot race the selection and admission of the next eligible item.
+export async function autoSendQueuedPrompt(uid: string, huddle: Huddle, context: Context, newlyQueued = false) {
+  const queue = huddle.workspace.promptQueue;
+  if (!queue || (!newlyQueued && huddle.autoSendInterrupted)) return;
+  const next = await queue.nextAutoSend(uid);
+  if (!next) return;
+  const item = await queue.reserveSend(uid, next.id, next.version);
+  if (typeof item === "string") return;
+  return submitQueuedPrompt(huddle, queue, uid, next.id, item, context, newlyQueued ? "new-auto" : "auto");
 }

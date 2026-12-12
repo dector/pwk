@@ -44,10 +44,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	pressed := key.String()
-	if stroke == "alt+enter" || stroke == "alt+r" {
+	if stroke == "alt+enter" || stroke == "ctrl+alt+enter" || stroke == "alt+r" {
 		pressed = stroke
 	}
-	if (pressed == "ctrl+enter" || pressed == "alt+enter" || pressed == "alt+r") && key.IsRepeat {
+	if (pressed == "ctrl+enter" || pressed == "alt+enter" || pressed == "ctrl+alt+enter" || pressed == "alt+r") && key.IsRepeat {
 		return m, nil
 	}
 	if pressed != "ctrl+x" {
@@ -264,7 +264,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "alt+r", "ctrl+p":
 		return m, c.sendChatInput(pressed, c.draft, false)
-	case "enter", "ctrl+enter", "alt+enter":
+	case "enter", "ctrl+enter", "alt+enter", "ctrl+alt+enter":
 		if !c.navigatingTranscript {
 			return m, c.sendChatInput(pressed, c.draft, false)
 		}
@@ -395,7 +395,8 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	if text == "" {
 		return nil
 	}
-	enqueue := key == "alt+enter"
+	autoSend := key == "ctrl+alt+enter"
+	enqueue := key == "alt+enter" || autoSend
 	kind, tool := "submit", ""
 	script, shell, private := parseShellInput(input)
 	if key == "ctrl+enter" && !shell && !strings.HasPrefix(text, "/") {
@@ -425,6 +426,9 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 			return nil
 		}
 		kind = "enqueue"
+		if autoSend {
+			kind = "enqueue_auto"
+		}
 	} else if shell {
 		if script == "" {
 			c.notice = "Usage: ! <command> or !! <command>"

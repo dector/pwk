@@ -2,6 +2,8 @@ import { Database } from "bun:sqlite";
 import { stat } from "node:fs/promises";
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/pi-durable/storage/sqlite";
 
+export type QueueSummary = { count: number; autoAdvance: boolean; autoSendCount: number };
+
 type QueueItem = { content: string; version: number; sending: number; submissionId: string | null; recallRequestId: string | null };
 
 // Browse inactive projects without opening a harness or migrating their queue table.
@@ -56,23 +58,35 @@ export class PromptQueue {
       if (!columns.some(({ name }) => name === "recall_request_id")) {
         await tx.exec("ALTER TABLE pwk_queued_prompts ADD COLUMN recall_request_id TEXT");
       }
+      if (!columns.some(({ name }) => name === "auto_send")) {
+        await tx.exec("ALTER TABLE pwk_queued_prompts ADD COLUMN auto_send INTEGER NOT NULL DEFAULT 0");
+      }
     });
   }
 
-  async summary(huddleId: string, db: SqliteExecutor = this.database) {
-    const row = await db.get<{ count: number }>(`
-      SELECT count(*) AS count FROM pwk_queued_prompts WHERE huddle_id = ? AND submission_id IS NULL AND recall_request_id IS NULL
+  async summary(huddleId: string, db: SqliteExecutor = this.database): Promise<QueueSummary> {
+    const row = await db.get<{ count: number; autoSendCount: number }>(`
+      SELECT count(*) AS count, coalesce(sum(auto_send), 0) AS autoSendCount
+      FROM pwk_queued_prompts WHERE huddle_id = ? AND submission_id IS NULL AND recall_request_id IS NULL
     `, huddleId);
-    return { count: row?.count ?? 0, autoAdvance: false };
+    return { count: row?.count ?? 0, autoAdvance: false, autoSendCount: row?.autoSendCount ?? 0 };
+  }
+
+  async nextAutoSend(huddleId: string) {
+    return this.database.get<{ id: string; version: number }>(`
+      SELECT request_id AS id, version FROM pwk_queued_prompts
+      WHERE huddle_id = ? AND auto_send = 1 AND submission_id IS NULL AND recall_request_id IS NULL
+      ORDER BY position LIMIT 1
+    `, huddleId);
   }
 
   async previews(huddleId: string, offset: number) {
-    const rows = await this.database.all<{ id: string; content: string; version: number }>(`
-      SELECT request_id AS id, content, version FROM pwk_queued_prompts
+    const rows = await this.database.all<{ id: string; content: string; version: number; autoSend: number }>(`
+      SELECT request_id AS id, content, version, auto_send AS autoSend FROM pwk_queued_prompts
       WHERE huddle_id = ? AND submission_id IS NULL AND recall_request_id IS NULL ORDER BY position LIMIT 10 OFFSET ?
     `, huddleId, offset);
-    return rows.map(({ id, version, content }) => ({
-      id, version, preview: Array.from(content.trim().replace(/\s+/gu, " ")).slice(0, 512).join(""),
+    return rows.map(({ id, version, content, autoSend }) => ({
+      id, version, autoSend: autoSend === 1, preview: Array.from(content.trim().replace(/\s+/gu, " ")).slice(0, 512).join(""),
     }));
   }
 
@@ -131,18 +145,18 @@ export class PromptQueue {
     `, submissionId, huddleId, id);
   }
 
-  async append(huddleId: string, requestId: string, content: string) {
+  async append(huddleId: string, requestId: string, content: string, autoSend = false) {
     return this.database.transaction(async (tx) => {
-      await tx.run(`
-        INSERT INTO pwk_queued_prompts (huddle_id, request_id, parent_request_id, content)
-        VALUES (?, ?, (SELECT request_id FROM pwk_queued_prompts WHERE huddle_id = ? ORDER BY position DESC LIMIT 1), ?)
+      const changes = await tx.runCounted(`
+        INSERT INTO pwk_queued_prompts (huddle_id, request_id, parent_request_id, content, auto_send)
+        VALUES (?, ?, (SELECT request_id FROM pwk_queued_prompts WHERE huddle_id = ? ORDER BY position DESC LIMIT 1), ?, ?)
         ON CONFLICT (huddle_id, request_id) DO NOTHING
-      `, huddleId, requestId, huddleId, content);
-      const saved = await tx.get<{ content: string }>(`
-        SELECT coalesce(original_content, content) AS content FROM pwk_queued_prompts WHERE huddle_id = ? AND request_id = ?
+      `, huddleId, requestId, huddleId, content, Number(autoSend));
+      const saved = await tx.get<{ content: string; autoSend: number }>(`
+        SELECT coalesce(original_content, content) AS content, auto_send AS autoSend FROM pwk_queued_prompts WHERE huddle_id = ? AND request_id = ?
       `, huddleId, requestId);
-      if (saved?.content !== content) return;
-      return this.summary(huddleId, tx);
+      if (saved?.content !== content || saved.autoSend !== Number(autoSend)) return;
+      return { summary: await this.summary(huddleId, tx), added: changes > 0 };
     });
   }
 }

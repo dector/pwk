@@ -319,7 +319,12 @@ func (c *chatScreen) renderQueue(s *screen, v composerViewport) *tea.Cursor {
 			line = s.failure(fmt.Errorf("load queue: %w", q.err))
 		case row < len(q.previews):
 			index := q.offset + row
-			label := strconv.Itoa(index+1) + ". " + strings.Join(strings.Fields(plain(q.previews[row].Preview)), " ")
+			item := q.previews[row]
+			label := strconv.Itoa(index+1) + ". "
+			if item.AutoSend {
+				label += "[Auto-send] "
+			}
+			label += strings.Join(strings.Fields(plain(item.Preview)), " ")
 			if index == q.selection {
 				line = s.paint("› "+label, ansi.AttrReverse)
 			} else {

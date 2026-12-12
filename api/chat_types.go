@@ -31,6 +31,7 @@ const (
 	CommandInterrupt     = "interrupt"
 	CommandMarkReplySeen = "mark_reply_seen"
 	CommandEnqueue       = "enqueue"
+	CommandEnqueueAuto   = "enqueue_auto"
 	CommandSendQueued    = "send_queued"
 	CommandRecallQueued  = "recall_queued"
 	CommandEditQueued    = "edit_queued"

@@ -79,9 +79,10 @@ type DraftVersion struct {
 }
 
 type QueuePreview struct {
-	ID      string `json:"id"`
-	Preview string `json:"preview"`
-	Version int    `json:"version"`
+	AutoSend bool   `json:"autoSend,omitempty"`
+	ID       string `json:"id"`
+	Preview  string `json:"preview"`
+	Version  int    `json:"version"`
 }
 
 type QueueItem struct {

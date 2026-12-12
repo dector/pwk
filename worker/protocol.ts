@@ -40,6 +40,7 @@ export type Command = {
   queueItemId?: string;
   queueVersion?: number;
   queueSend?: boolean;
+  queueAutoSend?: boolean;
   queueRecall?: boolean;
   recoveryConfigs?: Record<string, unknown>;
   delegation?: { output: string; isError: boolean; childUid?: string };
@@ -143,6 +144,8 @@ export function parse(input: unknown): Command {
     const change = value.queueItemId !== undefined && (value.queueSend === true || value.queueRecall === true || value.content !== undefined);
     const invalidVersion = change && (typeof value.queueVersion !== "number" || !Number.isSafeInteger(value.queueVersion) || value.queueVersion < 1);
     if (!value.projectUuid || invalidPrompt || invalidItem || invalidVersion ||
+        (value.queueAutoSend !== undefined && (value.queueAutoSend !== true || value.queueItemId !== undefined ||
+          typeof value.requestId !== "string" || value.content === undefined)) ||
         (value.queueItemId === undefined && ((value.requestId === undefined) !== (value.content === undefined))) ||
         (value.queueSend === true && (value.queueItemId === undefined || value.content !== undefined)) ||
         (value.queueRecall !== undefined && (value.queueRecall !== true || value.queueItemId === undefined ||

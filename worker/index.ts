@@ -1,12 +1,12 @@
 import { resolve, join } from "node:path";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { OutputBuffer } from "@earendil-works/chord/output";
-import { configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, ConversationIdle, type EntryId } from "@earendil-works/pi-durable";
+import { configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, ConversationIdle, type EntryId, type LiveState } from "@earendil-works/pi-durable";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { executePromptQueue } from "./prompt-queue-command.ts";
-import { readQueueCounts } from "./prompt-queue.ts";
+import { autoSendQueuedPrompt, executePromptQueue } from "./prompt-queue-command.ts";
+import { readQueueCounts, type QueueSummary } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError } from "./provider.ts";
 import { historyPreviewWithMessagePresence } from "./history.ts";
 import { submitWithTone, ToneDoc } from "./tone.ts";
@@ -88,6 +88,7 @@ async function publish(huddleId: string, huddle: Huddle): Promise<void> {
   const contextWindow = huddle.workspace.models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   huddle.state = snapshot(view, usage, Boolean(huddle.config.project_uuid));
+  huddle.state.queue = huddle.queueState;
   huddle.state.tone = tone?.active ?? "raw";
   if (huddle.rateLimits?.model === model) huddle.state.rateLimits = huddle.rateLimits;
   if (huddle.advertisedThinkingLevels.length) {
@@ -103,12 +104,39 @@ function observeRateLimits(huddleId: string, huddle: Huddle | undefined, config:
   void publish(huddleId, huddle).catch(() => { void shutdown(1); });
 }
 
+async function publishQueue(id: string, huddle: Huddle, summary: QueueSummary): Promise<void> {
+  huddle.queueState = { ...summary, revision: (huddle.queueState?.revision ?? 0) + 1 };
+  await publish(id, huddle);
+}
+
 async function startWatch(id: string, huddle: Huddle): Promise<void> {
+  const queue = huddle.workspace.promptQueue;
+  if (queue) huddle.queueState = { ...await queue.summary(id), revision: 1 };
   huddles.set(id, huddle);
   await publish(id, huddle);
   const { watch } = huddle;
+  let wasRunning = huddle.state.status === "running";
+  let lastReply = huddle.state.finishedReplyId ?? 0;
   watch.start(async (call) => {
-    if (call.kind === "value") await publish(id, huddle);
+    if (call.kind !== "value") return;
+    await publish(id, huddle);
+    const live = call.value.docs[LiveDoc.definition.kind] as LiveState | undefined;
+    const reply = huddle.state.finishedReplyId ?? 0;
+    const ended = !live?.run && !live?.runFailure && (wasRunning || reply > lastReply);
+    wasRunning = Boolean(live?.run);
+    lastReply = reply;
+    if (!ended || !queue || closing) return;
+    // Do not await the lane from the watch: release stops the watch on that lane.
+    track(inLane(lanes, id, async () => {
+      if (closing || huddles.get(id) !== huddle || !huddle.queueState?.autoSendCount) return;
+      try {
+        if (await autoSendQueuedPrompt(id, huddle, context)) {
+          await publishQueue(id, huddle, await queue.summary(id));
+        }
+      } catch (error) {
+        console.error("Could not auto-send queued prompt:", safeError(error));
+      }
+    }));
   });
   void watch.closed.then(async (end) => {
     if (!closing && (end.kind === "failed" || end.kind === "listener_error")) {
@@ -222,7 +250,12 @@ async function execute(command: Command): Promise<void> {
       return;
     }
     if (command.method === "prompt_queue") {
-      await executePromptQueue(command, huddle, context, (reply) => emit({ id: command.id, ok: true, ...reply }));
+      await executePromptQueue(command, huddle, context, async (reply) => {
+        if (huddle && "queue" in reply && (command.requestId || command.queueSend || command.content !== undefined)) {
+          await publishQueue(command.huddleId, huddle, reply.queue);
+        }
+        await emit({ id: command.id, ok: true, ...reply });
+      });
       return;
     }
     if (command.method === "release") {
@@ -274,12 +307,14 @@ async function execute(command: Command): Promise<void> {
       return;
     }
     if (command.method === "interrupt") {
+      huddle.autoSendInterrupted = true;
       await huddle.conversation.abort(context);
       await emit({ id: command.id, ok: true });
       return;
     }
     if (command.tone !== undefined) {
       const { id, tone } = await submitWithTone(huddle.conversation, command.requestId!, command.content!, command.tone);
+      huddle.autoSendInterrupted = false;
       await emit({ id: command.id, ok: true, submissionId: String(id), tone });
       return;
     }
@@ -289,6 +324,7 @@ async function execute(command: Command): Promise<void> {
       type: "input", content: command.content!, requestId: command.requestId,
       ...(command.method === "steer" ? { whenBusy: "steer", whenIdle: "reject" } : { whenBusy: "reject" }),
     }, context);
+    if (command.method === "submit") huddle.autoSendInterrupted = false;
     await emit({ id: command.id, ok: true, submissionId: String(submission.id) });
   } catch (error) {
     await emit({

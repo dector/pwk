@@ -95,6 +95,7 @@ type SubmissionReceipt struct {
 }
 
 type State struct {
+	Queue                 *QueueSummary        `json:"queue,omitempty"`
 	Tone                  Tone                 `json:"tone,omitempty"`
 	FinishedReplyID       uint64               `json:"finishedReplyId,omitempty"`
 	SteeringQueued        bool                 `json:"steeringQueued,omitempty"`

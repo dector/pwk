@@ -34,6 +34,8 @@ export type Huddle = {
   provider: string;
   watch: ConversationWatch;
   state: State;
+  queueState?: State["queue"];
+  autoSendInterrupted?: boolean;
   config: Config;
   contextEstimate?: { tail: EntryId; tokens: Promise<number | undefined> };
   rateLimits?: RateLimits;

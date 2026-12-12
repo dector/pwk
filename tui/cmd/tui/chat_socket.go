@@ -380,6 +380,11 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 	c.notice = "Accepted"
 	if c.pending.Type == "enqueue" {
 		c.notice = "Prompt queued"
+	} else if c.pending.Type == "enqueue_auto" {
+		c.notice = "Prompt queued for auto-send"
+		if e.SubmissionID != "" {
+			c.notice = "Auto-send started"
+		}
 	} else if c.pending.Type == "send_queued" {
 		c.notice = "Queued prompt sent"
 		mode := autoScroll

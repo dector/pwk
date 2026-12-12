@@ -35,6 +35,7 @@ type command struct {
 	QueueItemID     string              `json:"queueItemId,omitempty"`
 	QueueVersion    int                 `json:"queueVersion,omitempty"`
 	QueueRecall     bool                `json:"queueRecall,omitempty"`
+	QueueAutoSend   bool                `json:"queueAutoSend,omitempty"`
 	QueueSend       bool                `json:"queueSend,omitempty"`
 	RecoveryConfigs map[string]Config   `json:"recoveryConfigs,omitempty"`
 	Delegation      *DelegationResult   `json:"delegation,omitempty"`
