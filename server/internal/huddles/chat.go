@@ -336,7 +336,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		huddle, err := h.configuredHuddle(callCtx, uid)
 		var snapshot *pidur.Frame
 		if err == nil && huddle.Lifecycle == "created" {
-			snapshot = &pidur.Frame{Type: "snapshot", State: pidur.State{Messages: []pidur.Message{}, Status: "created"}}
+			// Report the default tone so clients can select a mode before the first send.
+			snapshot = &pidur.Frame{Type: "snapshot", State: pidur.State{Messages: []pidur.Message{}, Status: "created", Tone: "raw"}}
 		} else if err == nil && sub == nil {
 			// Resume may initialize a worker; publish while holding admission.
 			func() {
