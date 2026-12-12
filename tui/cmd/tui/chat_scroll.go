@@ -36,6 +36,17 @@ func (c *chatScreen) followFinishedPrefix() string {
 	return strconv.FormatUint(c.followFinishedID, 10) + ":"
 }
 
+func (c *chatScreen) jumpTranscriptEdge(top bool) {
+	if c.composerSize == composerMax || c.showInfo || c.showHelp || c.showTools {
+		return
+	}
+	if top {
+		c.jumpToTop, c.jumpToLatest = true, false
+	} else {
+		c.scrollToBottom(autoScroll)
+	}
+}
+
 func (c *chatScreen) scrollToBottom(mode scrollMode) {
 	c.scroll, c.scrollMode = 0, mode
 	c.followAnchor = followAnchor{}

@@ -69,6 +69,7 @@ type model struct {
 	kittyLogoEpoch     uint64
 	kittyLogoFailed    bool
 	fantailEnabled     bool
+	vimModeEnabled     bool
 	fantail            fantail.Animation
 	drafts             map[string]*chatScreen
 	draftStore         draftStore
@@ -204,7 +205,13 @@ func (m model) View() tea.View {
 }
 
 func run() error {
-	if args := os.Args[1:]; len(args) > 0 {
+	args := os.Args[1:]
+	vimModeEnabled := true
+	if len(args) == 1 && (args[0] == "+f.vmod" || args[0] == "-f.vmod") {
+		vimModeEnabled = args[0] != "-f.vmod"
+		args = nil
+	}
+	if len(args) > 0 {
 		var path string
 		var err error
 		switch args[0] {
@@ -222,7 +229,7 @@ func run() error {
 		default:
 			options, err := parseHeadlessArgs(args)
 			if err != nil {
-				return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] | +init [--no.uuid] | +config]", err, os.Args[0])
+				return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] | +init [--no.uuid] | +config | -f.vmod]", err, os.Args[0])
 			}
 			return runHeadlessCommand(options)
 		}
@@ -251,6 +258,7 @@ func run() error {
 		loading:        true,
 		kittyLogo:      kittyLogoSupported(),
 		fantailEnabled: true, // Temporary animation preview.
+		vimModeEnabled: vimModeEnabled,
 		width:          80,
 		height:         24,
 	}

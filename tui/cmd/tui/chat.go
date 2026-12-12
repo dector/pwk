@@ -82,6 +82,8 @@ type chatScreen struct {
 	composerSize         composerSize
 	composerTop          int
 	composerManualScroll bool
+	navigatingTranscript bool
+	vimGReady            bool // Waiting for the second g in gg.
 	sidebarHidden        bool
 	sidebarFocused       bool
 	sidebarDialog        bool

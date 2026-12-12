@@ -155,6 +155,7 @@ type composerViewport struct {
 	top, rows               int
 	y, height               int // Screen coordinates, including borders.
 	boxed, actionFeedback   bool
+	navigatingTranscript    bool
 	label                   string
 	edited                  bool
 	tone                    chatTone

@@ -69,9 +69,13 @@ func composerCursorLine(before, after string, width int) (content string, column
 
 func (s *screen) composer(v composerViewport, config *huddleConfig, usage *contextUsage, usageLabel string, modelInSidebar, dimBorder bool) *tea.Cursor {
 	accent, muted := composerToneColors(v.tone)
-	borderColor := accent
+	badgeColor := accent
 	if v.boxed && dimBorder {
-		borderColor = muted
+		badgeColor = muted
+	}
+	borderColor := badgeColor
+	if v.navigatingTranscript {
+		borderColor = ansi.RGBColor{R: 128, G: 128, B: 128}
 	}
 	borderStyle := ansi.NewStyle().ForegroundColor(borderColor)
 	paint := func(text string) string {
@@ -116,10 +120,9 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 			badge := v.toneBadge
 			if badge != "" && s.styled {
 				if v.toneLoading {
-					badge = ansi.NewStyle().ForegroundColor(accent).Styled(badge)
-				} else {
-					badge = paint(badge)
+					badgeColor = accent
 				}
+				badge = ansi.NewStyle().ForegroundColor(badgeColor).Styled(badge)
 			}
 			s.composerTopBorder(config, modelInSidebar, badge, trackCells, paint)
 		}
@@ -136,10 +139,12 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		if index == v.cursorRow {
 			var column int
 			content, column = composerCursorLine(line[:v.cursorColumn], line[v.cursorColumn:], available)
-			cursor = tea.NewCursor(ansi.StringWidth(prefix)+column, y+row)
-			cursor.Shape, cursor.Blink = tea.CursorBar, false
-			if s.styled && v.boxed {
-				cursor.Color = accent
+			if !v.navigatingTranscript {
+				cursor = tea.NewCursor(ansi.StringWidth(prefix)+column, y+row)
+				cursor.Shape, cursor.Blink = tea.CursorBar, false
+				if s.styled && v.boxed {
+					cursor.Color = accent
+				}
 			}
 		} else {
 			content = ansi.Truncate(line, available, "")

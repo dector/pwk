@@ -170,6 +170,7 @@ func (m model) chatView() tea.View {
 	} else if c.subs != nil {
 		m.renderChatSubHuddles(s, composer)
 	} else {
+		composer.navigatingTranscript = c.navigatingTranscript
 		composer.tone = c.selectedTone()
 		toneBadge := c.toneBadge()
 		composer.toneLoading = c.composerBusy()

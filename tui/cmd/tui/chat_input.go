@@ -35,12 +35,16 @@ func (c *chatScreen) scrollBy(lines int) {
 
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
+	stroke := key.Keystroke()
+	if c.vimGReady && stroke != "g" {
+		c.vimGReady = false
+	}
 	if c.subs != nil && key.String() != "ctrl+d" {
 		cmd := m.updateChatSubHuddles(key)
 		return m, cmd
 	}
 	pressed := key.String()
-	if stroke := key.Keystroke(); stroke == "alt+enter" || stroke == "alt+r" {
+	if stroke == "alt+enter" || stroke == "alt+r" {
 		pressed = stroke
 	}
 	if (pressed == "ctrl+enter" || pressed == "alt+enter" || pressed == "alt+r") && key.IsRepeat {
@@ -52,7 +56,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if pressed != "ctrl+enter" {
 		c.steerUntil = time.Time{}
 	}
-	send := pressed == "enter" || pressed == "ctrl+enter"
 	if c.completing {
 		return m, nil
 	}
@@ -157,10 +160,14 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.composerManualScroll = false
 		}
 	}()
-	if key.String() == "esc" && (c.showInfo || c.showHelp || c.showTools) {
+	if pressed == "esc" && (c.showInfo || c.showHelp || c.showTools) {
 		c.showInfo, c.showHelp, c.showTools = false, false, false
 		return m, nil
 	}
+	if m.vimModeEnabled && !c.composerListOpen() && m.handleVimModeKey(stroke, key.IsRepeat) {
+		return m, nil
+	}
+	send := !c.navigatingTranscript && (pressed == "enter" || pressed == "ctrl+enter")
 	if send && strings.TrimSpace(c.draft) == "/new" {
 		if c.pending != nil || c.writing {
 			c.notice = "Wait for the current request before using /new"
@@ -249,20 +256,73 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.scrollBy(-max(1, m.height/3))
 	case "pgdown":
 		c.scrollBy(max(1, m.height/3))
-	case "ctrl+home", "ctrl+end":
-		if c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
-			c.jumpToTop = key.String() == "ctrl+home"
-			c.jumpToLatest = false
-			if !c.jumpToTop {
-				c.scrollToBottom(autoScroll)
-			}
+	case "home", "end", "ctrl+home", "ctrl+end":
+		if !c.navigatingTranscript && (pressed == "home" || pressed == "end") {
+			c.editDraftKey(key)
+		} else {
+			c.jumpTranscriptEdge(pressed == "home" || pressed == "ctrl+home")
 		}
-	case "enter", "ctrl+enter", "alt+enter", "alt+r", "ctrl+p":
+	case "alt+r", "ctrl+p":
 		return m, c.sendChatInput(pressed, c.draft, false)
+	case "enter", "ctrl+enter", "alt+enter":
+		if !c.navigatingTranscript {
+			return m, c.sendChatInput(pressed, c.draft, false)
+		}
 	default:
-		c.editDraftKey(key)
+		if !c.navigatingTranscript {
+			c.editDraftKey(key)
+		}
 	}
 	return m, nil
+}
+
+func (m model) handleVimModeKey(pressed string, repeat bool) bool {
+	c := m.chat
+	if pressed == "esc" {
+		if !repeat {
+			c.navigatingTranscript = true
+		}
+		return true
+	}
+	if !c.navigatingTranscript {
+		return false
+	}
+	switch pressed {
+	case "i":
+		if !repeat {
+			c.navigatingTranscript = false
+		}
+	case "j":
+		c.scrollBy(1)
+	case "k":
+		c.scrollBy(-1)
+	case "J", "shift+j", "shift+J":
+		c.scrollBy(5)
+	case "K", "shift+k", "shift+K":
+		c.scrollBy(-5)
+	case "g":
+		if !repeat {
+			if c.vimGReady {
+				c.jumpTranscriptEdge(true)
+			}
+			c.vimGReady = !c.vimGReady
+		}
+	case "G", "shift+g", "shift+G":
+		c.jumpTranscriptEdge(false)
+	case "ctrl+d", "ctrl+u", "ctrl+f", "ctrl+b":
+		room, _ := m.chatLayout()
+		if pressed == "ctrl+d" || pressed == "ctrl+u" {
+			room /= 2
+		}
+		delta := max(1, room)
+		if pressed == "ctrl+u" || pressed == "ctrl+b" {
+			delta = -delta
+		}
+		c.scrollBy(delta)
+	default:
+		return false
+	}
+	return true
 }
 
 func (c *chatScreen) shellRunning() bool {
