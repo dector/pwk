@@ -8,15 +8,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dector/git-loom/pkg/gitloom"
 	"github.com/dector/git-loom/pkg/vcp"
+	"github.com/dector/pwk/api"
 )
+
+const gitloomEnabled = true
 
 func init() {
 	chatGoActions.items = append(chatGoActions.items, chatAction{
-		label: "Git Loom", hotkey: "g", run: openGitloom,
+		label: gitloomLabel, hotkey: gitloomHotkey, run: openGitloom,
 		available: func(c *chatScreen) bool { return c.huddle.CWD != "" },
 	})
 }
@@ -35,10 +39,43 @@ func gitloomBootID() string {
 func openGitloom(m *model) tea.Cmd {
 	c := m.chat
 	c.palette = nil
-	cwd := c.huddle.CWD
+	m.newGitloomView(c, c.huddle)
+	// A boot ID match is a locality hint, not proof of a shared worktree.
+	return m.finishGitloomOpen(c.conn != nil && c.conn.SameBoot())
+}
+
+func (m *model) openHistoryGitloom(h huddle) tea.Cmd {
+	v := m.newGitloomView(nil, h)
+	bootID, client := gitloomBootID(), m.client
+	if bootID == "" || client == nil {
+		return m.finishGitloomOpen(false)
+	}
+	return v.scope(func() tea.Msg {
+		ctx, cancel := context.WithTimeout(v.ctx, 2*time.Second)
+		defer cancel()
+		results, err := client.CheckCapabilities(ctx, []string{pwkapi.CapabilitySameBoot}, bootID)
+		return gitloomPushChecked(err == nil && results[pwkapi.CapabilitySameBoot])
+	})
+}
+
+func (m *model) newGitloomView(owner *chatScreen, h huddle) *gitloomView {
+	ctx, cancel := context.WithCancel(context.Background())
+	m.gitloom = &gitloomView{owner: owner, uid: h.UID, cwd: h.CWD, ctx: ctx, cancel: cancel}
+	return m.gitloom
+}
+
+func (m *model) finishGitloomOpen(push bool) tea.Cmd {
+	v := m.gitloom
+	cwd := v.cwd
 	fail := func(err error) tea.Cmd {
-		c.blurSidebar()
-		c.notice = "Open Git Loom: " + err.Error()
+		m.closeGitloom()
+		notice := "Open Git Loom: " + err.Error()
+		if c := v.owner; c != nil {
+			c.blurSidebar()
+			c.notice = notice
+		} else {
+			m.gitloomNotice = notice
+		}
 		return nil
 	}
 	if !filepath.IsAbs(cwd) {
@@ -58,26 +95,17 @@ func openGitloom(m *model) tea.Cmd {
 	}
 	dir.Close()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	child, err := gitloom.NewWithContext(ctx, vcp.Git{
-		Backend: vcp.Local{
-			Path: cwd,
-			// A boot ID match is a locality hint, not proof of a shared worktree.
-			Operations: &vcp.GitOperations{Push: c.conn != nil && c.conn.SameBoot()},
-		},
+	child, err := gitloom.NewWithContext(v.ctx, vcp.Git{
+		Backend: vcp.Local{Path: cwd, Operations: &vcp.GitOperations{Push: push}},
 	})
 	if err != nil {
-		cancel()
 		return fail(err)
 	}
-	v := &gitloomView{
-		child: child, owner: c, uid: c.huddle.UID, cwd: cwd, ctx: ctx, cancel: cancel,
-		closeRequested: func(msg tea.Msg) bool {
-			_, ok := msg.(gitloom.CloseRequestedMsg)
-			return ok
-		},
+	v.child = child
+	v.closeRequested = func(msg tea.Msg) bool {
+		_, ok := msg.(gitloom.CloseRequestedMsg)
+		return ok
 	}
-	m.gitloom = v
 	initCmd := v.scope(child.Init())
 	return tea.Batch(initCmd, v.update(tea.WindowSizeMsg{Width: m.width, Height: m.height}))
 }

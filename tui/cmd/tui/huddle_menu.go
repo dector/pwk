@@ -39,6 +39,7 @@ const (
 	openGoAction
 	toggleBlackoutAction
 	openSubHuddlesAction
+	openGitloomAction
 )
 
 type huddleMenuItem struct {
@@ -49,7 +50,11 @@ type huddleMenuItem struct {
 func (m model) huddleMenuItems() []huddleMenuItem {
 	switch m.menuLevel {
 	case historyMenuGo:
-		return []huddleMenuItem{{blackoutAction.label, blackoutAction.hotkey, toggleBlackoutAction}}
+		items := []huddleMenuItem{{blackoutAction.label, blackoutAction.hotkey, toggleBlackoutAction}}
+		if h, ok := m.menuHuddle(); ok && historyGitloomAvailable(h) {
+			items = append(items, huddleMenuItem{gitloomLabel, gitloomHotkey, openGitloomAction})
+		}
+		return items
 	case historyMenuHuddle:
 		return m.historyHuddleActions()
 	}
@@ -140,6 +145,12 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd) {
 	switch action {
+	case openGitloomAction:
+		if h, ok := m.menuHuddle(); ok && historyGitloomAvailable(h) {
+			m.closeHuddleMenu()
+			cmd := m.openHistoryGitloom(h)
+			return m, cmd
+		}
 	case openSubHuddlesAction:
 		if h, ok := m.menuHuddle(); ok {
 			cmd := m.enterSubHuddles(h)

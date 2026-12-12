@@ -17,13 +17,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.gitloom == nil || msg.view != m.gitloom {
 			return m, nil
 		}
-		if !msg.view.closeRequested(msg.msg) {
+		if push, ok := msg.msg.(gitloomPushChecked); ok && msg.view.child == nil {
+			cmd := m.finishGitloomOpen(bool(push))
+			return m, cmd
+		}
+		if msg.view.closeRequested == nil || !msg.view.closeRequested(msg.msg) {
 			return m, msg.view.update(msg.msg)
 		}
 		m.closeGitloom()
 		return m, m.markVisibleReplySeen()
 	case tea.KeyMsg, tea.MouseMsg, tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg:
 		if m.gitloom != nil {
+			if m.gitloom.child == nil {
+				if key, ok := msg.(tea.KeyPressMsg); ok {
+					switch {
+					case key.String() == "esc" || isMenuKey(key):
+						m.closeGitloom()
+					case key.String() == "ctrl+c" || key.String() == "ctrl+q":
+						return m, tea.Quit
+					}
+				}
+				return m, nil
+			}
 			return m, m.gitloom.update(msg)
 		}
 	}
@@ -82,7 +97,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			updated.blackout.palette = nil
 			updated.blackout.epoch++
 		}
-		if updated.gitloom != nil && !updated.gitloom.matches(updated.chat) {
+		if updated.gitloom != nil && !updated.gitloom.matches(updated) {
 			updated.closeGitloom()
 		}
 		// Compare around the whole update so paste, commands, and server

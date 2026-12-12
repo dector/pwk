@@ -98,7 +98,7 @@ func (m model) updateHistoryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		key = menuKey
 	}
 	viewPrefix := m.viewPrefix
-	m.viewPrefix, m.noRepoNotice = false, false
+	m.viewPrefix, m.noRepoNotice, m.gitloomNotice = false, false, ""
 	if m.subHuddleParent() != "" {
 		switch key {
 		case "esc":
@@ -174,7 +174,8 @@ func (m model) updateHistoryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case menuKey:
 		if !m.draftRecovery && !m.loading && !m.archiving {
-			if !m.showArchived || m.subHuddleParent() != "" || (m.selected < len(m.huddles) && m.huddles[m.selected].ChildCount > 0) {
+			if !m.showArchived || m.subHuddleParent() != "" || (m.selected < len(m.huddles) &&
+				(m.huddles[m.selected].ChildCount > 0 || historyGitloomAvailable(m.huddles[m.selected]))) {
 				m.menuUID = m.selectedHuddleUID()
 			}
 		}

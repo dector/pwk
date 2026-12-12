@@ -6,6 +6,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+const (
+	gitloomLabel  = "Git Loom"
+	gitloomHotkey = "g"
+)
+
+func historyGitloomAvailable(h huddle) bool {
+	return gitloomEnabled && h.CWD != ""
+}
+
 type gitloomView struct {
 	child          tea.Model
 	owner          *chatScreen
@@ -20,8 +29,17 @@ type gitloomResult struct {
 	msg  tea.Msg
 }
 
-func (v *gitloomView) matches(c *chatScreen) bool {
-	return c != nil && c == v.owner && c.huddle.UID == v.uid && c.huddle.CWD == v.cwd
+type gitloomPushChecked bool
+
+func (v *gitloomView) matches(m model) bool {
+	if c := m.chat; c != nil {
+		return c == v.owner && c.huddle.UID == v.uid && c.huddle.CWD == v.cwd
+	}
+	if v.owner != nil || m.form != nil || m.loading || m.err != nil || m.selected >= len(m.huddles) {
+		return false
+	}
+	h := m.huddles[m.selected]
+	return h.UID == v.uid && h.CWD == v.cwd
 }
 
 func (m *model) closeGitloom() {
@@ -32,6 +50,9 @@ func (m *model) closeGitloom() {
 }
 
 func (v *gitloomView) update(msg tea.Msg) tea.Cmd {
+	if v.child == nil {
+		return nil
+	}
 	next, cmd := v.child.Update(msg)
 	v.child = next
 	return v.scope(cmd)

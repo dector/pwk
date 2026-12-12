@@ -225,7 +225,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 	}()
 	// Keep the server's own boot ID private. Missing IDs never match.
-	if ids := r.Header.Values("PWK-Boot-ID"); h.bootID != "" && len(ids) == 1 && ids[0] == h.bootID {
+	if h.sameBoot(r) {
 		w.Header().Set("PWK-Same-Boot", "true")
 	}
 	conn, err := websocket.Accept(w, r, nil)

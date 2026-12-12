@@ -61,6 +61,7 @@ type model struct {
 	selectUID          string
 	chat               *chatScreen
 	gitloom            *gitloomView
+	gitloomNotice      string
 	blackout           blackoutState
 	terminalBlurred    bool
 	kittyLogo          bool
@@ -182,7 +183,7 @@ func (m model) View() tea.View {
 	if m.blackout.active {
 		return m.blackoutView()
 	}
-	if m.gitloom != nil {
+	if m.gitloom != nil && m.gitloom.child != nil {
 		view := m.gitloom.child.View()
 		view.AltScreen, view.ReportFocus = true, true
 		return view

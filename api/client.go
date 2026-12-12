@@ -103,6 +103,10 @@ func escapeSegment(s string) string {
 func huddlePath(uid string) string { return "/huddles/" + escapeSegment(uid) }
 
 func (c *Client) request(ctx context.Context, method, path string, input any, output any, limit int64, statuses ...int) (int, error) {
+	return c.requestWithHeaders(ctx, method, path, nil, input, output, limit, statuses...)
+}
+
+func (c *Client) requestWithHeaders(ctx context.Context, method, path string, headers http.Header, input any, output any, limit int64, statuses ...int) (int, error) {
 	var body io.Reader
 	if input != nil {
 		data, err := json.Marshal(input)
@@ -114,6 +118,9 @@ func (c *Client) request(ctx context.Context, method, path string, input any, ou
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
 		return 0, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
 	}
 	if input != nil || method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")

@@ -267,6 +267,10 @@ func (m model) historyView() tea.View {
 	}
 	if m.viewPrefix {
 		s.line(s.muted("vd drafts only · vD toggle draft-only · vh headless only · vH mixed · va attention · vr repo · vc completed · vA archived"))
+	} else if m.gitloom != nil && m.gitloom.child == nil {
+		s.line(s.muted("Checking Git Loom… · Esc cancel"))
+	} else if m.gitloomNotice != "" {
+		s.line(s.muted(plain(m.gitloomNotice)))
 	} else if m.noRepoNotice {
 		s.line(s.muted("Not in a Git repository"))
 	} else if hasSelection && m.draftRecovery {
