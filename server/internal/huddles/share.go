@@ -138,22 +138,42 @@ type sharedPageEntry struct {
 	Number int // Only displayed user and assistant messages receive a number.
 }
 
+type sharedPageBlock struct {
+	Entry       sharedPageEntry
+	Tools       []pidur.TranscriptEntry
+	CallCount   int
+	ResultCount int
+}
+
 type sharedPageData struct {
 	Title, Model, Instructions string
 	CreatedAt, UpdatedAt       time.Time
-	Entries                    []sharedPageEntry
+	Blocks                     []sharedPageBlock
 	MessageCount               int
 }
 
 func (p *sharedPageData) setTranscript(entries []pidur.TranscriptEntry) {
-	p.Entries = make([]sharedPageEntry, 0, len(entries))
 	for _, entry := range entries {
+		if entry.Role == "tool-call" || entry.Role == "tool-result" {
+			// Only wrap adjacent tool activity so the transcript keeps its original order.
+			if len(p.Blocks) == 0 || len(p.Blocks[len(p.Blocks)-1].Tools) == 0 {
+				p.Blocks = append(p.Blocks, sharedPageBlock{})
+			}
+			group := &p.Blocks[len(p.Blocks)-1]
+			group.Tools = append(group.Tools, entry)
+			if entry.Role == "tool-call" {
+				group.CallCount++
+			} else {
+				group.ResultCount++
+			}
+			continue
+		}
 		row := sharedPageEntry{TranscriptEntry: entry}
 		if entry.Role == "user" || entry.Role == "assistant" {
 			p.MessageCount++
 			row.Number = p.MessageCount
 		}
-		p.Entries = append(p.Entries, row)
+		p.Blocks = append(p.Blocks, sharedPageBlock{Entry: row})
 	}
 }
 

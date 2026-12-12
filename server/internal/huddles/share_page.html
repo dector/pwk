@@ -57,6 +57,9 @@ pre {
   font: .9rem/1.5 ui-monospace, monospace;
 }
 summary { cursor: pointer; overflow-wrap: anywhere; }
+.tool-group { background: transparent; }
+.tool-group > summary { color: var(--muted); font-size: .85rem; }
+.tool-entry:last-child { margin-bottom: 0; }
 #instructions { margin-top: .6rem; }
 @media (max-width: 38rem) { .card { scroll-margin-top: 11rem; } }
 @media (max-height: 28rem), (max-width: 24rem) {
@@ -100,21 +103,30 @@ summary { cursor: pointer; overflow-wrap: anywhere; }
     </details>
   </article>
   <h2>Transcript</h2>
-  {{range .Entries}}
+  {{range .Blocks}}
+  {{if .Tools}}
+  <details class="card tool-group">
+    <summary>Tools{{if .CallCount}} · {{.CallCount}} call{{if ne .CallCount 1}}s{{end}}{{end}}{{if .ResultCount}} · {{.ResultCount}} result{{if ne .ResultCount 1}}s{{end}}{{end}}</summary>
+    {{range .Tools}}
+    <article class="card tool-entry" data-searchable>
+      <details><summary>{{label .}}{{if .Timestamp}} · <time>{{timestamp (entryTime .Timestamp)}}</time>{{end}}</summary>
+        {{if .CallID}}<small>Call ID: {{.CallID}}</small>{{end}}<pre>{{.Text}}</pre>
+      </details>
+    </article>
+    {{end}}
+  </details>
+  {{else}}
+  {{with .Entry}}
   <article class="card"{{if .Number}} id="message-{{.Number}}" tabindex="-1"{{end}} data-searchable>
-    {{if or (eq .Role "tool-call") (eq .Role "tool-result")}}
-    <details><summary>{{label .TranscriptEntry}}{{if .Timestamp}} · <time>{{timestamp (entryTime .Timestamp)}}</time>{{end}}</summary>
-      {{if .CallID}}<small>Call ID: {{.CallID}}</small>{{end}}<pre>{{.Text}}</pre>
-    </details>
-    {{else}}
     <header class="message-header">
       {{if .Number}}<a class="permalink" href="#message-{{.Number}}" aria-label="Message {{.Number}} permalink">#{{.Number}}</a>{{end}}
       <strong class="{{.Role}}">{{label .TranscriptEntry}}</strong>
       {{if .Timestamp}}<time>{{timestamp (entryTime .Timestamp)}}</time>{{end}}
     </header>
     <pre>{{.Text}}</pre>
-    {{end}}
   </article>
+  {{end}}
+  {{end}}
   {{else}}<p>No saved messages.</p>{{end}}
 </main>
 <script>{{script}}</script>

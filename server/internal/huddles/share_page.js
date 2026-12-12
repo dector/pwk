@@ -27,6 +27,8 @@
     matches[active]?.classList.remove('current-match');
     active = active < 0 && direction < 0 ? matches.length - 1 : (active + direction + matches.length) % matches.length;
     const match = matches[active];
+    const group = match.closest('.tool-group');
+    if (group) group.open = true;
     const details = match.querySelector('details');
     if (details) details.open = true;
     match.classList.add('current-match');
