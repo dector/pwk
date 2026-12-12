@@ -190,6 +190,44 @@ func TestChatFooterOmitsRoutineStatus(t *testing.T) {
 	}
 }
 
+func TestChatReservesOneStatusRowAboveComposer(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c := &chatScreen{ready: true}
+	m := model{chat: c, width: 40, height: 12}
+	room, composer := m.chatLayout()
+	check := func(want string) {
+		t.Helper()
+		view := m.chatView()
+		rows := strings.Split(view.Content, "\n")
+		if len(rows) != m.height+1 || view.Cursor == nil || view.Cursor.Y != composer.y+1 {
+			t.Fatalf("unexpected view height or cursor: %q, %+v", view.Content, view.Cursor)
+		}
+		if got := rows[composer.y-1]; got != want {
+			t.Fatalf("status row = %q, want %q", got, want)
+		}
+		if gotRoom, _ := m.chatLayout(); gotRoom != room {
+			t.Fatalf("transcript height changed from %d to %d", room, gotRoom)
+		}
+	}
+
+	check("")
+	c.git.stats = &gitStats{Added: 2, Removed: 1, Sidebar: &pwkapi.GitSidebarStats{Branch: "main"}}
+	const git = gitBranchIcon + " main 0 · +2 -1"
+	gitLine := strings.Repeat(" ", m.width-ansi.StringWidth(git)) + git
+	check(gitLine)
+	const errorPrefix = "Could not send"
+	c.state.Error = errorPrefix + "\n" + strings.Repeat("x", m.width)
+	check(errorPrefix + " " + strings.Repeat("x", m.width-len(errorPrefix)-2) + "…")
+	c.state.Error = ""
+	check(gitLine)
+	c.notice = "Connect failed"
+	c.ready = false
+	check("Connect failed · offline")
+	c.notice, c.ready = "", true
+	m.width = sidebarMinimumWidth
+	check("") // Wide screens keep Git info in the sidebar instead.
+}
+
 func TestUserMessageTranscriptBackground(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")

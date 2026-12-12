@@ -22,13 +22,15 @@ func (m model) fantailFits(composer composerViewport) bool {
 
 func (m model) perchFantail(content string, composer composerViewport, sidebarVisible bool) string {
 	top := composer.y - fantail.Rows
-	left := m.width - fantail.Width
-	if sidebarVisible {
-		width := m.sidebarWidth()
-		sidebarLeft := m.width - width
-		left = sidebarLeft + 2*width/3 - fantail.Width/2
+	return m.fantail.Perch(content, m.width, top, m.fantailLeft(sidebarVisible), m.fantailViewState())
+}
+
+func (m model) fantailLeft(sidebarVisible bool) int {
+	if !sidebarVisible {
+		return m.width - fantail.Width
 	}
-	return m.fantail.Perch(content, m.width, top, left, m.fantailViewState())
+	width := m.sidebarWidth()
+	return m.width - width + 2*width/3 - fantail.Width/2
 }
 
 func (m model) fantailViewState() fantail.ViewState {

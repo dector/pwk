@@ -173,8 +173,7 @@ type composerViewport struct {
 	top, rows               int
 	y, height               int // Screen coordinates, including borders.
 	boxed, actionFeedback   bool
-	feedback                []chatFeedbackRow
-	gitRow                  compactGitRow
+	statusRow, startHint    bool
 	softWrap                bool
 	wrapMarker              string
 	vimNormalMode           bool
@@ -197,10 +196,13 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	if v.actionFeedback {
 		height--
 	}
-	feedback := m.chatFeedback()
+	// Keep one row immediately above the input, even when there is no feedback.
+	statusRows := 0
+	if height > 1 {
+		statusRows = 1
+	}
 	if c.composerListOpen() {
-		feedback = fitChatFeedback(feedback, height-2, m.width)
-		v.rows = min(composerListRows, max(1, height-len(feedback)-1))
+		v.rows = min(composerListRows, max(1, height-statusRows-1))
 		v.height = v.rows
 		v.y = height - v.height
 		if q := c.queueView; q != nil && q.edit != nil && q.edit.input != nil {
@@ -215,19 +217,15 @@ func (m model) chatLayout() (room int, v composerViewport) {
 			editor.label, editor.edited = "\U000f03eb Queue ["+strconv.Itoa(e.number)+"]", e.dirty() // nf-md-pencil
 			v = editor
 		}
-		v.feedback = feedback
-		return v.y - len(feedback), v
+		v.statusRow = statusRows > 0
+		return v.y - statusRows, v
 	}
 	boxed := m.width >= 5 && height >= 7
 	borderRows := 0
 	if boxed {
 		borderRows = 2
 	}
-	available := height - borderRows
-	if c.composerSize == composerMax {
-		feedback = fitChatFeedback(feedback, available-1, m.width)
-		available -= len(feedback)
-	}
+	available := height - borderRows - statusRows
 	minRows, maxRows := 1, available
 	switch c.composerSize {
 	case composerIncreased:
@@ -239,7 +237,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		// Leave room for chat when a narrow terminal wraps the draft every few columns.
 		minChatRows := 1
 		if m.width < 8 {
-			minChatRows = 3
+			minChatRows = 2 // The reserved status row also sits above the draft.
 		}
 		maxRows = min(maxComposerRows, max(1, available-minChatRows))
 	}
@@ -251,20 +249,17 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	}
 	v.actionFeedback, v.boxed = actionFeedback, boxed
 	v.height = v.rows + borderRows
-	v.feedback = fitChatFeedback(feedback, height-v.height, m.width)
-	room = height - len(v.feedback) - v.height
-	v.y = room + len(v.feedback)
+	v.statusRow = statusRows > 0
+	v.y = height - v.height
+	room = v.y - statusRows
 	if c.timeline && room == 0 {
 		// A maximized composer can leave no chat area to reuse.
 		room = max(1, m.height)
 		return room, composerViewport{y: room}
 	}
-	// Use a transcript row without moving the prompt or displacing feedback.
-	if room > 1 && m.width < sidebarMinimumWidth && !c.timeline && !c.showInfo && !c.showHelp && !c.showTools {
-		v.gitRow = c.git.stats.compactRow(m.width)
-		if v.gitRow.branch != "" {
-			room--
-		}
+	if room > 1 && c.huddle.Lifecycle == "created" && !c.timeline && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
+		v.startHint = true
+		room--
 	}
 	return room, v
 }

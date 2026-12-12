@@ -117,18 +117,11 @@ func (m model) chatView() tea.View {
 		}
 		s.line(line)
 	}
-	for _, row := range composer.feedback {
-		switch {
-		case row.startHint:
-			s.line(c.startHint.startHint(s.width, s.styled))
-		case row.status:
-			s.line(s.accent(row.text))
-		default:
-			s.line(s.muted(row.text))
-		}
+	if composer.startHint {
+		s.line(c.startHint.startHint(s.width, s.styled))
 	}
-	if git := composer.gitRow.render(s); git != "" {
-		s.line(git)
+	if composer.statusRow {
+		s.line(m.chatStatusLine(s, perch, sidebarVisible))
 	}
 	var cursor *tea.Cursor
 	if c.timeline {
@@ -273,12 +266,6 @@ func (m model) footerLines() (string, string) {
 	return status, notice
 }
 
-type chatFeedbackRow struct {
-	text      string
-	status    bool
-	startHint bool
-}
-
 func wrapChatText(text string, width int) []string {
 	var rows []string
 	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
@@ -287,36 +274,30 @@ func wrapChatText(text string, width int) []string {
 	return rows
 }
 
-func (m model) chatFeedback() []chatFeedbackRow {
-	status, notice := m.footerLines()
-	var rows []chatFeedbackRow
-	for i, text := range []string{status, notice} {
-		if text != "" {
-			for _, row := range wrapChatText(strings.TrimSpace(text), m.width) {
-				rows = append(rows, chatFeedbackRow{text: row, status: i == 0})
-			}
-		}
-	}
+func (m model) chatStatusLine(s *screen, perch, sidebarVisible bool) string {
 	c := m.chat
-	if c.huddle.Lifecycle == "created" && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools && m.height >= 3 {
-		rows = append(rows, chatFeedbackRow{startHint: true}, chatFeedbackRow{})
+	status, notice := m.footerLines()
+	status = strings.TrimSpace(plain(status))
+	notice = strings.TrimSpace(plain(notice))
+	var line string
+	switch {
+	case notice != "" && status != "":
+		// Request failures can arrive as notices. Show them before routine status
+		// so a narrow terminal doesn't cut them off.
+		if c.draftErr != nil || c.state.Error != "" {
+			line = s.accent(status) + " · " + s.muted(notice)
+		} else {
+			line = s.muted(notice) + " · " + s.accent(status)
+		}
+	case notice != "":
+		line = s.muted(notice)
+	case status != "":
+		line = s.accent(status)
+	case m.width < sidebarMinimumWidth && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools:
+		return c.git.stats.compactRow(m.width).render(s)
 	}
-	return rows
-}
-
-func fitChatFeedback(rows []chatFeedbackRow, available, width int) []chatFeedbackRow {
-	if available <= 0 {
-		return nil
+	if perch {
+		return ansi.Truncate(line, m.fantailLeft(sidebarVisible), "…")
 	}
-	if len(rows) <= available {
-		return rows
-	}
-	clipped := !rows[available].startHint && rows[available].text != ""
-	rows = rows[:available]
-	if !clipped {
-		return rows
-	}
-	last := &rows[len(rows)-1]
-	last.text = ansi.Truncate(last.text, max(0, width-1), "") + "…"
-	return rows
+	return line
 }
