@@ -48,6 +48,9 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Restore recovery copy", hotkey: "u", run: reviewDraftRecovery, available: (*chatScreen).canReviewRecovery},
 	}}},
 	{label: "Go", hotkey: "g", group: "TOOLS", submenu: &chatGoActions},
+	{label: "View", hotkey: "v", group: "TOOLS", submenu: &chatPaletteLevel{section: "View", items: []chatAction{
+		{label: "Focus", hotkey: "f", run: toggleFocusView},
+	}}},
 	{label: "Panel", hotkey: "p", group: "TOOLS", submenu: &chatPaletteLevel{section: "Panel", items: []chatAction{
 		{label: "Focus", hotkey: "f", run: toggleSidebarFocus},
 		{label: "Toggle", hotkey: "t", run: toggleChatSidebar},

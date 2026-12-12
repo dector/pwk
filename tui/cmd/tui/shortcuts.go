@@ -80,7 +80,8 @@ type shortcutDialogLayout struct {
 }
 
 func (m model) shortcutDialogLayout() shortcutDialogLayout {
-	l := shortcutDialogLayout{width: clamp(m.width, 1, 54), height: max(1, m.height)}
+	v := m.chatViewport()
+	l := shortcutDialogLayout{width: clamp(v.width, 1, 54), height: max(1, v.height)}
 	l.boxed = l.width >= 8 && l.height >= 5
 	l.rows = l.height
 	if l.boxed {

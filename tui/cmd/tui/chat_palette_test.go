@@ -136,16 +136,16 @@ func TestChatPaletteArchive(t *testing.T) {
 }
 
 func TestChatPaletteStyle(t *testing.T) {
-	m := model{chat: &chatScreen{}, width: menuWidth, height: 13}
+	m := model{chat: &chatScreen{}, width: menuWidth, height: 14}
 	pressChatKeys(t, m, toggleChatPalette)
 	s := &screen{width: m.width, styled: true}
 	content := m.renderChatPalette(s, "")
 	lines := strings.Split(ansi.Strip(content), "\n")
 	blank := "┃" + strings.Repeat(" ", menuWidth-2) + "┃"
-	if len(lines) != 13 || !strings.HasPrefix(lines[0], "╭━╾ Huddle ╼") ||
+	if len(lines) != 14 || !strings.HasPrefix(lines[0], "╭━╾ Huddle ╼") ||
 		!strings.HasPrefix(lines[1], "┃   INPUT") || !strings.HasPrefix(lines[2], "┃   › Notes ›") ||
-		lines[5] != blank || !strings.HasPrefix(lines[6], "┃   TOOLS") || !strings.Contains(lines[8], "Panel ›") || !strings.Contains(lines[9], "Huddle ›") ||
-		lines[10] != blank || !strings.Contains(lines[11], "↑/↓ Select · / Search") {
+		lines[5] != blank || !strings.HasPrefix(lines[6], "┃   TOOLS") || !strings.Contains(lines[9], "Panel ›") || !strings.Contains(lines[10], "Huddle ›") ||
+		lines[11] != blank || !strings.Contains(lines[12], "↑/↓ Select · / Search") {
 		t.Fatalf("expected title, grouped actions, and a spaced footer:\n%s", content)
 	}
 	if !strings.HasPrefix(content, "\x1b[97m╭") || !strings.Contains(content, "48;2;0;0;0m   › Notes") {
@@ -158,7 +158,7 @@ func TestChatPaletteStyle(t *testing.T) {
 		t.Fatalf("expected night-dark colors for groups, unselected hotkeys, and dots: %q", content)
 	}
 
-	m.height = 8
+	m.height = 9
 	if compact := ansi.Strip(m.renderChatPalette(s, "")); !strings.Contains(compact, "Notes") || !strings.Contains(compact, "Huddle ›") || strings.Contains(compact, "↑/↓ Select") {
 		t.Fatalf("expected actions and no footer when space is tight:\n%s", compact)
 	}

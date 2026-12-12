@@ -225,10 +225,11 @@ func (m model) sidebarExclusive() bool {
 
 func (m model) exclusiveSidebarLayout() (room, left, clip int) {
 	// Leave the last row for the shortcut back to chat.
-	room = max(0, m.height-1)
+	v := m.chatViewport()
+	room = max(0, v.height-1)
 	width := m.sidebarWidth()
-	left = max(0, (m.width-width)/2)
-	clip = max(0, (width-m.width)/2)
+	left = max(0, (v.width-width)/2)
+	clip = max(0, (width-v.width)/2)
 	return
 }
 
@@ -320,12 +321,13 @@ func (m model) sidebarVisible(room int) bool {
 }
 
 func (m model) maxSidebarWidth() int {
-	if m.width < sidebarMinimumWidth {
+	width := m.chatViewport().width
+	if width < sidebarMinimumWidth {
 		// The exclusive panel can use the whole terminal. Keep its default
 		// width on very narrow screens, where it is already clipped.
-		return max(huddleSidebarWidth, m.width)
+		return max(huddleSidebarWidth, width)
 	}
-	return m.width - sidebarMinChatWidth - huddleSidebarGap
+	return width - sidebarMinChatWidth - huddleSidebarGap
 }
 
 func (m model) sidebarWidth() int {
@@ -337,7 +339,8 @@ func (m model) sidebarWidth() int {
 }
 
 func (m model) sidebarDialogPosition() (x, y int) {
-	return (m.width - sidebarDialogWidth) / 2, (m.height - 4) / 2
+	v := m.chatViewport()
+	return (v.width - sidebarDialogWidth) / 2, (v.height - 4) / 2
 }
 
 func (m model) renderSidebarDialog(s *screen, background string) string {

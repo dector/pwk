@@ -483,6 +483,11 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case huddlesLoaded:
 		return m.updateHuddlesLoaded(msg)
 	case tea.MouseClickMsg:
+		x, y, inside := m.chatMousePosition(msg.X, msg.Y)
+		if !inside {
+			return m, nil
+		}
+		msg.X, msg.Y = x, y
 		if m.chat != nil {
 			m.chat.cancelAttentionJump()
 			if m.chat.recentDialog != nil {
@@ -496,6 +501,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.MouseWheelMsg:
+		_, y, inside := m.chatMousePosition(msg.X, msg.Y)
+		if !inside {
+			return m, nil
+		}
 		if m.chat != nil && m.chat.recentDialog != nil {
 			return m, nil
 		}
@@ -512,7 +521,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else if m.chat.showShortcuts {
 				m.scrollShortcuts(delta)
 			} else if delta != 0 && !m.sidebarExclusive() {
-				return m, m.scrollChatAt(msg.Y, delta)
+				return m, m.scrollChatAt(y, delta)
 			}
 		}
 	case tea.KeyPressMsg:

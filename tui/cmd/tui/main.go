@@ -95,6 +95,7 @@ type model struct {
 	repoHuddlesChecked time.Time
 	repoHuddleUpdates  map[string]bool
 
+	focusView              bool
 	sidebarWidthPreference int
 
 	rateLimitTickPending     bool
