@@ -269,6 +269,7 @@ func run() error {
 		kittyLogo:        kittyLogoSupported(),
 		fantailEnabled:   true, // Temporary animation preview.
 		vimModeEnabled:   vimModeEnabled,
+		focusView:        true,
 		width:            80,
 		height:           24,
 	}
