@@ -308,15 +308,7 @@ func (w *Worker) startMoeLocked() (*process, error) {
 			u, err := parseMoeBase(a[0])
 			return rt.FromGo(err == nil && b.hasProvider(u.String()))
 		}),
-		"hostEmit": moeStrings(1, func(a []string) (moejs.Value, error) {
-			var r reply
-			if len(a[0]) > 8<<20 || json.Unmarshal([]byte(a[0]), &r) != nil {
-				fatal()
-				return moejs.Undefined(), errors.New("invalid engine frame")
-			}
-			w.receive(p, r)
-			return moejs.Undefined(), nil
-		}),
+		"hostEmit":   moeEventHandler(func(data string) error { return w.receiveMoeEvent(p, data) }, fatal),
 		"hostFatal":  moeStrings(1, func(_ []string) (moejs.Value, error) { fatal(); return moejs.Undefined(), nil }),
 		"hostClosed": moeStrings(0, func(_ []string) (moejs.Value, error) { loop.StopNoWait(); return moejs.Undefined(), nil }),
 		"hostRandomHex": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {

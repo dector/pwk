@@ -128,6 +128,15 @@ func (w *Worker) sendMoe(p *process, frame commandFrame) error {
 	}, func(err error) { w.fail(p, err) })
 }
 
+func (w *Worker) receiveMoeEvent(p *process, data string) error {
+	var r reply
+	if err := json.Unmarshal([]byte(data), &r); err != nil {
+		return err
+	}
+	w.receive(p, r)
+	return nil
+}
+
 func (w *Worker) receive(p *process, r reply) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

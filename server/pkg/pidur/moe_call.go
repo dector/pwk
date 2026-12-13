@@ -45,3 +45,15 @@ func moeCompletion(rt *moejs.Runtime, onComplete func(*moejs.Runtime, moejs.Valu
 		return moejs.Undefined(), nil
 	})
 }
+
+// moeEventHandler delivers unsolicited events synchronously on the guest loop
+// so the application observes them in emission order.
+func moeEventHandler(onEvent func(string) error, onInvalid func()) moejs.NativeFunc {
+	return moeStrings(1, func(args []string) (moejs.Value, error) {
+		if len(args[0]) > 8<<20 || onEvent(args[0]) != nil {
+			onInvalid()
+			return moejs.Undefined(), errors.New("invalid engine frame")
+		}
+		return moejs.Undefined(), nil
+	})
+}
