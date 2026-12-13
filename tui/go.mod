@@ -8,7 +8,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/dector/git-loom v0.0.0-20261210224407-259c2a4a6824
+	github.com/dector/git-loom v0.0.0-20261212142846-54f917bbf888
 	github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c
 	github.com/dector/pwk/api v0.0.0
 	mvdan.cc/sh/v3 v3.13.1
