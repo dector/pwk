@@ -16,10 +16,11 @@ type markdownEntry struct {
 
 // Keep only the current rendering of each message, not every streaming revision.
 type markdownCache struct {
-	width    int
-	styled   bool
-	renderer *glamour.TermRenderer
-	entries  map[int]markdownEntry
+	width        int
+	styled       bool
+	messageCount int
+	renderer     *glamour.TermRenderer
+	entries      map[int]markdownEntry
 }
 
 func (c *markdownCache) prepare(width int, styled bool, messageCount int) {
@@ -48,11 +49,10 @@ func (c *markdownCache) prepareStyle(width int, styled bool, messageCount int, c
 			glamour.WithWordWrap(width),
 		)
 	}
-	for index := range c.entries {
-		if index >= messageCount {
-			delete(c.entries, index)
-		}
+	for index := messageCount; index < c.messageCount; index++ {
+		delete(c.entries, index)
 	}
+	c.messageCount = messageCount
 }
 
 func (c *markdownCache) startHint(width int, styled bool) string {

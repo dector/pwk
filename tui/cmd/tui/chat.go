@@ -82,6 +82,7 @@ type chatScreen struct {
 	notice            string
 	ghost             string
 	markdown          markdownCache
+	transcript        transcriptCache
 	startHint         markdownCache
 
 	composerSize         composerSize

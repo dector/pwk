@@ -7,69 +7,178 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// A block owns its rendered rows. Its placement says where those rows were
+// copied into the flattened transcript on the previous render.
+type transcriptBlock[K comparable] struct {
+	key       K
+	rows      []string
+	placement transcriptPlacement
+	valid     bool
+}
+
+func (b *transcriptBlock[K]) render(key K, render func() []string) []string {
+	if !b.valid || b.key != key {
+		b.set(key, render())
+	}
+	return b.rows
+}
+
+func (b *transcriptBlock[K]) set(key K, rows []string) {
+	*b = transcriptBlock[K]{key: key, rows: rows, valid: true}
+}
+
+type transcriptPlacement struct {
+	frame uint64
+	start int
+}
+
+type transcriptMessageRows struct {
+	body     transcriptBlock[transcriptMessageKey]
+	thinking transcriptBlock[string]
+	tone     transcriptBlock[chatTone]
+	tools    []transcriptBlock[transcriptToolKey]
+}
+
+type transcriptMessageKey struct {
+	role, content string
+	number        int
+	previewRows   int
+	selected      bool
+}
+
+type transcriptToolKey struct {
+	name, status           string
+	timeout, path, command string
+}
+
+// Match the fields consumed by toolSummaryLines. Copy raw argument bytes only
+// on a miss so even in-place tool updates invalidate the summary.
+func transcriptToolRows(b *transcriptBlock[transcriptToolKey], s *screen, call toolCall, width int) []string {
+	a := call.Arguments
+	if !b.valid || b.key.name != call.Name || b.key.status != call.Status ||
+		b.key.timeout != string(a["timeout"]) || b.key.path != string(a["path"]) || b.key.command != string(a["command"]) {
+		b.set(transcriptToolKey{call.Name, call.Status, string(a["timeout"]), string(a["path"]), string(a["command"])}, s.toolSummaryLines(call, width))
+	}
+	return b.rows
+}
+
+type transcriptBannerKey struct {
+	motto               string
+	logo, ready, failed bool
+}
+
+type transcriptCache struct {
+	width  int
+	styled bool
+	frame  uint64
+	lines  []string
+
+	banner   transcriptBlock[transcriptBannerKey]
+	messages []transcriptMessageRows
+	notices  []transcriptBlock[string]
+	private  []transcriptBlock[string]
+	workers  []transcriptBlock[workerEntry]
+	ghost    transcriptBlock[string]
+	warning  transcriptBlock[string]
+}
+
+func resizeTranscriptCache[T any](items []T, size int) []T {
+	if size > len(items) {
+		return append(items, make([]T, size-len(items))...)
+	}
+	clear(items[size:])
+	return items[:size]
+}
+
+// The result is a read-only view of the cache, valid until the next render of c.
 func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, peek bool) ([]string, int, int, int, followReply) {
-	var lines []string
+	t := &c.transcript
+	if t.width != mainWidth || t.styled != s.styled {
+		*t = transcriptCache{width: mainWidth, styled: s.styled}
+	}
+	t.messages = resizeTranscriptCache(t.messages, len(c.state.Messages))
+	t.notices = resizeTranscriptCache(t.notices, len(c.huddle.Notices))
+	t.private = resizeTranscriptCache(t.private, len(c.privateShell))
+	t.workers = resizeTranscriptCache(t.workers, len(c.workers))
+	t.frame++
+	end := 0
+	appendRows := func(rows []string, p *transcriptPlacement) {
+		start := end
+		end += len(rows)
+		// Earlier blocks only wrote rows before start. If this block hasn't
+		// moved or changed, its rows are already in the right place.
+		if p == nil || p.frame == 0 || p.frame != t.frame-1 || p.start != start {
+			if end > len(t.lines) {
+				t.lines = append(t.lines[:start], rows...)
+			} else {
+				copy(t.lines[start:end], rows)
+			}
+		}
+		if p != nil {
+			*p = transcriptPlacement{frame: t.frame, start: start}
+		}
+	}
 	selectedFirst, selectedEnd := -1, -1
 	latestEntry := -1
 	var replyToFollow followReply
 	finishedPrefix := c.followFinishedPrefix()
-	appendEntry := func(entry []string) {
+	appendEntry := func(entry []string, p *transcriptPlacement) {
 		if len(entry) > 0 {
-			latestEntry = len(lines)
-			lines = append(lines, entry...)
+			latestEntry = end
+			appendRows(entry, p)
 		}
 	}
 	if !peek {
-		lines = append(lines, "")
-		for _, line := range m.startupBanner(s, mainWidth, room-1) {
-			lines = append(lines, ansi.Truncate(line, mainWidth, "…"))
+		appendRows([]string{""}, nil)
+		key := transcriptBannerKey{motto: m.chat.motto}
+		if m.kittyLogo && mascotGraphic.fits(mainWidth, room-1) {
+			key.logo, key.ready, key.failed = true, m.kittyLogoReady, m.kittyLogoFailed
 		}
+		banner := t.banner.render(key, func() []string {
+			rows := m.startupBanner(s, mainWidth, room-1)
+			for i, line := range rows {
+				rows[i] = ansi.Truncate(line, mainWidth, "…")
+			}
+			return rows
+		})
+		appendRows(banner, &t.banner.placement)
 		if len(c.state.Messages) > 0 || (!c.timeline && (c.huddle.Lifecycle == "created" || len(c.huddle.Notices) > 0 || len(c.privateShell) > 0 || len(c.workers) > 0 || c.ghost != "" || c.huddle.ProjectWarning != "")) {
-			lines = append(lines, "")
+			appendRows([]string{""}, nil)
 		}
 		if !c.timeline && c.huddle.Lifecycle == "created" {
-			lines = append(lines, m.startupLines(s, mainWidth)...)
+			appendRows(m.startupLines(s, mainWidth), nil)
 		}
 	}
 	c.markdown.prepare(mainWidth, s.styled, len(c.state.Messages))
 	// User blocks and assistant replies share a separator when adjacent.
 	appendGap := func() {
-		if len(lines) == 0 || lines[len(lines)-1] != "" {
-			lines = append(lines, "")
+		if end == 0 || t.lines[end-1] != "" {
+			appendRows([]string{""}, nil)
 		}
-	}
-	appendBlock := func(block []string) {
-		if len(block) == 0 {
-			return
-		}
-		appendGap()
-		appendEntry(block)
-		appendGap()
 	}
 	selected, previewRows := 0, 0
 	if c.timeline {
 		selected, previewRows = c.timelineSelected(c.timelineMessageCount()), timelinePreviewRows
 	}
-	noticeIndex, messageNumber := 0, 0
-	numberStyle := func() ansi.Style {
-		if messageNumber == selected {
-			return timelineNumberStyle
-		}
-		return messageNumberStyle
-	}
-	appendMessage := func(block []string, padding int) {
-		appendBlock(block)
+	messageNumber := 0
+	appendMessage := func(rows []string, placement *transcriptPlacement, padding int) {
+		appendGap()
+		appendEntry(rows, placement)
+		appendGap()
 		latestEntry += padding
 		if messageNumber == selected {
 			selectedFirst = latestEntry
-			selectedEnd = latestEntry + len(block) - 2*padding
+			selectedEnd = latestEntry + len(rows) - 2*padding
 		}
 	}
-	appendLabeledEntry := func(label, content string) {
-		appendEntry([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))})
-		lines = append(lines, toolTextLines(content, mainWidth)...)
+	labeledLines := func(label, content string) []string {
+		return append([]string{s.muted(ansi.Truncate(label, mainWidth, "…"))}, toolTextLines(content, mainWidth)...)
 	}
-	privateIndex, workerIndex := 0, 0
+	appendLabeledEntry := func(b *transcriptBlock[string], label, content string) {
+		rows := b.render(content, func() []string { return labeledLines(label, content) })
+		appendEntry(rows, &b.placement)
+	}
+	noticeIndex, privateIndex, workerIndex := 0, 0, 0
 	appendLocalEntries := func(until int64) {
 		for {
 			const end = 1<<63 - 1
@@ -89,74 +198,115 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			}
 			switch next {
 			case noticeTime:
-				appendLabeledEntry("[system notice]", c.huddle.Notices[noticeIndex].Content)
+				appendLabeledEntry(&t.notices[noticeIndex], "[system notice]", c.huddle.Notices[noticeIndex].Content)
 				noticeIndex++
 			case privateTime:
-				appendLabeledEntry("[shell · private]", c.privateShell[privateIndex].Content)
+				appendLabeledEntry(&t.private[privateIndex], "[shell · private]", c.privateShell[privateIndex].Content)
 				privateIndex++
 			case workerTime:
 				worker := c.workers[workerIndex]
-				appendEntry([]string{s.muted(ansi.Truncate(workerLabel(worker), mainWidth, "…"))})
-				if worker.Output != "" {
-					lines = append(lines, toolTextLines(worker.Output, mainWidth)...)
-				}
+				b := &t.workers[workerIndex]
+				rows := b.render(worker, func() []string {
+					label := workerLabel(worker)
+					if worker.Output == "" {
+						return []string{s.muted(ansi.Truncate(label, mainWidth, "…"))}
+					}
+					return labeledLines(label, worker.Output)
+				})
+				appendEntry(rows, &b.placement)
 				workerIndex++
 			}
 		}
 	}
+	userPadding := 0
+	if s.styled {
+		userPadding = 1
+	}
 	for index, message := range c.state.Messages {
+		cached := &t.messages[index]
 		// Merge by time without changing durable message order or cache indexes.
 		if !c.timeline && message.Timestamp > 0 {
 			appendLocalEntries(message.Timestamp)
 		}
-		if message.Role == "assistant" {
-			if !c.timeline {
-				appendEntry(s.thinkingLines(message.Thinking, mainWidth, false))
-			}
-			if strings.TrimSpace(message.Content) == "" {
-				delete(c.markdown.entries, index)
-			} else if reply := c.markdown.render(index, message.Content); len(reply) > 0 {
-				messageNumber++
-				block := s.numberMessage(reply, messageNumber, mainWidth, numberStyle())
+		var reply []string
+		if message.Role == "assistant" && strings.TrimSpace(message.Content) != "" {
+			reply = c.markdown.render(index, message.Content)
+		} else {
+			delete(c.markdown.entries, index)
+		}
+		if message.Role == "assistant" && !c.timeline {
+			rows := cached.thinking.render(message.Thinking, func() []string {
+				return s.thinkingLines(message.Thinking, mainWidth, false)
+			})
+			appendEntry(rows, &cached.thinking.placement)
+		} else if message.Role != "assistant" {
+			cached.thinking = transcriptBlock[string]{}
+		}
+
+		switch {
+		case message.Role == "user" || len(reply) > 0:
+			messageNumber++
+			key := transcriptMessageKey{message.Role, message.Content, messageNumber, previewRows, messageNumber == selected}
+			rows := cached.body.render(key, func() []string {
+				style := messageNumberStyle
+				if key.selected {
+					style = timelineNumberStyle
+				}
+				if message.Role == "user" {
+					return s.userMessageLines(message.Content, messageNumber, mainWidth, style, previewRows)
+				}
+				block := s.numberMessage(reply, messageNumber, mainWidth, style)
 				if previewRows > 0 && len(block) > previewRows {
 					block = append(slices.Clone(block[:previewRows]), timelineEllipsis(mainWidth))
 				}
-				appendMessage(block, 0)
+				return block
+			})
+			if message.Role == "user" {
+				appendMessage(rows, &cached.body.placement, userPadding)
+				if !c.timeline && validTone(message.ToneChange) {
+					tone := cached.tone.render(message.ToneChange, func() []string {
+						return []string{s.muted(ansi.Truncate("Tone: "+toneLabel(message.ToneChange), mainWidth, "…"))}
+					})
+					appendRows(tone, &cached.tone.placement)
+					appendGap()
+				}
+			} else {
+				appendMessage(rows, &cached.body.placement, 0)
 				if !peek && !c.timeline && c.followTarget(message, finishedPrefix) {
 					replyToFollow = followReply{followAnchor{message.ID, message.Timestamp}, latestEntry}
 				}
 			}
-		} else {
-			delete(c.markdown.entries, index)
-			if message.Role == "user" {
-				messageNumber++
-				topPadding := 0
-				if s.styled {
-					topPadding = 1
-				}
-				appendMessage(s.userMessageLines(message.Content, messageNumber, mainWidth, numberStyle(), previewRows), topPadding)
-				if !c.timeline && validTone(message.ToneChange) {
-					lines = append(lines, s.muted(ansi.Truncate("Tone: "+toneLabel(message.ToneChange), mainWidth, "…")))
-					appendGap()
-				}
-			} else if !c.timeline {
-				appendLabeledEntry("["+plain(message.Role)+"]", message.Content)
-			}
+		case message.Role != "assistant" && !c.timeline:
+			key := transcriptMessageKey{role: message.Role, content: message.Content}
+			rows := cached.body.render(key, func() []string {
+				return labeledLines("["+plain(message.Role)+"]", message.Content)
+			})
+			appendEntry(rows, &cached.body.placement)
+		default:
+			cached.body = transcriptBlock[transcriptMessageKey]{}
 		}
+		cached.tools = resizeTranscriptCache(cached.tools, len(message.ToolCalls))
 		if !c.timeline {
-			for _, call := range message.ToolCalls {
-				appendEntry(s.toolSummaryLines(call, mainWidth))
+			for i, call := range message.ToolCalls {
+				b := &cached.tools[i]
+				appendEntry(transcriptToolRows(b, s, call, mainWidth), &b.placement)
 			}
 		}
 	}
 	if !c.timeline {
 		appendLocalEntries(1<<63 - 1)
 		if c.ghost != "" {
-			appendLabeledEntry("[system notice · ghost]", c.ghost)
+			appendLabeledEntry(&t.ghost, "[system notice · ghost]", c.ghost)
+		} else {
+			t.ghost = transcriptBlock[string]{}
 		}
 		if c.huddle.ProjectWarning != "" {
-			appendLabeledEntry("[system notice · ghost]", c.huddle.ProjectWarning)
+			appendLabeledEntry(&t.warning, "[system notice · ghost]", c.huddle.ProjectWarning)
+		} else {
+			t.warning = transcriptBlock[string]{}
 		}
 	}
-	return lines, selectedFirst, selectedEnd, latestEntry, replyToFollow
+	clear(t.lines[end:])
+	t.lines = t.lines[:end]
+	return t.lines, selectedFirst, selectedEnd, latestEntry, replyToFollow
 }
