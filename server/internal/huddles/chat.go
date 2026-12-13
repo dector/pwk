@@ -56,8 +56,8 @@ func (h *Chat) ActiveHuddleCount() int {
 	h.admissionMu.Lock()
 	defer h.admissionMu.Unlock()
 	count := len(h.inFlight)
-	for _, uid := range h.engine.WorkingHuddles() {
-		if h.inFlight[uid] == 0 {
+	for uid, status := range h.engine.LiveRunStatuses() {
+		if status == "running" && h.inFlight[uid] == 0 {
 			count++
 		}
 	}

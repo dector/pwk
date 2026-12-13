@@ -19,8 +19,7 @@ type Engine interface {
 	Interrupt(context.Context, string, durable.Config, string) error
 	ToolResult(context.Context, string, durable.Config, string) (durable.ToolResult, error)
 	HistoryPreview(context.Context, string) (durable.HistoryPreview, durable.State, error)
-	WorkingHuddles() []string
-	HuddleActivity() durable.HuddleActivity
+	LiveRunStatuses() map[string]string
 	Close() error
 }
 

@@ -156,12 +156,6 @@ func (c Config) WorkspaceKey() string {
 	return c.DirectoryKey
 }
 
-// HuddleActivity is the worker's live list projection.
-type HuddleActivity struct {
-	Working []string `json:"working"`
-	Failed  []string `json:"failed"`
-}
-
 type Error struct {
 	Code    string
 	Message string

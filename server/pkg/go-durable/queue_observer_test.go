@@ -31,7 +31,7 @@ func TestQueueCountObserverCoalescesByUIDInOrder(t *testing.T) {
 	})
 	cancel := w.ObserveQueueCounts(func(uid string, count int) {
 		// Acquires Worker.mu; callbacks must not run while holding it.
-		w.HuddleActivity()
+		w.LiveRunStatuses()
 		events <- queueCountEvent{uid, count}
 		if uid == "hold" {
 			<-unblock

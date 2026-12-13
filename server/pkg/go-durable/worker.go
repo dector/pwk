@@ -295,28 +295,18 @@ func (w *Worker) LiveState(id string) State {
 	return State{}
 }
 
-func (w *Worker) WorkingHuddles() []string {
-	return w.HuddleActivity().Working
-}
-
-// HuddleActivity reads live run states without activating any huddles.
-func (w *Worker) HuddleActivity() HuddleActivity {
-	activity := HuddleActivity{Working: []string{}, Failed: []string{}}
+// LiveRunStatuses snapshots published run statuses by conversation route ID
+// without starting the worker or activating any conversations.
+func (w *Worker) LiveRunStatuses() map[string]string {
+	statuses := make(map[string]string)
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if p := w.process; p != nil && !w.closed {
 		for id, s := range w.huddles {
-			if p.live[id] || p.active[id] != nil {
-				switch s.state.Status {
-				case "running":
-					activity.Working = append(activity.Working, id)
-				case "failed":
-					activity.Failed = append(activity.Failed, id)
-				}
+			if s.revision != 0 && (p.live[id] || p.active[id] != nil) {
+				statuses[id] = s.state.Status
 			}
 		}
 	}
-	w.mu.Unlock()
-	slices.Sort(activity.Working)
-	slices.Sort(activity.Failed)
-	return activity
+	return statuses
 }

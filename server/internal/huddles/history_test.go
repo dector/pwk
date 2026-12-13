@@ -63,7 +63,9 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 
 type workingTestEngine struct{ Engine }
 
-func (workingTestEngine) WorkingHuddles() []string { return []string{"running"} }
+func (workingTestEngine) LiveRunStatuses() map[string]string {
+	return map[string]string{"running": "running"}
+}
 
 func TestWorkingHuddlesEndpoint(t *testing.T) {
 	mux := http.NewServeMux()

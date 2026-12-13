@@ -10,10 +10,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
-
-	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 type handler struct {
@@ -214,10 +213,26 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, huddles)
 }
 
+func huddleRunLists(statuses map[string]string) (working, failed []string) {
+	working, failed = []string{}, []string{}
+	for uid, status := range statuses {
+		switch status {
+		case "running":
+			working = append(working, uid)
+		case "failed":
+			failed = append(failed, uid)
+		}
+	}
+	slices.Sort(working)
+	slices.Sort(failed)
+	return working, failed
+}
+
 func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Query().Get("attention") != "true" {
-		writeJSON(w, http.StatusOK, h.engine.WorkingHuddles())
+		working, _ := huddleRunLists(h.engine.LiveRunStatuses())
+		writeJSON(w, http.StatusOK, working)
 		return
 	}
 	attention, err := h.store.attentionHuddles(r.Context())
@@ -225,13 +240,15 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	working, failed := huddleRunLists(h.engine.LiveRunStatuses())
 	status := struct {
-		durable.HuddleActivity
+		Working            []string        `json:"working"`
+		Failed             []string        `json:"failed"`
 		Attention          []string        `json:"needs_attention"`
 		QueueCounts        *map[string]int `json:"queue_counts,omitempty"`
 		ChildCounts        *map[string]int `json:"child_counts,omitempty"`
 		ChildRunningCounts *map[string]int `json:"child_running_counts,omitempty"`
-	}{HuddleActivity: h.engine.HuddleActivity(), Attention: attention}
+	}{Working: working, Failed: failed, Attention: attention}
 	if r.URL.Query().Get("children") == "true" {
 		total, running, err := h.store.childCounts(r.Context(), status.Working)
 		if err != nil {

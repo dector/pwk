@@ -91,7 +91,7 @@ func (h *Chat) admitWorker(ctx context.Context, uid string, cmd chatCommand, sen
 		send(engineError(cmd.RequestID, err))
 		return false
 	}
-	if h.closed || h.workers[uid] != nil || slices.Contains(h.engine.WorkingHuddles(), uid) {
+	if h.closed || h.workers[uid] != nil || h.engine.LiveRunStatuses()[uid] == "running" {
 		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "busy", Message: "Huddle is busy"})
 		return false
 	}
