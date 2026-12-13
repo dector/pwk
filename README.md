@@ -117,16 +117,15 @@ files themselves stay live. Skills do not grant any additional tools.
 
 From the repository root, run `ror server`, then run `ror ui` in another
 terminal. The server task uses Bun to bundle the Pi Durable adapter and runs
-it inside the Go server with moejs. Bun is not a subprocess at runtime.
-The standard task uses `worker/.env` as a fallback for provider settings.
+it inside the Go server with moejs. The release binary includes the bundle
+and does not require Bun at runtime. The standard task uses `worker/.env` as
+a fallback for provider settings. The TUI connects to `http://localhost:10789`
+by default; set `SERVER_URL` to connect to another server.
 
 For an installed release, replace `pwkd` with the updated binary before
 restarting. Keep the same `DATABASE_PATH` and `ENGINE_DATA_DIR` to use your
-existing huddles and history.
-
-For Bun rollback, use `ror server:bun` from source or the separate
-`pwkd-bun-linux-amd64` release binary. Stop the active server first. Test
-rollback on an offline copy rather than sharing live storage.
+existing huddles and history. The Bun worker and its engine-selection settings
+are no longer supported.
 
 Open [the architecture diagram](docs/arch.html) in a browser to see what
 passes between the TUI, Go, Pi Durable, and the model provider.

@@ -10,8 +10,6 @@ import (
 	"github.com/dector/pwk/server/pkg/pidur"
 )
 
-const embedsMoeJS = false
-
 func newServerMoeWorker(ctx context.Context, dataDir string) (*pidur.Worker, error) {
 	bundle := os.Getenv("PWK_MOEJS_BUNDLE")
 	if bundle == "" {

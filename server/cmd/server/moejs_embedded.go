@@ -9,8 +9,6 @@ import (
 	"github.com/dector/pwk/server/pkg/pidur"
 )
 
-const embedsMoeJS = true
-
 //go:embed moejs-bin/guest.js
 var embeddedMoeJS string
 

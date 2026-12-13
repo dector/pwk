@@ -36,8 +36,7 @@ jobs:
           GOOS: linux
           GOARCH: amd64
         run: |
-          bash server/build-release.sh --moejs
-          bash server/build-release.sh --bun
+          bash server/build-release.sh
           go -C tui build -trimpath -tags feat.gitloom -o ../dist/pwk-linux-amd64 ./cmd/tui
 
       - name: Test server parity with the release guest and test TUI
@@ -49,8 +48,8 @@ jobs:
           go -C server test -count=1 -tags 'embedded_moejs purego' ./...
           go -C tui test -count=1 -tags feat.gitloom ./...
 
-      - name: Smoke-test standalone servers and offline rollback
-        run: bun --no-env-file scripts/smoke-rollback.ts
+      - name: Smoke-test the standalone server
+        run: bun --no-env-file scripts/smoke-release.ts
 
       - name: Publish latest prerelease
         shell: bash
@@ -58,7 +57,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
-          assets=(pwk-linux-amd64 pwkd-linux-amd64 pwkd-bun-linux-amd64)
+          assets=(pwk-linux-amd64 pwkd-linux-amd64)
 
           # A queued or rerun workflow may no longer be building the tip.
           trunk_tip=$(gh api "$repo/git/ref/heads/trunk" --jq .object.sha)

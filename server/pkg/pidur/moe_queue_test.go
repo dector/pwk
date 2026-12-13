@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -21,18 +20,6 @@ func TestMoeWorkerPromptQueue(t *testing.T) {
 	}
 	testWorkerPromptQueue(t, func(ctx context.Context, dir string) (*Worker, error) {
 		return NewMoeWorker(ctx, bundle, dir)
-	})
-}
-
-func TestBunWorkerPromptQueue(t *testing.T) {
-	if _, err := exec.LookPath("bun"); err != nil {
-		t.Skip("Bun is not installed")
-	}
-	if _, err := os.Stat("../../../worker/node_modules/@earendil-works/pi-durable"); err != nil {
-		t.Skip("install worker dependencies to run the Bun integration test")
-	}
-	testWorkerPromptQueue(t, func(ctx context.Context, dir string) (*Worker, error) {
-		return NewWorker(ctx, "", dir)
 	})
 }
 

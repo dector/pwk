@@ -3,7 +3,6 @@ package pidur
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,10 +25,7 @@ type Worker struct {
 	mu                 sync.Mutex
 	ctx                context.Context
 	cancel             context.CancelFunc
-	path, dataDir      string
-	embeddedWorker     []byte
-	runtimeRoot        string
-	runtimeDir         string
+	dataDir            string
 	process            *process
 	moe                *moeBackend
 	huddles            map[string]*huddleState
@@ -44,56 +40,7 @@ type Worker struct {
 	deliveringQueueCounts bool
 }
 
-func NewWorker(ctx context.Context, path, dataDir string) (*Worker, error) {
-	if path == "" {
-		var candidates []string
-		cwd, _ := os.Getwd()
-		for dir := cwd; dir != ""; dir = filepath.Dir(dir) {
-			candidates = append(candidates, filepath.Join(dir, "worker", "index.ts"))
-			if filepath.Dir(dir) == dir {
-				break
-			}
-		}
-		if exe, err := os.Executable(); err == nil {
-			dir := filepath.Dir(exe)
-			candidates = append(candidates, filepath.Join(dir, "worker", "index.ts"), filepath.Join(dir, "..", "worker", "index.ts"))
-		}
-		for _, candidate := range candidates {
-			if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-				path = candidate
-				break
-			}
-		}
-		// Discovery may precede worker installation; startup stays lazy.
-		if path == "" {
-			path = filepath.Join(cwd, "worker", "index.ts")
-		}
-	}
-	path, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	return newWorker(ctx, path, dataDir, nil, "")
-}
-
-// NewEmbeddedWorker launches a bundled worker executable without looking up Bun.
-// The executable must remain unchanged for the lifetime of the Worker.
-// An empty runtimeRoot uses the system temporary directory.
-func NewEmbeddedWorker(ctx context.Context, executable []byte, dataDir, runtimeRoot string) (*Worker, error) {
-	if len(executable) == 0 {
-		return nil, errors.New("embedded worker executable is empty")
-	}
-	if runtimeRoot == "" {
-		runtimeRoot = os.TempDir()
-	}
-	runtimeRoot, err := filepath.Abs(runtimeRoot)
-	if err != nil {
-		return nil, err
-	}
-	return newWorker(ctx, "", dataDir, executable, runtimeRoot)
-}
-
-func newWorker(ctx context.Context, path, dataDir string, executable []byte, runtimeRoot string) (*Worker, error) {
+func newWorker(ctx context.Context, dataDir string, backend *moeBackend) (*Worker, error) {
 	if dataDir == "" {
 		dataDir = ".pwk/engine"
 	}
@@ -106,8 +53,8 @@ func newWorker(ctx context.Context, path, dataDir string, executable []byte, run
 	}
 	childCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	w := &Worker{
-		ctx: childCtx, cancel: cancel, path: path, dataDir: dataDir,
-		embeddedWorker: executable, runtimeRoot: runtimeRoot, huddles: make(map[string]*huddleState),
+		ctx: childCtx, cancel: cancel, dataDir: dataDir,
+		moe: backend, huddles: make(map[string]*huddleState),
 	}
 	go func() {
 		select {

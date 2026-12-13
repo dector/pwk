@@ -1,23 +1,17 @@
-// Exercise the distributed executables, not the source workers. All state is synthetic.
+// Exercise the standalone release binary. All state is synthetic.
 import assert from "node:assert/strict";
-import { closeSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const headers = { "PWK-Protocol-Version": "1", "Content-Type": "application/json" };
-const prompt = "before rollback";
-const reply = "reply from the moejs turn";
-const nextPrompt = "after rollback";
-const nextReply = "reply from the Bun turn";
-let providerRequests = 0;
+const prompt = "smoke test prompt";
+const reply = "smoke test reply";
 let completions = 0;
-let providerEnabled = true;
 const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
-    providerRequests++;
-    if (!providerEnabled) return new Response("provider disabled", { status: 503 });
     const path = new URL(req.url).pathname;
     if (req.method === "GET" && path === "/v1/models") {
       return Response.json({ data: [{ id: "fixture", "ext-ruta": { supported_endpoints: ["/v1/chat/completions"] } }] });
@@ -25,12 +19,13 @@ const provider = Bun.serve({
     if (req.method === "POST" && path === "/v1/chat/completions") {
       const { messages } = await req.json();
       const turns = messages.filter((m) => m.role === "user" || m.role === "assistant").map((m) => m.content);
-      if (JSON.stringify(turns) !== JSON.stringify(completions === 0 ? [prompt] : [prompt, reply, nextPrompt])) {
+      if (JSON.stringify(turns) !== JSON.stringify([prompt])) {
         return new Response(`unexpected model context: ${JSON.stringify(turns)}`, { status: 400 });
       }
+      completions++;
       const chunk = {
         id: "chunk", model: "fixture", created: 1,
-        choices: [{ index: 0, delta: { role: "assistant", content: completions++ === 0 ? reply : nextReply }, finish_reason: "stop" }],
+        choices: [{ index: 0, delta: { role: "assistant", content: reply }, finish_reason: "stop" }],
       };
       return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream" } });
     }
@@ -45,11 +40,9 @@ async function json(url: string, method = "GET", body?: object) {
   return JSON.parse(text);
 }
 
-async function withServer(asset: string, engine: string, cwd: string, check: (url: string, runtime: string) => Promise<void>) {
-  const runtime = join(cwd, "runtime");
-  mkdirSync(runtime);
+async function withServer(cwd: string, check: (url: string) => Promise<void>) {
   const binary = join(cwd, "pwkd");
-  cpSync(resolve("dist", asset), binary);
+  cpSync(resolve("dist", "pwkd-linux-amd64"), binary);
   const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
   const port = reservation.port!;
   await reservation.stop(true);
@@ -58,7 +51,7 @@ async function withServer(asset: string, engine: string, cwd: string, check: (ur
   const proc = Bun.spawn([binary], {
     cwd, stdout: fd, stderr: fd,
     env: {
-      HOME: cwd, PATH: "", PORT: String(port), PWK_WORKER_RUNTIME_DIR: runtime,
+      HOME: cwd, PATH: "", PORT: String(port),
       PWK_MODEL: "fixture", PWK_PROVIDER_API_KEY: "fake-only",
       PWK_PROVIDER_BASE_URL: new URL("/v1", provider.url).href,
     },
@@ -69,21 +62,19 @@ async function withServer(asset: string, engine: string, cwd: string, check: (ur
       const url = `http://127.0.0.1:${port}`;
       const deadline = Date.now() + 10_000;
       while (true) {
-        assert.equal(proc.exitCode, null, `${asset} exited before readiness`);
+        assert.equal(proc.exitCode, null, `pwkd exited before readiness`);
         const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(500) }).catch(() => null);
         if (res?.ok && (await res.json()).status === "ok") break;
-        assert.ok(Date.now() < deadline, `${asset} did not become ready`);
+        assert.ok(Date.now() < deadline, `pwkd did not become ready`);
         await Bun.sleep(100);
       }
-      assert.match(readFileSync(log, "utf8"), new RegExp(`engine=${engine}\\b`));
-      await check(url, runtime);
+      await check(url);
     } finally {
       proc.kill("SIGTERM");
       const force = setTimeout(() => proc.kill("SIGKILL"), 35_000);
       try { await proc.exited; } finally { clearTimeout(force); }
     }
-    assert.equal(proc.exitCode, 0, `${asset} did not shut down cleanly`);
-    assert.deepEqual(readdirSync(runtime), [], `${asset} left an extracted worker behind`);
+    assert.equal(proc.exitCode, 0, `pwkd did not shut down cleanly`);
   } catch (error) {
     console.error(readFileSync(log, "utf8"));
     throw error;
@@ -135,38 +126,17 @@ async function turn(url: string, uid: string, content: string, expected: string[
   }
 }
 
-const scratch = mkdtempSync(join(tmpdir(), "pwk-rollback-"));
+const scratch = mkdtempSync(join(tmpdir(), "pwk-release-"));
 try {
   const workspace = join(scratch, "workspace");
-  const source = join(scratch, "moejs");
-  const rollback = join(scratch, "bun");
-  for (const dir of [workspace, source, rollback]) mkdirSync(dir);
-  let uid: string;
-  await withServer("pwkd-linux-amd64", "moejs", source, async (url) => {
+  mkdirSync(workspace);
+  await withServer(scratch, async (url) => {
     const huddle = await json(`${url}/huddles`, "POST", { cwd: workspace, preset: "bare" });
     assert.ok(huddle.uid);
-    uid = huddle.uid;
-    await turn(url, uid, prompt, [prompt, reply]);
+    await turn(url, huddle.uid, prompt, [prompt, reply]);
   });
   assert.equal(completions, 1);
-
-  // Copy both stores only after shutdown; keep using the same synthetic workspace.
-  cpSync(join(source, "pwk.db"), join(rollback, "pwk.db"));
-  cpSync(join(source, ".pwk", "engine"), join(rollback, ".pwk", "engine"), { recursive: true });
-  providerEnabled = false;
-  const before = providerRequests;
-  await withServer("pwkd-bun-linux-amd64", "bun", rollback, async (url, runtime) => {
-    const history = await json(`${url}/huddles/${uid}/history-preview`);
-    assert.equal(history.first?.text, prompt);
-    assert.equal(history.last?.text, reply);
-    assert.equal(providerRequests, before, "offline history contacted the provider");
-    assert.ok(readdirSync(runtime).some((name) => name.startsWith("pwk-worker-")), "embedded Bun worker did not launch");
-
-    providerEnabled = true;
-    await turn(url, uid, nextPrompt, [prompt, reply, nextPrompt, nextReply]);
-  });
-  assert.equal(completions, 2);
-  console.log("Release smoke passed: moejs turn, offline history on a copy, and resumed Bun turn (empty PATH).");
+  console.log("Release smoke passed: standalone server completed a turn with an empty PATH.");
 } finally {
   await provider.stop(true);
   rmSync(scratch, { recursive: true, force: true });

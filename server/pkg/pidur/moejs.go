@@ -74,11 +74,11 @@ globalThis.crypto = {
 // reuse Bun storage after the old server has been stopped.
 func NewMoeWorker(ctx context.Context, bundlePath, dataDir string) (*Worker, error) {
 	if bundlePath == "" {
-		return nil, errors.New("PWK_MOEJS_BUNDLE is required when PWK_ENGINE=moejs (see ror server:2)")
+		return nil, errors.New("moejs bundle path is required")
 	}
 	source, err := os.ReadFile(bundlePath)
 	if err != nil {
-		return nil, fmt.Errorf("read moejs bundle (run ror server:2): %w", err)
+		return nil, fmt.Errorf("read moejs bundle: %w", err)
 	}
 	return NewEmbeddedMoeWorker(ctx, string(source), dataDir)
 }
@@ -117,12 +117,10 @@ func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string) (*Worker,
 	if err != nil {
 		return nil, err
 	}
-	w, err := newWorker(ctx, "", dataDir, nil, "")
-	if err != nil {
-		return nil, err
-	}
-	w.moe = &moeBackend{mod: mod, base: base, defaultBase: strings.TrimRight(baseURL, "/"), model: os.Getenv("PWK_MODEL"), apiKey: os.Getenv("PWK_PROVIDER_API_KEY")}
-	return w, nil
+	return newWorker(ctx, dataDir, &moeBackend{
+		mod: mod, base: base, defaultBase: strings.TrimRight(baseURL, "/"),
+		model: os.Getenv("PWK_MODEL"), apiKey: os.Getenv("PWK_PROVIDER_API_KEY"),
+	})
 }
 
 var errMoeBaseURL = errors.New("provider base URL must be an HTTP(S) URL without credentials, query, fragment, or unsupported path escapes")

@@ -18,14 +18,13 @@
   <h1>PWK runtime architecture</h1>
   <p>The TUI is a separate client. The Go server and Pi Durable run inside the
     same <code>pwkd</code> process. Bun builds the embedded JavaScript bundle;
-    it does not run as a subprocess in the default engine.</p>
+    the server does not need Bun at runtime.</p>
 
   <h2>1. TUI ↔ Go server</h2>
   <pre>TUI                                  Go server
  ├── HTTP requests ──────────────────► huddle details and history
  ├── WebSocket JSON commands ────────► submit, interrupt, queue actions
  ◄── WebSocket JSON updates ────────── chat state, replies, errors</pre>
-  <p>The client API is the same with either engine.</p>
 
   <h2>2. Go server ↔ embedded JavaScript</h2>
   <pre>Inside the pwkd process
@@ -65,13 +64,6 @@ Go worker                             moejs → JS adapter → Pi Durable
     provides database access, filesystem and shell operations, and HTTP
     access to configured provider endpoints.</p>
 
-  <h2>4. Bun rollback</h2>
-  <pre>Go server                           separate Bun worker process
- ├── stdin: newline-delimited JSON ─► commands
- ◄── stdout: newline-delimited JSON ─ replies and events</pre>
-  <p>The rollback path still uses subprocess framing. Stop the active server
-    before reusing its storage with another engine. Use an offline copy to
-    test rollback.</p>
 </main>
 </body>
 </html>
