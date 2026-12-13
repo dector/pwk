@@ -34,14 +34,13 @@ type moeBackend struct {
 }
 
 type moeProcess struct {
-	loop               *eventloop.Loop
-	dispatch, shutdown moejs.Value
-	direct             map[string]moejs.Value
-	ctx                context.Context
-	cancel             context.CancelFunc
-	dataDir            string
-	databases          map[string]moeDatabase // event loop owns the connections until stopped
-	stopped            chan struct{}
+	loop           *eventloop.Loop
+	call, shutdown moejs.Value
+	ctx            context.Context
+	cancel         context.CancelFunc
+	dataDir        string
+	databases      map[string]moeDatabase // event loop owns the connections until stopped
+	stopped        chan struct{}
 }
 
 const moeBoot = `
@@ -416,19 +415,11 @@ func (w *Worker) startMoeLocked() (*process, error) {
 			return err
 		}
 		var ok bool
-		if m.dispatch, ok = rt.Export("dispatch"); !ok {
-			return errors.New("moejs bundle has no dispatch export")
+		if m.call, ok = rt.Export("call"); !ok || !m.call.IsObject() || !m.call.AsObject().IsCallable() {
+			return errors.New("moejs bundle has no callable call export")
 		}
-		if m.shutdown, ok = rt.Export("shutdown"); !ok {
-			return errors.New("moejs bundle has no shutdown export")
-		}
-		m.direct = make(map[string]moejs.Value, 3)
-		for _, name := range []string{"preview", "submit", "interrupt"} {
-			fn, ok := rt.Export(name)
-			if !ok || !fn.IsObject() || !fn.AsObject().IsCallable() {
-				return fmt.Errorf("moejs bundle has no callable %s export", name)
-			}
-			m.direct[name] = fn
+		if m.shutdown, ok = rt.Export("shutdown"); !ok || !m.shutdown.IsObject() || !m.shutdown.AsObject().IsCallable() {
+			return errors.New("moejs bundle has no callable shutdown export")
 		}
 		return nil
 	}
@@ -478,15 +469,9 @@ func (w *Worker) sendMoe(p *process, frame commandFrame) error {
 	m := p.moe
 	executed := make(chan error, 1)
 	if !m.loop.RunOnLoop(func(rt *moejs.Runtime) {
-		fn, direct := m.direct[frame.method]
-		if !direct {
-			_, err := rt.CallFunction(m.dispatch, moejs.Undefined(), moejs.String(string(frame.data)))
-			executed <- err
-			return
-		}
 		raw, err := rt.ParseJSON(frame.data)
 		if err == nil {
-			_, err = rt.CallFunction(fn, moejs.Undefined(), raw, w.moeCompletion(rt, p, frame.id))
+			_, err = rt.CallFunction(m.call, moejs.Undefined(), raw, w.moeCompletion(rt, p, frame.id))
 		}
 		executed <- err
 	}) {

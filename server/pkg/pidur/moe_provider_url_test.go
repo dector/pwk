@@ -119,14 +119,9 @@ async function run(c) {
   await allowed(c.recoveryConfigs.recover.base_url);
   return {};
 }
-function call(c, complete) {
+export function call(c, complete) {
   run(c).then(result => complete({ ok: true, ...result }),
     error => complete({ ok: false, code: "engine_error", error: String(error) }));
-}
-export { call as preview, call as submit, call as interrupt };
-export function dispatch(data) {
-  const c = JSON.parse(data);
-  call(c, result => hostEmit(JSON.stringify({ id: c.id, ...result })));
 }
 export function shutdown() { hostClosed(); }
 `, otherJSON)

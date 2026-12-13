@@ -4,7 +4,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { AgentDoc, GenerationTask, Harness, InboxDoc, LiveDoc, createRegistry, defineDoc } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
-import { dispatch, shutdown } from "./index.js";
+import { call, shutdown } from "./index.js";
 import { database, workspaceStore } from "./sqlite.js";
 
 const base = { provider: "pwk", model: "fixture", base_url: "https://provider.invalid/v1",
@@ -12,16 +12,11 @@ const base = { provider: "pwk", model: "fixture", base_url: "https://provider.in
 const config = digit => ({ ...base, directory_key: `dir-${digit.repeat(64)}` });
 const bindings = defineDoc({ kind: "pwk.huddles", version: 1, scope: "session", initial: () => ({ ids: {} }),
   checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 32 });
-const stores = new Map(), replies = new Map(), states = new Map(), requests = [], fatals = [];
+const stores = new Map(), states = new Map(), requests = [], fatals = [];
 let sequence = 0, closed, denyDiscovery = false;
-const frames = (method, huddleId, fields) => {
-  const id = String(++sequence);
-  return new Promise(resolve => {
-    replies.set(id, resolve);
-    dispatch(JSON.stringify({ id, method, huddleId, ...fields }));
-  });
-};
-const command = (method, huddleId, config, fields) => frames(method, huddleId, { config, ...fields });
+const invoke = (method, huddleId, fields) =>
+  new Promise(resolve => call({ id: String(++sequence), method, huddleId, ...fields }, resolve));
+const command = (method, huddleId, config, fields) => invoke(method, huddleId, { config, ...fields });
 const globals = {
   // Retain only in-memory stores across guest close/open, as on restart.
   hostSQL(store, op, query, json) {
@@ -39,8 +34,6 @@ const globals = {
   hostEmit(line) {
     const frame = JSON.parse(line);
     if (frame.event === "state") states.set(frame.huddleId, frame.state);
-    replies.get(frame.id)?.(frame);
-    replies.delete(frame.id);
   },
   hostFatal: message => fatals.push(message),
   hostClosed: () => closed(),
@@ -110,7 +103,7 @@ test("worker toggle skips discovery and rejects mismatched mutation configs", as
     const db = stores.get(storeFor(cfg));
     expect(db.query("SELECT * FROM submissions").all()).toEqual([]);
     // Queue commands continue using workspace routing, not agent config.
-    expect(await frames("prompt_queue", id, { workspaceKey: cfg.directory_key })).toMatchObject({ ok: true });
+    expect(await invoke("prompt_queue", id, { workspaceKey: cfg.directory_key })).toMatchObject({ ok: true });
     expect(await command("release", id, enabled)).toMatchObject({ ok: true });
     const storage = await SqliteStorage.open(database(storeFor(cfg), false));
     try {
@@ -204,7 +197,7 @@ test("cold fork and replay leave running tasks, queued work and recovery untouch
   expect(requests.length).toBe(count);
   expect(states.has(source)).toBe(false);
   expect(states.has(destinationId)).toBe(false);
-  const history = await frames("shared_transcript", destinationId, { workspaceKey: cfg.directory_key });
+  const history = await invoke("shared_transcript", destinationId, { workspaceKey: cfg.directory_key });
   expect(history.transcript.map(entry => entry.text)).toEqual(["earlier prompt", "completed reply"]);
   const storage = await SqliteStorage.open(database(storeFor(cfg), false));
   try {

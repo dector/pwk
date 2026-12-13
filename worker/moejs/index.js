@@ -641,11 +641,11 @@ function errorReply(error) {
   return { ok: false, code, error: safeError(error) };
 }
 
-function runCommand(raw, complete, method) {
+export function call(raw, complete) {
   let command;
   try {
     if (closing) throw new CommandError("worker_unavailable", "Engine is closing");
-    command = parse(method === undefined ? raw : { ...raw, method });
+    command = parse(raw);
     // Interrupt may hold the parent's lane while the tool waits for this reply.
     if (command.method === "delegation_result") {
       delegation.complete(command.huddleId, command.requestId, command.delegation);
@@ -660,39 +660,17 @@ function runCommand(raw, complete, method) {
   inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : command.huddleId, () => {
     const run = async () => {
       let reply;
-      try { reply = { ok: true, ...await execute(command) }; }
-      catch (error) { reply = errorReply(error); }
+      try {
+        reply = { ok: true, ...await execute(command) };
+        // Preserve the legacy UTF-8 frame bound, including the ID and newline.
+        if (command.method === "tool_result" && Buffer.byteLength(JSON.stringify({ id: command.id, ...reply })) + 1 > MAX_FRAME) {
+          throw new CommandError("result_too_large", "Tool result exceeds the worker response limit");
+        }
+      } catch (error) { reply = errorReply(error); }
       complete(reply);
     };
     return sharedLane ? inLane(workspaceLanes, route, run) : run();
   }).then(() => { pending--; }, () => hostFatal("could not send engine reply"));
-}
-
-export function dispatch(frame) {
-  const raw = JSON.parse(frame);
-  runCommand(raw, reply => {
-    if (!reply.ok) { emit({ id: raw.id, ...reply }); return; }
-    try {
-      const line = JSON.stringify({ id: raw.id, ...reply });
-      // Match Bun's UTF-8 limit including its newline. hostEmit is synchronous.
-      if (raw.method === "tool_result" && Buffer.byteLength(line) + 1 > MAX_FRAME) {
-        throw new CommandError("result_too_large", "Tool result exceeds the worker response limit");
-      }
-      hostEmit(line);
-    } catch (error) { emit({ id: raw.id, ...errorReply(error) }); }
-  });
-}
-
-export function preview(raw, complete) {
-  runCommand(raw, complete, "preview");
-}
-
-export function submit(raw, complete) {
-  runCommand(raw, complete, "submit");
-}
-
-export function interrupt(raw, complete) {
-  runCommand(raw, complete, "interrupt");
 }
 
 export function shutdown() {

@@ -72,7 +72,7 @@ type reply struct {
 }
 type commandFrame struct {
 	data          []byte
-	id, method    string   // Go-owned metadata for embedded calls
+	id            string   // Go-owned completion ID for embedded calls
 	providerBases []string // authorized by the Go caller, never read from guest frames
 }
 
@@ -344,12 +344,13 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 	if err != nil {
 		return reply{}, err
 	}
+	// The command limit counts JSON bytes, not the subprocess newline.
 	if len(data) > 8<<20 {
 		return reply{}, &Error{"configuration", "worker command exceeds the 8 MiB protocol limit"}
 	}
-	frame := commandFrame{data: append(data, '\n')}
+	frame := commandFrame{data: data}
 	if p.moe != nil {
-		frame.id, frame.method = c.ID, c.Method
+		frame.id = c.ID
 		// The server supplies configs from its own defaults or huddle store;
 		// neither HTTP nor WebSocket clients can set base_url. Recovery IDs
 		// from the guest are resolved against that store by Go.
@@ -371,6 +372,8 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 				return reply{}, err
 			}
 		}
+	} else {
+		frame.data = append(data, '\n')
 	}
 	select {
 	case p.writes <- frame:
