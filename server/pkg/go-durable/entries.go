@@ -27,17 +27,28 @@ type EntryQuery struct {
 }
 
 // EntryCursor is an opaque continuation for the same scan. Pass it back unchanged.
-type EntryCursor = json.RawMessage
+// A zero cursor starts a scan or indicates that there are no more results.
+// Cursors are for in-process pagination and are not serialized with EntryPage.
+type EntryCursor struct {
+	token string
+}
+
+func (c EntryCursor) IsZero() bool { return c.token == "" }
 
 type EntryPage struct {
 	Items []EntryRecord `json:"items"`
-	Next  EntryCursor   `json:"next,omitempty"`
+	Next  EntryCursor   `json:"-"`
 }
 
 type entryScan struct {
-	Query  EntryQuery  `json:"query"`
-	Limit  int         `json:"limit"`
-	Cursor EntryCursor `json:"cursor,omitempty"`
+	Query  EntryQuery      `json:"query"`
+	Limit  int             `json:"limit"`
+	Cursor json.RawMessage `json:"cursor,omitempty"`
+}
+
+type entryScanPage struct {
+	Items []EntryRecord   `json:"items"`
+	Next  json.RawMessage `json:"next,omitempty"`
 }
 
 // ScanEntries reads committed entries in the saved huddle route without
@@ -52,7 +63,7 @@ func (w *Worker) ScanEntries(ctx context.Context, id, workspaceKey string, query
 	}
 	r, err := w.call(ctx, p, command{
 		Method: "scan_entries", HuddleID: id, WorkspaceKey: workspaceKey,
-		EntryScan: &entryScan{Query: query, Limit: limit, Cursor: cursor},
+		EntryScan: &entryScan{Query: query, Limit: limit, Cursor: json.RawMessage(cursor.token)},
 	})
 	if err != nil {
 		return EntryPage{}, err
@@ -60,5 +71,5 @@ func (w *Worker) ScanEntries(ctx context.Context, id, workspaceKey string, query
 	if r.EntryPage == nil {
 		return EntryPage{}, &Error{"engine_error", "worker returned no entry page"}
 	}
-	return *r.EntryPage, nil
+	return EntryPage{Items: r.EntryPage.Items, Next: EntryCursor{token: string(r.EntryPage.Next)}}, nil
 }

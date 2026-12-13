@@ -70,7 +70,7 @@ func committedHistoryPreview(ctx context.Context, reader committedHistoryReader,
 					return entry.ID, excerpt, nil
 				}
 			}
-			if len(page.Next) == 0 {
+			if page.Next.IsZero() {
 				return 0, nil, nil
 			}
 			cursor = page.Next

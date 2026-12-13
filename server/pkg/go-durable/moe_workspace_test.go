@@ -167,7 +167,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	w := newWorker()
 	checkHistory := func(id, route, text string) {
 		t.Helper()
-		page, err := w.ScanEntries(ctx, id, route, EntryQuery{Order: "ascending"}, 16, nil)
+		page, err := w.ScanEntries(ctx, id, route, EntryQuery{Order: "ascending"}, 16, EntryCursor{})
 		if err != nil || (text == "") != (len(page.Items) == 0) {
 			t.Fatalf("committed entries %s: %+v %v", id, page, err)
 		}

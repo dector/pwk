@@ -50,7 +50,7 @@ type reply struct {
 	State           State           `json:"state"`
 	Config          *Config         `json:"config"`
 	ToolResult      *ToolResult     `json:"toolResult"`
-	EntryPage       *EntryPage      `json:"entryPage"`
+	EntryPage       *entryScanPage  `json:"entryPage"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
 	Queue           *QueueSummary   `json:"queue"`
 	QueueCount      *int            `json:"queueCount"`
