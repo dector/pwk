@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	basicModel     = "sol"
+	basicModel     = "sol-6.2+auto"
 	basicReasoning = "medium"
 )
 

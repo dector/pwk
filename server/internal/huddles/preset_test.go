@@ -64,7 +64,7 @@ func TestTogglePreviewPreset(t *testing.T) {
 		t.Fatalf("initial preset = %q", preset)
 	}
 	basic := bare
-	basic.Mode, basic.Model, basic.ThinkingLevel = "normal", "sol", "medium"
+	basic.Mode, basic.Model, basic.ThinkingLevel = "normal", "sol-6.2+auto", "medium"
 	basic.Tools = []string{"read", "bash", "edit", "write"}
 	assertPreset := func(saved Huddle, label string, config durable.Config) {
 		t.Helper()
