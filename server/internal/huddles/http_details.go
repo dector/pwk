@@ -29,17 +29,11 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	var preview durable.HistoryPreview
-	var state durable.State
-	if huddle.Config != nil && huddle.Config.WorkspaceKey() != "" {
-		if engine, ok := h.engine.(projectHistoryEngine); ok {
-			preview, state, err = engine.HistoryPreviewForProject(ctx, huddle.UID, huddle.Config.WorkspaceKey())
-		} else {
-			err = &durable.Error{Code: "configuration", Message: "engine does not support project history"}
-		}
-	} else {
-		preview, state, err = h.engine.HistoryPreview(ctx, huddle.UID)
+	var workspaceKey string
+	if huddle.Config != nil {
+		workspaceKey = huddle.Config.WorkspaceKey()
 	}
+	preview, err := readHistoryPreview(ctx, h.engine, huddle.UID, workspaceKey)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -51,7 +45,7 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, historyWithActivity(preview, state))
+	writeJSON(w, http.StatusOK, preview)
 }
 
 func (h *handler) gitStats(w http.ResponseWriter, r *http.Request) {

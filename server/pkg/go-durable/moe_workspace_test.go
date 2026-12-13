@@ -2,6 +2,7 @@ package durable
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -166,9 +167,15 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	w := newWorker()
 	checkHistory := func(id, route, text string) {
 		t.Helper()
-		preview, _, err := w.HistoryPreviewForProject(ctx, id, route)
-		if err != nil || preview.HasMessages == nil || *preview.HasMessages != (text != "") || (text != "" && (preview.First == nil || preview.First.Text != text)) {
-			t.Fatalf("preview %s: %+v %v", id, preview, err)
+		page, err := w.ScanEntries(ctx, id, route, EntryQuery{Order: "ascending"}, 16, nil)
+		if err != nil || (text == "") != (len(page.Items) == 0) {
+			t.Fatalf("committed entries %s: %+v %v", id, page, err)
+		}
+		if text != "" {
+			var messages []struct{ Content string }
+			if err := json.Unmarshal(page.Items[0].Model, &messages); err != nil || len(messages) == 0 || messages[0].Content != text {
+				t.Fatalf("committed content %s: %+v %v", id, messages, err)
+			}
 		}
 		entries, err := w.SharedTranscript(ctx, id, route)
 		if err != nil || (text == "" && len(entries) != 0) || (text != "" && (len(entries) == 0 || entries[0].Text != text)) {

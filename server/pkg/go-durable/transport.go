@@ -25,6 +25,7 @@ type command struct {
 	Role            string              `json:"role,omitempty"`
 	DestinationID   string              `json:"destinationId,omitempty"`
 	Private         bool                `json:"private,omitempty"`
+	EntryScan       *entryScan          `json:"entryScan,omitempty"`
 	WorkspaceKey    string              `json:"workspaceKey,omitempty"`
 	QueueProjects   map[string][]string `json:"queueProjects,omitempty"`
 	QueueOffset     *int                `json:"queueOffset,omitempty"`
@@ -48,6 +49,7 @@ type reply struct {
 	State           State           `json:"state"`
 	Config          *Config         `json:"config"`
 	ToolResult      *ToolResult     `json:"toolResult"`
+	EntryPage       *EntryPage      `json:"entryPage"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
 	Queue           *QueueSummary   `json:"queue"`
 	QueueCount      *int            `json:"queueCount"`

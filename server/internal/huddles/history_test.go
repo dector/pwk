@@ -15,10 +15,14 @@ type historyTestEngine struct {
 	requested string
 }
 
-func (e *historyTestEngine) HistoryPreview(_ context.Context, uid string) (durable.HistoryPreview, durable.State, error) {
+func (e *historyTestEngine) ScanEntries(_ context.Context, uid, _ string, _ durable.EntryQuery, _ int, _ durable.EntryCursor) (durable.EntryPage, error) {
 	e.requested = uid
-	return durable.HistoryPreview{First: &durable.HistoryExcerpt{Role: "user", Text: "First prompt"}}, durable.State{}, nil
+	return durable.EntryPage{Items: []durable.EntryRecord{{ID: 1, Kind: "pi.user",
+		Model: json.RawMessage(`[{"role":"user","content":" First\n prompt "}]`),
+	}}}, nil
 }
+
+func (*historyTestEngine) LiveState(string) durable.State { return durable.State{} }
 
 func TestHistoryPreviewEndpoint(t *testing.T) {
 	ctx := t.Context()

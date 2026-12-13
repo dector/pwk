@@ -547,6 +547,14 @@ async function execute(command) {
   }
   if (method === "queue_counts") return { queueCounts: await queueCounts(command.queueProjects) };
   if (method === "history_preview") return { historyPreview: await read(id, command.workspaceKey, historyPreviewWithMessagePresence, { hasMessages: false }) };
+  if (method === "scan_entries") {
+    const { query, limit, cursor } = command.entryScan;
+    const entryPage = await read(id, command.workspaceKey, async (storage, conversationId) =>
+      await storage.conversation(conversationId, context)
+        ? storage.scanEntries({ ...query, conversationId }, limit, cursor, context)
+        : { items: [] }, { items: [] });
+    return { entryPage };
+  }
   if (method === "shared_transcript") return { transcript: await read(id, command.workspaceKey, sharedTranscript, []) };
   if (method === "tool_result") return { toolResult: await readToolResult(command) };
   if (method === "fork") return { forkDraft: await createFork(command) };
@@ -658,7 +666,7 @@ export function call(raw, complete) {
   if (command.method === "delegation_result") { complete({ ok: true }); return; }
 
   pending++;
-  const readsHistory = command.method === "history_preview" || command.method === "shared_transcript";
+  const readsHistory = command.method === "history_preview" || command.method === "scan_entries" || command.method === "shared_transcript";
   const route = readsHistory ? command.workspaceKey : command.config && workspaceKey(command.config);
   const sharedLane = route && (readsHistory || command.method === "tool_result" || command.method === "activate" || command.method === "release" || command.method === "fork");
   inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : command.huddleId, () => {
@@ -669,6 +677,9 @@ export function call(raw, complete) {
         // Reject oversized results before passing them to the host decoder.
         if (command.method === "tool_result" && Buffer.byteLength(JSON.stringify(reply)) > MAX_REPLY_BYTES) {
           throw new CommandError("result_too_large", "Tool result exceeds the worker response limit");
+        }
+        if (command.method === "scan_entries" && Buffer.byteLength(JSON.stringify(reply)) > MAX_REPLY_BYTES) {
+          throw new CommandError("entry_page_too_large", "Entry page exceeds the worker response limit");
         }
       } catch (error) { reply = errorReply(error); }
       complete(reply);

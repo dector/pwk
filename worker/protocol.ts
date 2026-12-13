@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import type { EntryId } from "@earendil-works/pi-durable";
+import type { Cursor, EntryId, EntryQuery } from "@earendil-works/pi-durable";
 import { isTone, type Tone } from "./tone.ts";
 import { providerId, thinkingLevels } from "./provider.ts";
 
@@ -23,7 +23,7 @@ export type Config = {
   thinking_level: ModelThinkingLevel;
 };
 export type Command = {
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "scan_entries" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
   private?: boolean;
   huddleId: string;
   cwd?: string;
@@ -37,6 +37,7 @@ export type Command = {
   role?: "user" | "assistant";
   destinationId?: string;
   workspaceKey?: string;
+  entryScan?: { query: Omit<EntryQuery, "conversationId">; limit: number; cursor?: Cursor };
   queueProjects?: Record<string, string[]>;
   queueOffset?: number;
   queueItemId?: string;
@@ -129,17 +130,28 @@ export function parse(input: unknown): Command {
         (result.childUid !== undefined && !validHuddleId(result.childUid))) throw new CommandError("invalid_request", "Invalid delegation result");
     return value as Command;
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "continue" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "shared_transcript" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "continue" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "scan_entries" && value.method !== "shared_transcript" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
   if (value.method === "preview") {
     if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
-  } else if (value.method === "history_preview" || value.method === "shared_transcript" || value.method === "prompt_queue") {
+  } else if (value.method === "history_preview" || value.method === "scan_entries" || value.method === "shared_transcript" || value.method === "prompt_queue") {
     validateWorkspaceKey(value.workspaceKey);
   } else {
     value.config = parseConfig(value.config);
+  }
+  if (value.method === "scan_entries") {
+    const scan = value.entryScan as Command["entryScan"];
+    if (!scan || !Number.isSafeInteger(scan.limit) || scan.limit < 1 || scan.limit >= Number.MAX_SAFE_INTEGER ||
+        !scan.query || typeof scan.query !== "object" || Array.isArray(scan.query) ||
+        Object.keys(scan.query).some(key => key !== "order" && key !== "minEntryId" && key !== "maxEntryId") ||
+        (scan.query.order !== undefined && scan.query.order !== "ascending" && scan.query.order !== "descending") ||
+        [scan.query.minEntryId, scan.query.maxEntryId].some(id => id !== undefined && (!Number.isSafeInteger(id) || id < 1)) ||
+        (scan.cursor !== undefined && (!scan.cursor || typeof scan.cursor !== "object" || Array.isArray(scan.cursor)))) {
+      throw new CommandError("invalid_request", "Invalid committed entry scan");
+    }
   }
   if (value.method === "continue" && (typeof value.failureId !== "string" || !value.failureId || value.failureId.length > 256 ||
       typeof value.requestId !== "string" || value.content !== undefined)) {

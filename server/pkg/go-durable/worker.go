@@ -294,14 +294,19 @@ func (w *Worker) HistoryPreviewForProject(ctx context.Context, id, workspaceKey 
 		return HistoryPreview{}, State{}, &Error{"engine_error", "worker returned no history preview"}
 	}
 
-	// Published states are replaced, not edited in place.
+	return *r.HistoryPreview, w.LiveState(id), nil
+}
+
+// LiveState returns a read-only snapshot without starting the worker or
+// activating the huddle. It returns the zero state when the huddle is not live.
+func (w *Worker) LiveState(id string) State {
 	w.mu.Lock()
-	var state State
+	defer w.mu.Unlock()
+	// Published states are replaced, not edited in place.
 	if p, s := w.process, w.huddles[id]; p != nil && (p.live[id] || p.active[id] != nil) && s != nil {
-		state = s.state
+		return s.state
 	}
-	w.mu.Unlock()
-	return *r.HistoryPreview, state, nil
+	return State{}
 }
 
 func (w *Worker) WorkingHuddles() []string {
