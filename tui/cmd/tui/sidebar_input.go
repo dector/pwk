@@ -100,7 +100,7 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 	room, composer := m.chatLayout()
 	sidebarVisible := m.sidebarVisible(room)
 	footer, _ := m.chatSidebarFooter(room, composer, sidebarVisible)
-	x := m.chatViewport().width - width + (width-len(sidebarButton))/2
+	x := m.width - width + (width-len(sidebarButton))/2
 	if sidebarVisible && msg.Y == footer.buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
 		c.sidebarDialog = true
 	}

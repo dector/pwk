@@ -56,7 +56,7 @@ func (m model) moveWrappedDraftCursor(delta int) {
 		return
 	}
 	current, target := v.lines[v.cursorRow], v.lines[index]
-	column := min(v.wrapWidth(m.chatViewport().width), ansi.StringWidth(v.lineMarker(current)+current.text[:v.cursorColumn])) - ansi.StringWidth(v.lineMarker(target))
+	column := min(v.wrapWidth(m.width), ansi.StringWidth(v.lineMarker(current)+current.text[:v.cursorColumn])) - ansi.StringWidth(v.lineMarker(target))
 	continues := v.rowContinues(index)
 	offset := 0
 	for offset < len(target.text) {

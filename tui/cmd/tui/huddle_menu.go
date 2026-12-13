@@ -28,6 +28,7 @@ const (
 	historyMenuGo
 	historyMenuHuddle
 	historyMenuArchive
+	historyMenuView
 )
 
 type huddleMenuAction int
@@ -40,6 +41,8 @@ const (
 	toggleBlackoutAction
 	openSubHuddlesAction
 	openGitloomAction
+	openViewAction
+	toggleFocusViewAction
 )
 
 type huddleMenuItem struct {
@@ -57,12 +60,14 @@ func (m model) huddleMenuItems() []huddleMenuItem {
 		return items
 	case historyMenuHuddle:
 		return m.historyHuddleActions()
+	case historyMenuView:
+		return []huddleMenuItem{{"Focus", "f", toggleFocusViewAction}}
 	}
 	items := []huddleMenuItem{{"Go", "g", openGoAction}}
 	if len(m.historyHuddleActions()) > 0 {
 		items = append(items, huddleMenuItem{"Huddle", "h", openHuddleMenuAction})
 	}
-	return items
+	return append(items, huddleMenuItem{"View", "v", openViewAction})
 }
 
 func (m model) historyHuddleActions() []huddleMenuItem {
@@ -101,7 +106,7 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch m.menuLevel {
 		case historyMenuArchive:
 			m.menuIndex, m.menuLevel = 0, historyMenuHuddle
-		case historyMenuHuddle, historyMenuGo:
+		case historyMenuHuddle, historyMenuGo, historyMenuView:
 			m.menuIndex, m.menuLevel = 0, historyMenuRoot
 		default:
 			m.closeHuddleMenu()
@@ -160,6 +165,12 @@ func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd
 		m.menuIndex, m.menuLevel = 0, historyMenuGo
 	case openHuddleMenuAction:
 		m.menuIndex, m.menuLevel = 0, historyMenuHuddle
+	case openViewAction:
+		m.menuIndex, m.menuLevel = 0, historyMenuView
+	case toggleFocusViewAction:
+		m.closeHuddleMenu()
+		cmd := m.toggleFocusView()
+		return m, cmd
 	case toggleBlackoutAction:
 		m.closeHuddleMenu()
 		cmd := toggleBlackout(&m)
@@ -195,6 +206,8 @@ func (m model) renderHuddleMenu(s *screen, history string) string {
 		v.section = "Huddle"
 	case historyMenuGo:
 		v.section = chatGoActions.section
+	case historyMenuView:
+		v.section = "View"
 	}
 	for _, item := range m.huddleMenuItems() {
 		group := ""
@@ -203,7 +216,7 @@ func (m model) renderHuddleMenu(s *screen, history string) string {
 		}
 		v.items = append(v.items, menuItem{
 			label: item.label, hotkey: item.shortcut, group: group,
-			opensMenu: item.action == confirmArchiveAction || item.action == openGoAction || item.action == openHuddleMenuAction,
+			opensMenu: item.action == confirmArchiveAction || item.action == openGoAction || item.action == openHuddleMenuAction || item.action == openViewAction,
 		})
 	}
 	v.showHints = true

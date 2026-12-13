@@ -11,36 +11,39 @@ const (
 	focusViewMaxHeight = 40
 )
 
-type chatViewport struct {
-	width, height int
-	left, top     int
-}
+type focusViewToggle struct{}
 
-func (m model) chatViewport() chatViewport {
-	v := chatViewport{width: m.width, height: m.height}
-	c := m.chat
-	if !m.focusView || c == nil || c.runLog != nil || c.draftReview != nil || c.subHuddlePeek() != nil {
-		return v
+func isFocusViewKey(key tea.KeyPressMsg) bool {
+	switch key.Keystroke() {
+	case "alt+shift+f", "alt+shift+F", "alt+F":
+		return true
 	}
-	v.width, v.height = min(v.width, focusViewMaxWidth), min(v.height, focusViewMaxHeight)
-	v.left, v.top = (m.width-v.width)/2, (m.height-v.height)/2
-	return v
+	return false
 }
 
-func toggleFocusView(m *model) tea.Cmd {
-	m.chat.palette = nil
+func (m *model) toggleFocusView() tea.Cmd {
+	size := m.terminalSize
+	if size == (tea.WindowSizeMsg{}) {
+		// Before the first terminal size report, the layout uses the startup size.
+		size = tea.WindowSizeMsg{Width: m.width, Height: m.height}
+	}
 	m.focusView = !m.focusView
-	return nil
+	return m.resizeLayout(size)
 }
 
-func (v chatViewport) place(view tea.View) tea.View {
-	if v.left == 0 && v.top == 0 {
+func (m model) focusOffset() (left, top int) {
+	return max(0, (m.terminalSize.Width-m.width)/2), max(0, (m.terminalSize.Height-m.height)/2)
+}
+
+func (m model) placeView(view tea.View) tea.View {
+	left, top := m.focusOffset()
+	if left == 0 && top == 0 {
 		return view
 	}
 	// The alternate screen renderer clears the unused space below and to the right.
 	var content strings.Builder
-	content.WriteString(strings.Repeat("\n", v.top))
-	pad := strings.Repeat(" ", v.left)
+	content.WriteString(strings.Repeat("\n", top))
+	pad := strings.Repeat(" ", left)
 	for line := range strings.SplitSeq(strings.TrimSuffix(view.Content, "\n"), "\n") {
 		if line != "" {
 			content.WriteString(pad)
@@ -51,18 +54,33 @@ func (v chatViewport) place(view tea.View) tea.View {
 	view.Content = content.String()
 	if view.Cursor != nil {
 		cursor := *view.Cursor
-		cursor.X += v.left
-		cursor.Y += v.top
+		cursor.X += left
+		cursor.Y += top
 		view.Cursor = &cursor
 	}
 	return view
 }
 
-func (m model) chatMousePosition(x, y int) (localX, localY int, inside bool) {
-	v := m.chatViewport()
-	if v.width == m.width && v.height == m.height {
-		return x, y, true
+// Translate terminal coordinates before any screen (including an embedded one) handles the event.
+func (m model) focusMouse(msg tea.MouseMsg) tea.Msg {
+	if m.terminalSize.Width <= m.width && m.terminalSize.Height <= m.height {
+		return msg
 	}
-	x, y = x-v.left, y-v.top
-	return x, y, x >= 0 && x < v.width && y >= 0 && y < v.height
+	mouse := msg.Mouse()
+	left, top := m.focusOffset()
+	mouse.X, mouse.Y = mouse.X-left, mouse.Y-top
+	if mouse.X < 0 || mouse.Y < 0 || mouse.X >= m.width || mouse.Y >= m.height {
+		return nil
+	}
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		return tea.MouseClickMsg(mouse)
+	case tea.MouseReleaseMsg:
+		return tea.MouseReleaseMsg(mouse)
+	case tea.MouseWheelMsg:
+		return tea.MouseWheelMsg(mouse)
+	case tea.MouseMotionMsg:
+		return tea.MouseMotionMsg(mouse)
+	}
+	return msg
 }

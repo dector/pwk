@@ -105,7 +105,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.handleShortcutKey(key) {
 		return m, nil
 	}
-	page := max(1, m.chatViewport().height/3)
 	if stroke == "alt+i" || attentionKey {
 		if key.IsRepeat {
 			return m, nil
@@ -138,10 +137,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "down":
 			return m, m.scrollQueue(1)
 		case "pgup":
-			c.scrollBy(-page)
+			c.scrollBy(-max(1, m.height/3))
 			return m, nil
 		case "pgdown":
-			c.scrollBy(page)
+			c.scrollBy(max(1, m.height/3))
 			return m, nil
 		case "ctrl+d", "ctrl+q", "ctrl+r", "alt+r":
 			// Keep normal quit, reconnect and retry shortcuts.
@@ -274,9 +273,9 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+r":
 		return m.connectChat()
 	case "pgup":
-		c.scrollBy(-page)
+		c.scrollBy(-max(1, m.height/3))
 	case "pgdown":
-		c.scrollBy(page)
+		c.scrollBy(max(1, m.height/3))
 	case "right":
 		if !c.vimNormalMode && (m.width <= 0 || !m.leaveWrappedDraftEnd()) {
 			c.editDraftKey(key)

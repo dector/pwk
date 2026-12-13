@@ -12,6 +12,18 @@ import (
 )
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyPressMsg); ok && isFocusViewKey(key) {
+		if key.IsRepeat {
+			return m, nil
+		}
+		msg = focusViewToggle{}
+	}
+	if mouse, ok := msg.(tea.MouseMsg); ok {
+		msg = m.focusMouse(mouse)
+		if msg == nil {
+			return m, nil
+		}
+	}
 	switch msg := msg.(type) {
 	case gitloomResult:
 		if m.gitloom == nil || msg.view != m.gitloom {
@@ -349,29 +361,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.syncComposerAnimation(), blackout)
 	case tea.WindowSizeMsg:
-		wasNarrow := m.width < sidebarMinimumWidth
-		m.width, m.height = msg.Width, msg.Height
-		m.keepSelectionVisible()
-		if m.chat != nil && m.chat.sidebarFocused {
-			narrow := m.width < sidebarMinimumWidth
-			switch {
-			case wasNarrow != narrow:
-				// Focus belongs to the old layout; keep the wide visibility preference.
-				m.chat.blurSidebar()
-			case !narrow:
-				room, _ := m.chatLayout()
-				if !m.sidebarVisible(room) {
-					m.chat.blurSidebar()
-				}
-			}
-		}
-		cmd := m.scheduleKittyLogoRefresh()
-		if m.gitloom != nil {
-			cmd = tea.Batch(cmd, m.gitloom.update(msg))
-		}
-		if m.chat != nil && m.chat.queueView != nil {
-			cmd = tea.Batch(cmd, m.scrollQueue(0))
-		}
+		cmd := m.resizeLayout(msg)
+		return m, cmd
+	case focusViewToggle:
+		cmd := m.toggleFocusView()
 		return m, cmd
 	case huddleCreated:
 		if m.form == nil {
@@ -483,11 +476,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case huddlesLoaded:
 		return m.updateHuddlesLoaded(msg)
 	case tea.MouseClickMsg:
-		x, y, inside := m.chatMousePosition(msg.X, msg.Y)
-		if !inside {
-			return m, nil
-		}
-		msg.X, msg.Y = x, y
 		if m.chat != nil {
 			m.chat.cancelAttentionJump()
 			if m.chat.recentDialog != nil {
@@ -501,10 +489,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.MouseWheelMsg:
-		_, y, inside := m.chatMousePosition(msg.X, msg.Y)
-		if !inside {
-			return m, nil
-		}
 		if m.chat != nil && m.chat.recentDialog != nil {
 			return m, nil
 		}
@@ -521,7 +505,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else if m.chat.showShortcuts {
 				m.scrollShortcuts(delta)
 			} else if delta != 0 && !m.sidebarExclusive() {
-				return m, m.scrollChatAt(y, delta)
+				return m, m.scrollChatAt(msg.Y, delta)
 			}
 		}
 	case tea.KeyPressMsg:
@@ -540,4 +524,36 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateHistoryKey(msg)
 	}
 	return m, nil
+}
+
+func (m *model) resizeLayout(size tea.WindowSizeMsg) tea.Cmd {
+	wasNarrow := m.width < sidebarMinimumWidth
+	m.terminalSize = size
+	m.width, m.height = size.Width, size.Height
+	if m.focusView {
+		m.width = min(m.width, focusViewMaxWidth)
+		m.height = min(m.height, focusViewMaxHeight)
+	}
+	m.keepSelectionVisible()
+	if m.chat != nil && m.chat.sidebarFocused {
+		narrow := m.width < sidebarMinimumWidth
+		switch {
+		case wasNarrow != narrow:
+			// Focus belongs to the old layout; keep the wide visibility preference.
+			m.chat.blurSidebar()
+		case !narrow:
+			room, _ := m.chatLayout()
+			if !m.sidebarVisible(room) {
+				m.chat.blurSidebar()
+			}
+		}
+	}
+	cmd := m.scheduleKittyLogoRefresh()
+	if m.gitloom != nil {
+		cmd = tea.Batch(cmd, m.gitloom.update(tea.WindowSizeMsg{Width: m.width, Height: m.height}))
+	}
+	if m.chat != nil && m.chat.queueView != nil {
+		cmd = tea.Batch(cmd, m.scrollQueue(0))
+	}
+	return cmd
 }

@@ -191,8 +191,7 @@ func (c *chatScreen) composerListOpen() bool { return c.queueView != nil || c.su
 
 func (m model) chatLayout() (room int, v composerViewport) {
 	c := m.chat
-	viewport := m.chatViewport()
-	height := max(1, viewport.height)
+	height := max(1, m.height)
 	v.actionFeedback = height > 1 && (c.showSteerWarning() || c.showInterruptPrompt() || !c.interruptNoticeUntil.IsZero())
 	if v.actionFeedback {
 		height--
@@ -208,7 +207,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		v.y = height - v.height
 		if q := c.queueView; q != nil && q.edit != nil && q.edit.input != nil {
 			e := q.edit
-			boxed := v.rows >= 3 && viewport.width >= 8
+			boxed := v.rows >= 3 && m.width >= 8
 			rows := v.rows
 			if boxed {
 				rows -= 2
@@ -221,7 +220,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		v.statusRow = statusRows > 0
 		return v.y - statusRows, v
 	}
-	boxed := viewport.width >= 5 && height >= 7
+	boxed := m.width >= 5 && height >= 7
 	borderRows := 0
 	if boxed {
 		borderRows = 2
@@ -230,21 +229,21 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	minRows, maxRows := 1, available
 	switch c.composerSize {
 	case composerIncreased:
-		minRows = clamp(viewport.height/2-borderRows, 1, available)
+		minRows = clamp(m.height/2-borderRows, 1, available)
 		maxRows = minRows
 	case composerMax:
 		minRows = available
 	default:
 		// Leave room for chat when a narrow terminal wraps the draft every few columns.
 		minChatRows := 1
-		if viewport.width < 8 {
+		if m.width < 8 {
 			minChatRows = 2 // The reserved status row also sits above the draft.
 		}
 		maxRows = min(maxComposerRows, max(1, available-minChatRows))
 	}
 	actionFeedback := v.actionFeedback
-	if viewport.width > 0 {
-		v = c.wrappedDraftViewport(viewport.width, minRows, maxRows, boxed)
+	if m.width > 0 {
+		v = c.wrappedDraftViewport(m.width, minRows, maxRows, boxed)
 	} else {
 		v = c.draftViewport(minRows, maxRows)
 	}
@@ -255,7 +254,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 	room = v.y - statusRows
 	if c.timeline && room == 0 {
 		// A maximized composer can leave no chat area to reuse.
-		room = max(1, viewport.height)
+		room = max(1, m.height)
 		return room, composerViewport{y: room}
 	}
 	if room > 1 && c.huddle.Lifecycle == "created" && !c.timeline && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {

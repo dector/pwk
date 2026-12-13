@@ -53,7 +53,8 @@ type model struct {
 	historyMotto       string
 	loading            bool
 	err                error
-	width              int
+	terminalSize       tea.WindowSizeMsg
+	width              int // Layout dimensions; may be smaller than terminalSize.
 	height             int
 	offset             int
 	form               *createForm
@@ -187,6 +188,10 @@ func (m *model) keepSelectionVisible() {
 }
 
 func (m model) View() tea.View {
+	return m.placeView(m.screenView())
+}
+
+func (m model) screenView() tea.View {
 	if m.blackout.active {
 		return m.blackoutView()
 	}

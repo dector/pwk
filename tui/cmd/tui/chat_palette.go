@@ -49,7 +49,10 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 	}}},
 	{label: "Go", hotkey: "g", group: "TOOLS", submenu: &chatGoActions},
 	{label: "View", hotkey: "v", group: "TOOLS", submenu: &chatPaletteLevel{section: "View", items: []chatAction{
-		{label: "Focus", hotkey: "f", run: toggleFocusView},
+		{label: "Focus", hotkey: "f", run: func(m *model) tea.Cmd {
+			m.chat.palette = nil
+			return m.toggleFocusView()
+		}},
 	}}},
 	{label: "Panel", hotkey: "p", group: "TOOLS", submenu: &chatPaletteLevel{section: "Panel", items: []chatAction{
 		{label: "Focus", hotkey: "f", run: toggleSidebarFocus},

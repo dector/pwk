@@ -11,6 +11,7 @@ import (
 var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+? / F1", "Toggle this dialog"},
 	{"Ctrl+,", "Open chat actions"},
+	{"Alt+Shift+F", "Toggle Focus View"},
 	{"Tab", "Toggle sidebar"},
 	{"Shift+Tab", "Move focus to / from sidebar"},
 	{"Enter", "Send / open selected tool"},
@@ -80,8 +81,7 @@ type shortcutDialogLayout struct {
 }
 
 func (m model) shortcutDialogLayout() shortcutDialogLayout {
-	v := m.chatViewport()
-	l := shortcutDialogLayout{width: clamp(v.width, 1, 54), height: max(1, v.height)}
+	l := shortcutDialogLayout{width: clamp(m.width, 1, 54), height: max(1, m.height)}
 	l.boxed = l.width >= 8 && l.height >= 5
 	l.rows = l.height
 	if l.boxed {

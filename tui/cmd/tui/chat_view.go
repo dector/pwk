@@ -9,11 +9,9 @@ import (
 )
 
 func (m model) chatView() tea.View {
-	viewport := m.chatViewport()
-	m.width, m.height = viewport.width, viewport.height
 	view := m.chatBodyView()
 	view.Content = m.overlayNotificationBadge(view.Content)
-	return viewport.place(view)
+	return view
 }
 
 func (m model) chatBodyView() tea.View {
