@@ -56,6 +56,7 @@ type reply struct {
 	ToolResult      *ToolResult     `json:"toolResult"`
 	HistoryPreview  *HistoryPreview `json:"historyPreview"`
 	Queue           *QueueSummary   `json:"queue"`
+	QueueCount      *int            `json:"queueCount"`
 	QueueCounts     map[string]int  `json:"queueCounts"`
 	QueuePreviews   []QueuePreview  `json:"queuePreviews"`
 	QueueItem       *QueueItem      `json:"queueItem"`
@@ -248,6 +249,16 @@ func (w *Worker) receive(p *process, r reply) {
 		}
 		return
 	}
+	if r.Event == "queue_count" {
+		if r.HuddleID != "" && r.QueueCount != nil && *r.QueueCount >= 0 {
+			w.enqueueQueueCountLocked(r.HuddleID, *r.QueueCount)
+		}
+		return
+	}
+	if r.Event == "queue_counts_invalidated" {
+		w.enqueueQueueCountLocked("", 0)
+		return
+	}
 	if r.Event == "state" {
 		if r.HuddleID != "" {
 			if r.WorkspaceKey != "" || r.ProjectUUID != "" {
@@ -297,6 +308,9 @@ func (w *Worker) fail(p *process, err error) {
 	// Keep the process slot until Wait reaps the child. Never overlap writers
 	// with a new worker while the old process is still exiting.
 	close(p.done)
+	// A queue transaction may have committed without a publication. The last
+	// live counts (including counts for dormant huddles) cannot seed a cache.
+	w.enqueueQueueCountLocked("", 0)
 	for _, cancel := range p.delegations {
 		cancel()
 	}
@@ -422,6 +436,7 @@ func (w *Worker) Close() error {
 		return nil
 	}
 	w.closed = true
+	w.queueObserver = nil
 	p := w.process
 	for _, s := range w.huddles {
 		for l := range s.listeners {

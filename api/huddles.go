@@ -34,9 +34,19 @@ func (c *Client) ListHuddles(ctx context.Context, options ListHuddlesOptions) ([
 	return huddles, err
 }
 
+// WorkingHuddles requests activity, attention, queue, and child counts.
 func (c *Client) WorkingHuddles(ctx context.Context) (WorkingHuddles, error) {
+	return c.workingHuddles(ctx, "/huddles/working?attention=true&queue=true&children=true")
+}
+
+// WorkingHuddlesWithoutQueue requests the same data without asking for queue counts.
+func (c *Client) WorkingHuddlesWithoutQueue(ctx context.Context) (WorkingHuddles, error) {
+	return c.workingHuddles(ctx, "/huddles/working?attention=true&children=true")
+}
+
+func (c *Client) workingHuddles(ctx context.Context, path string) (WorkingHuddles, error) {
 	var payload json.RawMessage
-	_, err := c.request(ctx, http.MethodGet, "/huddles/working?attention=true&queue=true&children=true", nil, &payload, 1<<20, http.StatusOK)
+	_, err := c.request(ctx, http.MethodGet, path, nil, &payload, 1<<20, http.StatusOK)
 	if err != nil {
 		return WorkingHuddles{}, err
 	}

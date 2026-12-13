@@ -31,70 +31,73 @@ type huddlesLoaded struct {
 }
 
 type model struct {
-	config             userConfig
-	serverURL          string
-	client             *pwkapi.Client
-	huddles            []huddle
-	subHuddleTrail     []subHuddleScope
-	historyCandidates  []huddle // After repo/headless filtering, before attention and drafts.
-	showArchived       bool
-	showCompleted      bool
-	showActiveOnly     bool
-	draftsOnly         bool
-	includeDraftOnly   bool
-	showHeadless       bool
-	headlessOnly       bool
-	repoRoot           string
-	localProjectName   string
-	showAllRepos       bool
-	noRepoNotice       bool
-	viewPrefix         bool
-	historyDirty       bool
-	historyMotto       string
-	loading            bool
-	err                error
-	terminalSize       tea.WindowSizeMsg
-	width              int // Layout dimensions; may be smaller than terminalSize.
-	height             int
-	offset             int
-	form               *createForm
-	rename             *renameDialog
-	selected           int
-	selectUID          string
-	chat               *chatScreen
-	recentHuddles      []string
-	attentionQueue     []string
-	gitloom            *gitloomView
-	gitloomNotice      string
-	blackout           blackoutState
-	terminalBlurred    bool
-	kittyLogo          bool
-	kittyLogoReady     bool
-	kittyMainLogoReady bool
-	kittyLogoTries     uint8
-	kittyLogoEpoch     uint64
-	kittyLogoFailed    bool
-	fantailEnabled     bool
-	vimModeEnabled     bool
-	fantail            fantail.Animation
-	drafts             map[string]*chatScreen
-	draftStore         draftStore
-	savedDrafts        map[string]string
-	draftRecovery      bool
-	generation         uint64
-	menuUID            string
-	generalMenu        bool
-	menuLevel          historyMenuLevel
-	menuIndex          int
-	archiving          bool
-	preview            historySelection
-	git                gitStatsSelection
-	workingHuddles     map[string]bool
-	failedHuddles      map[string]bool
-	queuedPrompts      map[string]int
-	repoHuddleIDs      map[string]bool
-	repoHuddlesChecked time.Time
-	repoHuddleUpdates  map[string]bool
+	config              userConfig
+	serverURL           string
+	client              *pwkapi.Client
+	huddles             []huddle
+	subHuddleTrail      []subHuddleScope
+	historyCandidates   []huddle // After repo/headless filtering, before attention and drafts.
+	showArchived        bool
+	showCompleted       bool
+	showActiveOnly      bool
+	draftsOnly          bool
+	includeDraftOnly    bool
+	showHeadless        bool
+	headlessOnly        bool
+	repoRoot            string
+	localProjectName    string
+	showAllRepos        bool
+	noRepoNotice        bool
+	viewPrefix          bool
+	historyDirty        bool
+	historyMotto        string
+	loading             bool
+	err                 error
+	terminalSize        tea.WindowSizeMsg
+	width               int // Layout dimensions; may be smaller than terminalSize.
+	height              int
+	offset              int
+	form                *createForm
+	rename              *renameDialog
+	selected            int
+	selectUID           string
+	chat                *chatScreen
+	recentHuddles       []string
+	attentionQueue      []string
+	gitloom             *gitloomView
+	gitloomNotice       string
+	blackout            blackoutState
+	terminalBlurred     bool
+	kittyLogo           bool
+	kittyLogoReady      bool
+	kittyMainLogoReady  bool
+	kittyLogoTries      uint8
+	kittyLogoEpoch      uint64
+	kittyLogoFailed     bool
+	fantailEnabled      bool
+	vimModeEnabled      bool
+	fantail             fantail.Animation
+	drafts              map[string]*chatScreen
+	draftStore          draftStore
+	savedDrafts         map[string]string
+	draftRecovery       bool
+	generation          uint64
+	menuUID             string
+	generalMenu         bool
+	menuLevel           historyMenuLevel
+	menuIndex           int
+	archiving           bool
+	preview             historySelection
+	git                 gitStatsSelection
+	workingHuddles      map[string]bool
+	failedHuddles       map[string]bool
+	queuedPrompts       map[string]int
+	queueStreamStarting bool
+	queueStreamLive     bool
+	queueStreamEpoch    uint64
+	repoHuddleIDs       map[string]bool
+	repoHuddlesChecked  time.Time
+	repoHuddleUpdates   map[string]bool
 
 	focusView              bool
 	sidebarWidthPreference int
@@ -278,7 +281,17 @@ func run() error {
 		width:            80,
 		height:           24,
 	}
-	result, err := tea.NewProgram(m).Run()
+	m.queueStreamStarting = true
+	statusCtx, stopStatus := context.WithCancel(context.Background())
+	program := tea.NewProgram(m, tea.WithContext(statusCtx))
+	statusDone := make(chan struct{})
+	go func() {
+		defer close(statusDone)
+		runStatusStream(statusCtx, client, program.Send)
+	}()
+	result, err := program.Run()
+	stopStatus()
+	<-statusDone
 	if final, ok := result.(model); ok {
 		final.closeGitloom()
 		if final.chat != nil {

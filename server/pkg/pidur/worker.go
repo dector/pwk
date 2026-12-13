@@ -39,6 +39,9 @@ type Worker struct {
 	onFinishedReply    func(context.Context, string, uint64) error
 	loadRecoveryConfig func(context.Context, string, string) (Config, error)
 	delegate           func(context.Context, string, string, string) DelegationResult
+
+	queueObserver         *queueCountObserver
+	deliveringQueueCounts bool
 }
 
 func NewWorker(ctx context.Context, path, dataDir string) (*Worker, error) {

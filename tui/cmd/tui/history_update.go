@@ -14,6 +14,11 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 	if msg.failed {
 		return m, nextHistoryWorkingTick()
 	}
+	// A poll started before a snapshot cannot replace streamed counts, even
+	// if the stream has already disconnected by the time the poll returns.
+	if msg.queues != nil && !m.queueStreamLive && msg.queueEpoch == m.queueStreamEpoch {
+		m.queuedPrompts = msg.queues
+	}
 	m.updateAttentionQueue(msg.attention)
 	if !msg.repoHuddlesChecked.IsZero() {
 		m.repoHuddlesChecked = msg.repoHuddlesChecked
@@ -42,9 +47,6 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 		return m, nextHistoryWorkingTick()
 	}
 	m.workingHuddles, m.failedHuddles = msg.huddles, msg.failures
-	if msg.queues != nil {
-		m.queuedPrompts = msg.queues
-	}
 	if msg.children != nil {
 		for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
 			for i := range huddles {

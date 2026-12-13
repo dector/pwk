@@ -89,7 +89,8 @@ func run() error {
 	}
 	defer closeWorker()
 	api := http.NewServeMux()
-	huddles.Register(api, store, worker)
+	closeStatus := huddles.Register(api, store, worker)
+	defer closeStatus()
 	chat := huddles.RegisterChat(api, store, worker)
 	api.HandleFunc("POST /capabilities/check", chat.CheckCapabilities)
 	worker.ObserveFinishedReplies(chat.RecordFinishedReply)
@@ -152,6 +153,7 @@ func run() error {
 	}()
 
 	chat.BeginDrain()
+	closeStatus()
 	active := chat.ActiveHuddleCount()
 	slog.Info("shutting down server", "active_huddles", active, "grace_period", gracePeriod)
 	shutdownErr := make(chan error, 1)

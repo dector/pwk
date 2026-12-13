@@ -25,12 +25,14 @@ import { dirname } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, defineDoc, GenerationTask, Harness, InboxDoc, LiveDoc } from "@earendil-works/pi-durable";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { openSqliteStorage } from "./sqlite.ts";
+import { openSqliteWorkspace } from "./sqlite.ts";
+import { PromptQueue } from "./prompt-queue.ts";
 const { PWK_FIXTURE_STORE: path, PWK_FIXTURE_PHASE: phase } = process.env;
 if (phase === "seed") {
   const bindings = defineDoc({ kind: "pwk.huddles", version: 1, scope: "session", initial: () => ({ ids: {} }), checkpointWhen: (_v, _o, info) => info.deltasSinceBase >= 32 });
   await mkdir(dirname(path), { recursive: true });
-  const harness = await Harness.open(await openSqliteStorage(path), { models: createModels(), registry: createRegistry() }, context);
+  const { storage, database } = await openSqliteWorkspace(path);
+  const harness = await Harness.open(storage, { models: createModels(), registry: createRegistry() }, context);
   const bound = (name, model, init) => harness.createConversation({ ownership: { kind: "ownerless" },
     agent: { model: { provider: "pwk:" + name, modelId: model } }, async init(tx, id) {
       (await tx.doc(bindings)).ids["huddle:" + name] = id;
@@ -53,6 +55,9 @@ if (phase === "seed") {
       const { id: submissionId } = await tx.createSubmission({ conversationId: id, type: "input", status: "queued", requestId: "held-request" });
       (await tx.doc(InboxDoc, id)).items.push({ id: submissionId, mode: "followUp", content: "held prompt" });
     });
+    const queue = new PromptQueue(database);
+    await queue.initialize();
+    await queue.append("cut-off", "saved-draft", "queued outside the trigger huddle");
   } finally { await harness.close(context); }
   const db = new Database(path, { strict: true });
   const state = { status: "running", checkpoint: { phase: "request", attempt: 1,
@@ -204,6 +209,12 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 		loaded = append(loaded, id)
 		return saved, nil
 	})
+	queueEvents := make(chan queueCountEvent, 1)
+	defer w.ObserveQueueCounts(func(uid string, count int) {
+		if uid == "cut-off" {
+			queueEvents <- queueCountEvent{uid, count}
+		}
+	})()
 	trigger, err := w.Subscribe(ctx, "trigger", config)
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +223,7 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	if len(loaded) != 2 || loaded[0] == loaded[1] || len(trigger.Snapshot.State.Messages) != 0 {
 		t.Fatalf("wrong recovery set or trigger transcript: %v %+v", loaded, trigger.Snapshot.State.Messages)
 	}
+	nextQueueCount(t, queueEvents, queueCountEvent{"cut-off", 1})
 	// Go has not activated the recovered sibling yet. Its state route makes
 	// Release reach the guest, which must reject an inconsistent saved config.
 	checkError(w.Release(ctx, "cut-off", config), "differs from active config")

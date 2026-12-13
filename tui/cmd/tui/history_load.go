@@ -113,6 +113,7 @@ type historyWorkingLoaded struct {
 	attention          map[string]bool
 	failures           map[string]bool
 	queues             map[string]int
+	queueEpoch         uint64
 	children           map[string]int
 	runningChildren    map[string]int
 	repoHuddleIDs      map[string]bool
@@ -127,9 +128,18 @@ func nextHistoryWorkingTick() tea.Cmd {
 func (m model) fetchWorkingHuddles() tea.Cmd {
 	inRepoChat := m.chat != nil && huddleInRepo(m.chat.huddle, m.repoRoot)
 	return func() tea.Msg {
-		status, err := m.client.WorkingHuddles(context.Background())
+		ctx := context.Background()
+		fetch := m.client.WorkingHuddles
+		useStream := m.queueStreamStarting || m.queueStreamLive
+		if useStream {
+			fetch = m.client.WorkingHuddlesWithoutQueue
+		}
+		status, err := fetch(ctx)
 		if err != nil {
 			return historyWorkingLoaded{failed: true}
+		}
+		if useStream {
+			status.Queues = nil // This request was not a queue refresh.
 		}
 		asSet := func(ids []string) map[string]bool {
 			set := make(map[string]bool, len(ids))
@@ -143,7 +153,7 @@ func (m model) fetchWorkingHuddles() tea.Cmd {
 		}
 		msg := historyWorkingLoaded{
 			huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed),
-			queues: status.Queues, children: status.Children, runningChildren: status.RunningChildren,
+			queues: status.Queues, queueEpoch: m.queueStreamEpoch, children: status.Children, runningChildren: status.RunningChildren,
 		}
 		// The status feed has only IDs. Refresh eligibility less often than status,
 		// and only while there's something to count in the chat sidebar.

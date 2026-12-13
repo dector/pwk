@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,25 @@ func TestMoeWorkerPromptQueue(t *testing.T) {
 	if bundle == "" {
 		t.Skip("set PWK_MOEJS_TEST_BUNDLE to run the embedded guest integration test")
 	}
+	testWorkerPromptQueue(t, func(ctx context.Context, dir string) (*Worker, error) {
+		return NewMoeWorker(ctx, bundle, dir)
+	})
+}
+
+func TestBunWorkerPromptQueue(t *testing.T) {
+	if _, err := exec.LookPath("bun"); err != nil {
+		t.Skip("Bun is not installed")
+	}
+	if _, err := os.Stat("../../../worker/node_modules/@earendil-works/pi-durable"); err != nil {
+		t.Skip("install worker dependencies to run the Bun integration test")
+	}
+	testWorkerPromptQueue(t, func(ctx context.Context, dir string) (*Worker, error) {
+		return NewWorker(ctx, "", dir)
+	})
+}
+
+func testWorkerPromptQueue(t *testing.T, create func(context.Context, string) (*Worker, error)) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	finishFirst := make(chan struct{})
 	var posts, requests atomic.Int32
@@ -50,7 +70,7 @@ func TestMoeWorkerPromptQueue(t *testing.T) {
 	dir := t.TempDir()
 	newWorker := func() *Worker {
 		t.Helper()
-		w, err := NewMoeWorker(ctx, bundle, dir)
+		w, err := create(ctx, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -170,7 +190,11 @@ func TestMoeWorkerPromptQueue(t *testing.T) {
 	}
 	_, err = w.QueueItem(ctx, id, route, draft)
 	checkError(err, "not_active")
+	events := make(chan queueCountEvent, 16)
+	stopObserving := w.ObserveQueueCounts(func(uid string, count int) { events <- queueCountEvent{uid, count} })
+	defer stopObserving()
 	sub = subscribe(w, 1)
+	nextQueueCount(t, events, queueCountEvent{id, 1})
 	item, err := w.QueueItem(ctx, id, route, draft)
 	if err != nil || item != (QueueItem{Content: edited, Version: 2}) {
 		t.Fatalf("persisted item: %+v %v", item, err)
@@ -179,12 +203,15 @@ func TestMoeWorkerPromptQueue(t *testing.T) {
 	if err != nil || q.Count != 0 || receipt == "" {
 		t.Fatalf("manual send: %+v %q %v", q, receipt, err)
 	}
+	nextQueueCount(t, events, queueCountEvent{id, 0})
 	wait(sub, func(s State) bool { return s.Status == "running" })
 	appendItem(w, automatic, followup, true, 1, 1)
+	nextQueueCount(t, events, queueCountEvent{id, 1})
 	_, _, err = w.ChangeQueueItem(ctx, id, route, automatic, 1, "", true)
 	checkError(err, "busy")
 	queued := wait(sub, func(s State) bool { return s.Queue != nil && s.Queue.AutoSendCount == 1 }).Queue
 	close(finishFirst)
+	nextQueueCount(t, events, queueCountEvent{id, 0})
 	final := wait(sub, func(s State) bool {
 		return s.Status == "idle" && len(s.Messages) == 4 && s.Queue != nil && s.Queue.Count == 0
 	})
@@ -200,6 +227,38 @@ func TestMoeWorkerPromptQueue(t *testing.T) {
 	if n := posts.Load(); n != 2 {
 		t.Fatalf("got %d provider completions; want one manual send and one automatic send", n)
 	}
+
+	appendItem(w, "retained", "survive a worker exit", false, 1, 0)
+	w.Kill()
+	// The reset supersedes any buffered updates; it must not look like the
+	// huddle's count going to zero. A read after restart still sees the item.
+waitReset:
+	for {
+		select {
+		case event := <-events:
+			if event.uid == "" {
+				break waitReset
+			}
+		case <-ctx.Done():
+			t.Fatal("worker exit did not invalidate the seed")
+		}
+	}
+	for {
+		w.mu.Lock()
+		reaped := w.process == nil
+		w.mu.Unlock()
+		if reaped {
+			break
+		}
+		select {
+		case <-time.After(5 * time.Millisecond):
+		case <-ctx.Done():
+			t.Fatal("worker was not reaped")
+		}
+	}
+	checkCounts(w, 1)
+	subscribe(w, 1)
+	nextQueueCount(t, events, queueCountEvent{id, 1})
 }
 
 func TestMoeDatabaseReadOnly(t *testing.T) {

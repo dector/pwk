@@ -9,7 +9,7 @@ import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { DelegationBridge } from "../delegation.ts";
 import { forkPoint } from "../fork.ts";
 import { historyPreviewWithMessagePresence, sharedTranscript } from "../history.ts";
-import { autoSendQueuedPrompt, executePromptQueue } from "../prompt-queue-command.ts";
+import { autoSendQueuedPrompt, executePromptQueue, refreshQueueAfterError } from "../prompt-queue-command.ts";
 import { PromptQueue, readQueueCounts } from "../prompt-queue.ts";
 import { defaultModelConfig, discoverWorkerProvider, ProviderConfigurationError } from "../provider.ts";
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "../protocol.ts";
@@ -106,8 +106,12 @@ async function publish(id, huddle, view = huddle.watch.value) {
   emit({ event: "state", huddleId: id, workspaceKey: huddle.sharedRoute, state });
   return state;
 }
+const invalidateCounts = () => emit({ event: "queue_counts_invalidated" });
+
 async function publishQueue(id, huddle, summary) {
   huddle.queueState = { ...summary, revision: (huddle.queueState?.revision ?? 0) + 1 };
+  // Publish independently of the transcript, which can be superseded.
+  emit({ event: "queue_count", huddleId: id, queueCount: summary.count });
   await publish(id, huddle);
 }
 function workspaceReady(huddle) {
@@ -115,7 +119,10 @@ function workspaceReady(huddle) {
 }
 async function startWatch(id, huddle) {
   const { watch, workspace: { promptQueue: queue } } = huddle;
-  if (queue) huddle.queueState = { ...await queue.summary(id), revision: 1 };
+  if (queue) {
+    huddle.queueState = { ...await queue.summary(id), revision: 1 };
+    emit({ event: "queue_count", huddleId: id, queueCount: huddle.queueState.count });
+  }
   const initial = await publish(id, huddle);
   let wasRunning = initial?.status === "running";
   let lastReply = initial?.finishedReplyId ?? 0;
@@ -137,6 +144,7 @@ async function startWatch(id, huddle) {
         }
       } catch (error) {
         console.warn(`Could not auto-send queued prompt: ${safeError(error)}`);
+        await refreshQueueAfterError(queue, id, summary => publishQueue(id, huddle, summary), invalidateCounts);
       }
     }).catch(() => hostFatal("could not schedule auto-send"));
   });
@@ -555,12 +563,8 @@ async function execute(command) {
   }
   if (method === "prompt_queue") {
     let result;
-    await executePromptQueue(command, huddle, context, async reply => {
-      if (huddle && "queue" in reply && (requestId || command.queueSend || content !== undefined)) {
-        await publishQueue(id, huddle, reply.queue);
-      }
-      result = reply;
-    });
+    await executePromptQueue(command, huddle, context, async reply => { result = reply; },
+      summary => publishQueue(id, huddle, summary), invalidateCounts);
     return result;
   }
   if (!huddle) throw new CommandError("not_active", "Activate the huddle first");

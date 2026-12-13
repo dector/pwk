@@ -55,6 +55,15 @@ upgrade request. The server replies with `PWK-Same-Boot: true` only on a match;
 it never exposes its own boot ID. The Go client's `DialChat` omits the header.
 Clients that want to share a boot ID can use `DialChatWithBootID` instead.
 
+## Live queue badges
+
+The TUI opens one server-wide WebSocket at `GET /huddles/status`, separate
+from chat sockets. It receives a `{"queue_counts":{}}` snapshot followed by
+`{"uid":"…","count":0}` updates; a zero count clears the badge. On reconnect
+it replaces its counts with the new snapshot. The TUI polls for queue counts
+only when the stream is unavailable. Working and attention status still use
+`GET /huddles/working`.
+
 ## Preview presets
 
 Sending your first plain prompt starts the huddle with the current settings.

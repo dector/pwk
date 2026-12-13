@@ -5,7 +5,7 @@ import { configure as configureAgent, LiveDoc, InboxDoc, ConversationBusy, Conve
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
-import { autoSendQueuedPrompt, executePromptQueue } from "./prompt-queue-command.ts";
+import { autoSendQueuedPrompt, executePromptQueue, refreshQueueAfterError } from "./prompt-queue-command.ts";
 import { readBunQueueCounts } from "./prompt-queue-bun.ts";
 import type { QueueSummary } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError, type ProviderObservers } from "./provider.ts";
@@ -118,14 +118,22 @@ function providerObservers(huddleId: string, getHuddle: () => Huddle | undefined
   };
 }
 
+const invalidateCounts = () => emit({ event: "queue_counts_invalidated" });
+
 async function publishQueue(id: string, huddle: Huddle, summary: QueueSummary): Promise<void> {
   huddle.queueState = { ...summary, revision: (huddle.queueState?.revision ?? 0) + 1 };
+  // A transcript publication can be skipped if the watch advances during its
+  // async reads. Queue counts have their own ordered, lightweight publication.
+  await emit({ event: "queue_count", huddleId: id, queueCount: summary.count });
   await publish(id, huddle);
 }
 
 async function startWatch(id: string, huddle: Huddle): Promise<void> {
   const queue = huddle.workspace.promptQueue;
-  if (queue) huddle.queueState = { ...await queue.summary(id), revision: 1 };
+  if (queue) {
+    huddle.queueState = { ...await queue.summary(id), revision: 1 };
+    await emit({ event: "queue_count", huddleId: id, queueCount: huddle.queueState.count });
+  }
   huddles.set(id, huddle);
   const { watch } = huddle;
   let loggedFailure = "";
@@ -160,6 +168,7 @@ async function startWatch(id: string, huddle: Huddle): Promise<void> {
         }
       } catch (error) {
         console.error("Could not auto-send queued prompt:", safeError(error));
+        await refreshQueueAfterError(queue, id, summary => publishQueue(id, huddle, summary), invalidateCounts);
       }
     }));
   });
@@ -284,12 +293,9 @@ async function execute(command: Command): Promise<void> {
       return;
     }
     if (command.method === "prompt_queue") {
-      await executePromptQueue(command, huddle, context, async (reply) => {
-        if (huddle && "queue" in reply && (command.requestId || command.queueSend || command.content !== undefined)) {
-          await publishQueue(command.huddleId, huddle, reply.queue);
-        }
-        await emit({ id: command.id, ok: true, ...reply });
-      });
+      await executePromptQueue(command, huddle, context,
+        reply => emit({ id: command.id, ok: true, ...reply }),
+        summary => publishQueue(command.huddleId, huddle!, summary), invalidateCounts);
       return;
     }
     if (command.method === "release") {

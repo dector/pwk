@@ -48,7 +48,20 @@ async function useQueueItem(command: Command, huddle: PromptQueueHuddle, queue: 
   }
 }
 
-export async function executePromptQueue(command: Command, huddle: PromptQueueHuddle | undefined, context: Context, reply: QueueReply): Promise<void> {
+type PublishQueue = (summary: QueueSummary) => Promise<void>;
+type InvalidateCounts = () => void | Promise<void>;
+
+// A command can fail after a queue transaction commits (e.g. append succeeds
+// but auto-send throws). Repair from storage, or invalidate if it cannot be read.
+export async function refreshQueueAfterError(queue: PromptQueue, uid: string, publish: PublishQueue, invalidate: InvalidateCounts) {
+  try { await publish(await queue.summary(uid)); }
+  catch { await invalidate(); }
+}
+
+export async function executePromptQueue(
+  command: Command, huddle: PromptQueueHuddle | undefined, context: Context, reply: QueueReply,
+  publish: PublishQueue, invalidate: InvalidateCounts,
+): Promise<void> {
   const queue = huddle?.workspace.promptQueue;
   if (!queue || workspaceKey(huddle.config) !== command.workspaceKey) {
     throw new CommandError("not_active", "Activate the project huddle first");
@@ -58,20 +71,34 @@ export async function executePromptQueue(command: Command, huddle: PromptQueueHu
     await reply({ queuePreviews: previews });
     return;
   }
-  if (command.queueItemId !== undefined) {
-    await useQueueItem(command, huddle, queue, command.queueItemId, context, reply);
-    return;
+  const mutating = command.requestId !== undefined || command.queueSend || command.content !== undefined;
+  const sendReply: QueueReply = async result => {
+    if (mutating && "queue" in result) await publish(result.queue);
+    await reply(result);
+  };
+  try {
+    if (command.queueItemId !== undefined) {
+      await useQueueItem(command, huddle, queue, command.queueItemId, context, sendReply);
+      return;
+    }
+    if (command.requestId === undefined) {
+      await reply({ queue: await queue.summary(command.huddleId) });
+      return;
+    }
+    const appended = await queue.append(command.huddleId, command.requestId, command.content!, command.queueAutoSend);
+    if (!appended) throw new CommandError("invalid_request", "Request ID was already used for a different queued prompt");
+    const submissionId = command.queueAutoSend && appended.added
+      ? await autoSendQueuedPrompt(command.huddleId, huddle, context, true)
+      : undefined;
+    await sendReply({ queue: submissionId ? await queue.summary(command.huddleId) : appended.summary, submissionId });
+  } catch (error) {
+    // These known rejections don't change the visible count. An append with
+    // immediate auto-send can have changed it even if the send reports busy.
+    if (mutating && !(error instanceof CommandError) && !(command.queueSend && error instanceof ConversationBusy)) {
+      await refreshQueueAfterError(queue, command.huddleId, publish, invalidate);
+    }
+    throw error;
   }
-  if (command.requestId === undefined) {
-    await reply({ queue: await queue.summary(command.huddleId) });
-    return;
-  }
-  const appended = await queue.append(command.huddleId, command.requestId, command.content!, command.queueAutoSend);
-  if (!appended) throw new CommandError("invalid_request", "Request ID was already used for a different queued prompt");
-  const submissionId = command.queueAutoSend && appended.added
-    ? await autoSendQueuedPrompt(command.huddleId, huddle, context, true)
-    : undefined;
-  await reply({ queue: submissionId ? await queue.summary(command.huddleId) : appended.summary, submissionId });
 }
 
 async function submitQueuedPrompt(

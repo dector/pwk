@@ -19,10 +19,18 @@ import (
 type handler struct {
 	store  *Store
 	engine Engine
+	status *queueStatus
 }
 
-func Register(mux *http.ServeMux, store *Store, e Engine) {
+// Register installs the HTTP routes and returns a function to close the status sockets.
+func Register(mux *http.ServeMux, store *Store, e Engine) func() {
 	h := &handler{store: store, engine: e}
+	closeStatus := func() {}
+	if engine, ok := e.(queueStatusEngine); ok {
+		h.status = newQueueStatus(store.queueProjects, engine)
+		mux.HandleFunc("GET /huddles/status", h.status.connect)
+		closeStatus = h.status.close
+	}
 	mux.HandleFunc("POST /huddles", h.create)
 	mux.HandleFunc("GET /huddles", h.list)
 	mux.HandleFunc("GET /huddles/working", h.workingHuddles)
@@ -43,6 +51,7 @@ func Register(mux *http.ServeMux, store *Store, e Engine) {
 	mux.HandleFunc("POST /huddles/{uid}/fork", h.fork)
 	mux.HandleFunc("POST /huddles/{uid}/archive", h.archive)
 	mux.HandleFunc("POST /huddles/{uid}/complete", h.complete)
+	return closeStatus
 }
 
 func (h *handler) create(w http.ResponseWriter, r *http.Request) {
@@ -359,7 +368,11 @@ func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "huddle is busy")
 		return
 	}
-	err = h.store.Delete(r.Context(), r.PathValue("uid"))
+	uid := r.PathValue("uid")
+	err = h.store.Delete(r.Context(), uid)
+	if err == nil && h.status != nil {
+		h.status.remove(uid)
+	}
 	unlock()
 	if errors.Is(err, errHuddleHasChildren) {
 		writeError(w, http.StatusConflict, err.Error())

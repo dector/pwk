@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk/api"
 
 	"pwk/tui/internal/fantail"
 )
@@ -243,6 +244,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nextHistoryWorkingTick()
 	case historyWorkingLoaded:
 		return m.updateHistoryWorking(msg)
+	case pwkapi.StatusUpdate:
+		m.applyStatusUpdate(msg)
+	case statusStreamLost:
+		m.queueStreamStarting, m.queueStreamLive = false, false
 	case attentionJumpLoaded:
 		return m.finishAttentionJump(msg)
 	case historyPreviewLoaded:
