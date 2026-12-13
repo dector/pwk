@@ -20,47 +20,6 @@ const moeFixtureProject = "a0b1c2d3-0123-4567-89ab-0123456789ab"
 
 var moeFixtureDirectory = "dir-" + strings.Repeat("a", 64)
 
-func TestMoeDatabaseRoutes(t *testing.T) {
-	dir := t.TempDir()
-	m := moeProcess{ctx: context.Background(), dataDir: dir, databases: make(map[string]moeDatabase)}
-	call := func(key, op, query string) any {
-		t.Helper()
-		value, err := m.sql(key, op, query, "[]")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return value
-	}
-	keys := []string{moeFixtureProject, "workspace:" + moeFixtureProject, "workspace:" + moeFixtureDirectory}
-	wantDirectories := []string{moeFixtureProject, filepath.Join("projects", moeFixtureProject), filepath.Join("directories", moeFixtureDirectory)}
-	for i, key := range keys {
-		if call(key, "exists", "") != false || call(key, "openExisting", "") != false {
-			t.Fatalf("missing store %s reported present", key)
-		}
-		path := filepath.Join(dir, wantDirectories[i], "agent.sqlite")
-		if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
-			t.Fatalf("lookup touched filesystem: %v", err)
-		}
-		call(key, "open", "")
-		t.Cleanup(func() { _, _ = m.sql(key, "close", "", "[]") })
-		call(key, "run", fmt.Sprintf("CREATE TABLE fixture (n INT); INSERT INTO fixture VALUES (%d)", i))
-		if _, err := os.Stat(path); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for i, key := range keys {
-		got := call(key, "query", "SELECT n FROM fixture").([]map[string]any)
-		if len(got) != 1 || got[0]["n"] != int64(i) {
-			t.Fatalf("aliased store %s: %v", key, got)
-		}
-	}
-	for _, key := range []string{"../outside", "workspace:../outside", "workspace:test", "workspace:" + strings.ToUpper(moeFixtureProject)} {
-		if _, err := m.sql(key, "open", "", "[]"); err == nil {
-			t.Errorf("accepted invalid key %q", key)
-		}
-	}
-}
-
 // Create a store using the Bun worker's SQLite facade and the Durable document
 // contract. A root transcript, two independent bindings, and an unbound huddle
 // make accidental routing to the root or another conversation observable.

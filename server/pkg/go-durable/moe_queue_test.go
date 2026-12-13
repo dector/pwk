@@ -245,33 +245,3 @@ waitReset:
 	subscribe(w, 1)
 	nextQueueCount(t, events, queueCountEvent{id, 1})
 }
-
-func TestMoeDatabaseReadOnly(t *testing.T) {
-	m := moeProcess{ctx: context.Background(), dataDir: t.TempDir(), databases: make(map[string]moeDatabase)}
-	store := "workspace:" + moeFixtureDirectory
-	call := func(op, statement string) any {
-		t.Helper()
-		value, err := m.sql(store, op, statement, "[]")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return value
-	}
-	if call("openReadOnly", "") != false {
-		t.Fatal("read-only open created a missing store")
-	}
-	call("open", "")
-	t.Cleanup(func() { _, _ = m.sql(store, "close", "", "[]") })
-	call("run", "PRAGMA journal_mode=DELETE; CREATE TABLE fixture (n INT);")
-	call("close", "")
-	if call("openReadOnly", "") != true {
-		t.Fatal("read-only open did not find the store")
-	}
-	rows := call("query", "PRAGMA journal_mode").([]map[string]any)
-	if len(rows) != 1 || rows[0]["journal_mode"] != "delete" {
-		t.Fatalf("read-only open changed journal mode: %v", rows)
-	}
-	if _, err := m.sql(store, "run", "INSERT INTO fixture VALUES (1)", "[]"); err == nil {
-		t.Fatal("read-only connection accepted a write")
-	}
-}

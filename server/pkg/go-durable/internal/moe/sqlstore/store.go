@@ -1,4 +1,4 @@
-package durable
+package sqlstore
 
 import (
 	"context"
@@ -16,41 +16,59 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// The guest uses JSON text and scalar SQLite values, not BLOBs or JS BigInts.
-// A single connection per store leaves transaction ownership in the guest.
-type moeDatabase struct {
+// Store owns the guest's SQLite connections. The guest event loop is the
+// sole caller until it stops, at which point the host can close the store.
+// A single connection per key leaves transaction ownership in the guest.
+type Store struct {
+	dataDir   string
+	databases map[string]database
+}
+
+func New(dataDir string) *Store {
+	return &Store{dataDir: dataDir, databases: make(map[string]database)}
+}
+
+// Close releases any connections the guest left open.
+func (s *Store) Close() {
+	for key, db := range s.databases {
+		_ = db.close()
+		delete(s.databases, key)
+	}
+}
+
+type database struct {
 	db   *sql.DB
 	conn *sql.Conn
 }
 
-func (d moeDatabase) close() error { return errors.Join(d.conn.Close(), d.db.Close()) }
+func (d database) close() error { return errors.Join(d.conn.Close(), d.db.Close()) }
 
 var (
-	moeHuddleID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-	moeProjectKey   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	moeDirectoryKey = regexp.MustCompile(`^dir-[0-9a-f]{64}$`)
+	huddleID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	projectKey   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	directoryKey = regexp.MustCompile(`^dir-[0-9a-f]{64}$`)
 )
 
 // Keep the host ABI at four strings. The reserved prefix distinguishes a
 // workspace key from an otherwise identical legacy huddle ID.
-func moeDatabasePath(dataDir, key string) (string, error) {
+func databasePath(dataDir, key string) (string, error) {
 	if route, ok := strings.CutPrefix(key, "workspace:"); ok {
 		switch {
-		case moeProjectKey.MatchString(route):
+		case projectKey.MatchString(route):
 			return filepath.Join(dataDir, "projects", route, "agent.sqlite"), nil
-		case moeDirectoryKey.MatchString(route):
+		case directoryKey.MatchString(route):
 			return filepath.Join(dataDir, "directories", route, "agent.sqlite"), nil
 		default:
 			return "", errors.New("invalid workspace key")
 		}
 	}
-	if !moeHuddleID.MatchString(key) {
+	if !huddleID.MatchString(key) {
 		return "", errors.New("invalid huddle ID")
 	}
 	return filepath.Join(dataDir, key, "agent.sqlite"), nil
 }
 
-func moeDatabaseExists(path string) (bool, error) {
+func databaseExists(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -64,24 +82,25 @@ func moeDatabaseExists(path string) (bool, error) {
 	return true, nil
 }
 
-func (m *moeProcess) sql(key, op, statement, params string) (any, error) {
-	path, err := moeDatabasePath(m.dataDir, key)
+// Call handles a guest SQL operation. Parameters and results use JSON-compatible scalar values.
+func (s *Store) Call(ctx context.Context, key, op, statement, params string) (any, error) {
+	path, err := databasePath(s.dataDir, key)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	d, exists := m.databases[key]
+	d, exists := s.databases[key]
 	switch op {
 	case "exists":
-		return moeDatabaseExists(path)
+		return databaseExists(path)
 	case "open", "openExisting", "openReadOnly":
 		if exists {
 			return nil, errors.New("database already open")
 		}
 		mode := "rwc"
 		if op != "open" {
-			found, err := moeDatabaseExists(path)
+			found, err := databaseExists(path)
 			if err != nil || !found {
 				return false, err
 			}
@@ -92,7 +111,7 @@ func (m *moeProcess) sql(key, op, statement, params string) (any, error) {
 				mode = "ro"
 			}
 		}
-		if len(m.databases) >= 128 {
+		if len(s.databases) >= 128 {
 			return nil, errors.New("embedded engine open database limit exceeded")
 		}
 		if op == "open" {
@@ -110,7 +129,7 @@ func (m *moeProcess) sql(key, op, statement, params string) (any, error) {
 			db.Close()
 			return nil, err
 		}
-		d = moeDatabase{db, conn}
+		d = database{db, conn}
 		pragmas := "PRAGMA busy_timeout=1000;"
 		if mode != "ro" {
 			pragmas += " PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;"
@@ -119,23 +138,23 @@ func (m *moeProcess) sql(key, op, statement, params string) (any, error) {
 			d.close()
 			return nil, err
 		}
-		m.databases[key] = d
+		s.databases[key] = d
 		return true, nil
 	case "close":
 		if !exists {
 			return nil, nil
 		}
-		delete(m.databases, key)
+		delete(s.databases, key)
 		return nil, d.close()
 	default:
 		if !exists {
 			return nil, errors.New("database is not open")
 		}
-		return executeMoeSQL(ctx, d.conn, op, statement, params)
+		return executeSQL(ctx, d.conn, op, statement, params)
 	}
 }
 
-func executeMoeSQL(ctx context.Context, conn *sql.Conn, op, statement, params string) (any, error) {
+func executeSQL(ctx context.Context, conn *sql.Conn, op, statement, params string) (any, error) {
 	var args []any
 	d := json.NewDecoder(strings.NewReader(params))
 	d.UseNumber()

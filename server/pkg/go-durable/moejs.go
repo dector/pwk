@@ -24,6 +24,7 @@ import (
 
 	"github.com/dector/pwk/server/internal/jsbridge"
 	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/shell"
+	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/sqlstore"
 	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/toolfs"
 )
 
@@ -40,10 +41,7 @@ type moeBackend struct {
 type moeProcess struct {
 	loop           *eventloop.Loop
 	call, shutdown moejs.Value
-	ctx            context.Context
 	cancel         context.CancelFunc
-	dataDir        string
-	databases      map[string]moeDatabase // event loop owns the connections until stopped
 	stopped        chan struct{}
 }
 
@@ -249,7 +247,7 @@ func (w *Worker) startMoeLocked() (*process, error) {
 	b := w.moe
 	rt := moejs.NewRuntime(moejs.Options{MemoryLimit: 256 << 20})
 	ctx, cancel := context.WithCancel(w.ctx)
-	m := &moeProcess{ctx: ctx, cancel: cancel, dataDir: w.dataDir, databases: make(map[string]moeDatabase), stopped: make(chan struct{})}
+	m := &moeProcess{cancel: cancel, stopped: make(chan struct{})}
 	fatal := func() { m.loop.Interrupt("embedded engine failure") }
 	loop, err := eventloop.New(rt, eventloop.Options{OnError: func(error) { fatal() }})
 	if err != nil {
@@ -271,6 +269,7 @@ func (w *Worker) startMoeLocked() (*process, error) {
 		return nil, err
 	}
 	fs := toolfs.New()
+	store := sqlstore.New(w.dataDir)
 	runner := shell.NewRunner(ctx)
 	// Only the guest thread touches this map until the loop has stopped.
 	const maxShellJobs = 32
@@ -297,9 +296,7 @@ func (w *Worker) startMoeLocked() (*process, error) {
 			delete(jobs, id)
 		}
 		buffer.Close()
-		for _, db := range m.databases {
-			_ = db.close()
-		}
+		store.Close()
 	}
 	p := newProcess()
 	p.moe = m
@@ -384,7 +381,7 @@ func (w *Worker) startMoeLocked() (*process, error) {
 			return moejs.Undefined(), nil
 		}),
 		"hostSQL": jsbridge.StringArgs(4, func(a []string) (moejs.Value, error) {
-			value, err := m.sql(a[0], a[1], a[2], a[3])
+			value, err := store.Call(ctx, a[0], a[1], a[2], a[3])
 			if err == nil {
 				var data []byte
 				data, err = json.Marshal(map[string]any{"value": value})
