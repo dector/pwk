@@ -16,8 +16,8 @@ type ProviderConfig struct {
 	APIKey  string
 }
 
-// NewMoeWorker loads a browser-target PWK guest bundle. The data directory can
-// reuse Bun storage after the old server has been stopped.
+// NewMoeWorker loads a browser-target PWK guest bundle. It requires a data
+// directory, which can reuse Bun storage after the old server has been stopped.
 func NewMoeWorker(ctx context.Context, bundlePath, dataDir string, provider ProviderConfig) (*Worker, error) {
 	if bundlePath == "" {
 		return nil, errors.New("moejs bundle path is required")
@@ -30,13 +30,14 @@ func NewMoeWorker(ctx context.Context, bundlePath, dataDir string, provider Prov
 }
 
 // NewEmbeddedMoeWorker loads a browser-target PWK guest bundle from memory.
+// It requires a data directory.
 func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string, provider ProviderConfig) (*Worker, error) {
+	if dataDir == "" {
+		return nil, errors.New("engine data directory is required")
+	}
 	backend, err := moe.Compile(source, provider.BaseURL, provider.Model, provider.APIKey)
 	if err != nil {
 		return nil, err
-	}
-	if dataDir == "" {
-		dataDir = ".pwk/moejs/engine"
 	}
 	return newWorker(ctx, dataDir, backend)
 }
