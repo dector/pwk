@@ -39,6 +39,13 @@ until you quit the TUI. Saving and restoring never overwrite existing text.
 To archive the current huddle, press **Ctrl+,**, then **h** (**Huddle ›**) and
 **Shift+A** (**Archive ›**). Confirm with **y** or cancel with **n**.
 
+To continue in a fresh huddle instead of compacting, type `/handoff` in an
+idle, started huddle. The agent uses a built-in tool enabled for that turn to
+create a huddle in the normal list and send it a summary of the goal, progress,
+stopping point, and remaining work. No shell access is needed. The receiving
+agent is asked to acknowledge the summary and wait. The original huddle stays
+open. Use the title the agent reports to find and open the new huddle.
+
 ## Git Loom
 
 When built with Git Loom, the TUI sends its Linux boot ID when opening or
