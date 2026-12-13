@@ -89,6 +89,12 @@ type Tone string
 
 func (t Tone) Valid() bool { return t == "raw" || t == "iterate" || t == "tell" }
 
+// ToneTransition carries the caller's instruction, applied only when the tone changes.
+type ToneTransition struct {
+	Tone        Tone   `json:"tone"`
+	Instruction string `json:"toneInstruction"`
+}
+
 type SubmissionReceipt struct {
 	ID   string
 	Tone Tone // Current active tone when the submission requested a tone, including replays.

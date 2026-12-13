@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,6 +58,8 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	const prompt = "What is the capital of France?"
+	tone := &ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
 	var posts atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -65,6 +68,10 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 			fmt.Fprintf(w, `{"data":[{"id":"fixture","ext-ruta":{"supported_endpoints":[%q]}}]}`, endpoint)
 		case r.Method == "POST" && r.URL.Path == endpoint:
 			posts.Add(1)
+			body, err := io.ReadAll(r.Body)
+			if err != nil || !strings.Contains(string(body), tone.Instruction) {
+				t.Errorf("model request missing caller-supplied instruction: %s (%v)", body, err)
+			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			if endpoint == "/v1/responses" {
 				streamTestResponse(w)
@@ -109,8 +116,8 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	if sub.Snapshot.State.Status != "idle" {
 		t.Fatalf("initial: %+v", sub.Snapshot)
 	}
-	result, err := w.Submit(ctx, "test", config, "req-1", "What is the capital of France?", "")
-	if err != nil || result.ID == "" {
+	result, err := w.Submit(ctx, "test", config, "req-1", prompt, tone)
+	if err != nil || result.ID == "" || result.Tone != tone.Tone {
 		t.Fatalf("submit: %+v %v", result, err)
 	}
 	gotRunning := false
@@ -126,7 +133,7 @@ wait:
 				gotRunning = true
 			}
 			if s.FinishedReplyID > 0 && s.Status == "idle" {
-				if n := len(s.Messages); n != 2 || s.Messages[n-1].Content != "Paris." {
+				if len(s.Messages) != 2 || s.Messages[0].Content != prompt || s.Messages[0].ToneChange != tone.Tone || s.Messages[1].Content != "Paris." {
 					t.Fatalf("unexpected state: %+v", s)
 				}
 				break wait
@@ -156,8 +163,8 @@ wait:
 	if err != nil || preview.Last == nil || preview.Last.Text != "Paris." {
 		t.Fatalf("history: %+v %v", preview, err)
 	}
-	again, err := w.Submit(ctx, "test", config, "req-1", "What is the capital of France?", "")
-	if err != nil || again.ID != result.ID || posts.Load() != 1 {
+	again, err := w.Submit(ctx, "test", config, "req-1", prompt, tone)
+	if err != nil || again != result || posts.Load() != 1 {
 		t.Fatalf("replay: %+v %v (posts %d)", again, err, posts.Load())
 	}
 	if err := w.Release(ctx, "test", config); err != nil {
@@ -294,7 +301,7 @@ func TestMoeWorkerShell(t *testing.T) {
 	if posts.Load() != 0 {
 		t.Fatal("direct shell started a model turn")
 	}
-	if _, err := w.Submit(ctx, "shell", config, "req-1", "Run the fixture command.", ""); err != nil {
+	if _, err := w.Submit(ctx, "shell", config, "req-1", "Run the fixture command.", nil); err != nil {
 		t.Fatal(err)
 	}
 	wait(func(s State) bool {
@@ -405,7 +412,7 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 			t.Fatalf("subscribe %s: %v", id, err)
 		}
 		t.Cleanup(sub.Cancel)
-		if receipt, err := w.Submit(ctx, id, config, "req-1", id+" prompt", ""); err != nil || receipt.ID == "" {
+		if receipt, err := w.Submit(ctx, id, config, "req-1", id+" prompt", nil); err != nil || receipt.ID == "" {
 			t.Fatalf("submit %s: %+v %v", id, receipt, err)
 		}
 		return sub

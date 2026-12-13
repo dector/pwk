@@ -30,6 +30,7 @@ export type Command = {
   config?: Config;
   content?: string;
   tone?: Tone;
+  toneInstruction?: string;
   requestId?: string;
   entryId?: string;
   failureId?: string;
@@ -151,9 +152,11 @@ export function parse(input: unknown): Command {
     throw new CommandError("invalid_request", "Invalid fork selection or destination");
   }
   if ((value.method === "submit" || value.method === "steer" || value.method === "shell") && (typeof value.content !== "string" || !value.content.trim())) throw new CommandError("invalid_request", "Nonempty content is required");
-  if (value.tone !== undefined && (value.method !== "submit" || !isTone(value.tone) ||
+  if ((value.tone !== undefined || value.toneInstruction !== undefined) &&
+      (value.method !== "submit" || !isTone(value.tone) ||
+      typeof value.toneInstruction !== "string" || !value.toneInstruction.trim() ||
       typeof value.requestId !== "string" || /^[!/]/.test((value.content as string).trim()))) {
-    throw new CommandError("invalid_request", "Tone requires a direct submit with a requestId and must be raw, iterate, or tell");
+    throw new CommandError("invalid_request", "Tone requires a direct submit with a requestId, a valid tone, and a mode instruction");
   }
   if (value.method === "shell" && value.private !== undefined && typeof value.private !== "boolean") throw new CommandError("invalid_request", "private must be a boolean");
   if (typeof value.requestId === "string" && (!value.requestId || value.requestId.length > 1024)) throw new CommandError("invalid_request", "Invalid requestId");

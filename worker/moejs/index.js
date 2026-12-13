@@ -537,7 +537,7 @@ async function runShell(huddle, script, isPrivate) {
 }
 
 async function execute(command) {
-  const { huddleId: id, config, method, requestId, content, tone } = command;
+  const { huddleId: id, config, method, requestId, content, tone, toneInstruction } = command;
   if (method === "preview") return { config: parseConfig({ ...defaultModelConfig(), cwd: command.cwd,
     tools: [], skills: [], system_prompt: "", thinking_level: "off", mode: "mini" }) };
   if (method === "prepare") { await discover(id, config); return {}; }
@@ -622,7 +622,7 @@ async function execute(command) {
     return { submissionId: String(submissionId) };
   }
   if (tone !== undefined) {
-    const result = await submitWithTone(huddle.root, requestId, content, tone);
+    const result = await submitWithTone(huddle.root, requestId, content, tone, toneInstruction);
     huddle.autoSendInterrupted = false;
     return { submissionId: String(result.id), tone: result.tone };
   }

@@ -9,12 +9,12 @@ import (
 )
 
 type command struct {
-	Method          string              `json:"method"`
-	HuddleID        string              `json:"huddleId"`
-	CWD             string              `json:"cwd,omitempty"`
-	Config          *Config             `json:"config,omitempty"`
-	Content         string              `json:"content,omitempty"`
-	Tone            Tone                `json:"tone,omitempty"`
+	Method   string  `json:"method"`
+	HuddleID string  `json:"huddleId"`
+	CWD      string  `json:"cwd,omitempty"`
+	Config   *Config `json:"config,omitempty"`
+	Content  string  `json:"content,omitempty"`
+	*ToneTransition
 	RequestID       string              `json:"requestId,omitempty"`
 	FailureID       string              `json:"failureId,omitempty"`
 	EntryID         string              `json:"entryId,omitempty"`

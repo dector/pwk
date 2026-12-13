@@ -252,7 +252,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	if err := w.Release(ctx, "alpha", config); err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := w.Submit(ctx, "fresh", config, "fresh-request", "fresh prompt", "")
+	receipt, err := w.Submit(ctx, "fresh", config, "fresh-request", "fresh prompt", nil)
 	if err != nil || receipt.ID == "" {
 		t.Fatalf("submit: %+v %v", receipt, err)
 	}
@@ -281,7 +281,7 @@ wait:
 	w = newWorker()
 	checkHistory("fresh", moeFixtureProject, "fresh prompt")
 	before := requests.Load()
-	replay, err := w.Submit(ctx, "fresh", config, "fresh-request", "fresh prompt", "")
+	replay, err := w.Submit(ctx, "fresh", config, "fresh-request", "fresh prompt", nil)
 	if err != nil || replay.ID != receipt.ID || requests.Load() != before+1 {
 		t.Fatalf("replay did not reuse the stored submission: %+v %v", replay, err)
 	}

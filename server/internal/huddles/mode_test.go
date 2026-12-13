@@ -173,10 +173,10 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 
 type autoStartTestEngine struct {
 	modeTestEngine
-	submit func(pidur.Config, string, string, pidur.Tone) pidur.SubmissionReceipt
+	submit func(pidur.Config, string, string, *pidur.ToneTransition) pidur.SubmissionReceipt
 }
 
-func (e *autoStartTestEngine) Submit(_ context.Context, _ string, config pidur.Config, id, content string, tone pidur.Tone) (pidur.SubmissionReceipt, error) {
+func (e *autoStartTestEngine) Submit(_ context.Context, _ string, config pidur.Config, id, content string, tone *pidur.ToneTransition) (pidur.SubmissionReceipt, error) {
 	return e.submit(config, id, content, tone), nil
 }
 
@@ -196,7 +196,7 @@ func TestFirstPlainPromptStartsHuddle(t *testing.T) {
 	const id, prompt, tone = "first-request", "  first prompt\n", "raw"
 	engine := &autoStartTestEngine{}
 	var submissions int
-	engine.submit = func(config pidur.Config, gotID, gotPrompt string, gotTone pidur.Tone) pidur.SubmissionReceipt {
+	engine.submit = func(config pidur.Config, gotID, gotPrompt string, gotTone *pidur.ToneTransition) pidur.SubmissionReceipt {
 		saved, err := store.Get(ctx, preview.UID)
 		if err != nil {
 			t.Fatal(err)
@@ -204,11 +204,11 @@ func TestFirstPlainPromptStartsHuddle(t *testing.T) {
 		if saved.Lifecycle != "started" || !strings.Contains(config.SystemPrompt, "startup instructions") || config.SystemPrompt != saved.Config.SystemPrompt || len(engine.prepared) != 1 || len(engine.subscribed) != 1 {
 			t.Fatalf("prompt was not submitted with the frozen startup config: %+v", saved)
 		}
-		if gotID != id || gotPrompt != prompt || gotTone != tone {
-			t.Fatalf("submit got (%q, %q, %q), want (%q, %q, %q)", gotID, gotPrompt, gotTone, id, prompt, tone)
+		if gotID != id || gotPrompt != prompt || gotTone == nil || gotTone.Tone != tone || gotTone.Instruction != rawToneInstruction {
+			t.Fatalf("submit got (%q, %q, %+v), want (%q, %q, %q with its instruction)", gotID, gotPrompt, gotTone, id, prompt, tone)
 		}
 		submissions++
-		return pidur.SubmissionReceipt{ID: "submission", Tone: gotTone}
+		return pidur.SubmissionReceipt{ID: "submission", Tone: gotTone.Tone}
 	}
 	chat := &Chat{store: store, engine: engine, preparing: make(map[string]bool)}
 	run := func(kind, text string, tone pidur.Tone) any {
