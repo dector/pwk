@@ -72,6 +72,7 @@ type reply struct {
 }
 type commandFrame struct {
 	data          []byte
+	id, method    string   // Go-owned metadata for embedded calls
 	providerBases []string // authorized by the Go caller, never read from guest frames
 }
 
@@ -201,7 +202,7 @@ func (w *Worker) writeLoop(p *process) {
 			var err error
 			if p.moe != nil {
 				w.moe.registerProviders(frame.providerBases)
-				err = p.moe.send(p.done, frame.data)
+				err = w.sendMoe(p, frame)
 			} else {
 				_, err = p.input.Write(frame.data)
 			}
@@ -348,6 +349,7 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 	}
 	frame := commandFrame{data: append(data, '\n')}
 	if p.moe != nil {
+		frame.id, frame.method = c.ID, c.Method
 		// The server supplies configs from its own defaults or huddle store;
 		// neither HTTP nor WebSocket clients can set base_url. Recovery IDs
 		// from the guest are resolved against that store by Go.

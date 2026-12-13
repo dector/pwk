@@ -36,6 +36,7 @@ type moeBackend struct {
 type moeProcess struct {
 	loop               *eventloop.Loop
 	dispatch, shutdown moejs.Value
+	direct             map[string]moejs.Value
 	ctx                context.Context
 	cancel             context.CancelFunc
 	dataDir            string
@@ -421,6 +422,14 @@ func (w *Worker) startMoeLocked() (*process, error) {
 		if m.shutdown, ok = rt.Export("shutdown"); !ok {
 			return errors.New("moejs bundle has no shutdown export")
 		}
+		m.direct = make(map[string]moejs.Value, 3)
+		for _, name := range []string{"preview", "submit", "interrupt"} {
+			fn, ok := rt.Export(name)
+			if !ok || !fn.IsObject() || !fn.AsObject().IsCallable() {
+				return fmt.Errorf("moejs bundle has no callable %s export", name)
+			}
+			m.direct[name] = fn
+		}
 		return nil
 	}
 	if err := init(); err != nil {
@@ -465,20 +474,54 @@ func moeStrings(n int, fn func([]string) (moejs.Value, error)) moejs.NativeFunc 
 
 func (m *moeProcess) stopNow() { m.cancel(); m.loop.Interrupt("embedded engine stopped") }
 
-func (m *moeProcess) send(done <-chan struct{}, data []byte) error {
+func (w *Worker) sendMoe(p *process, frame commandFrame) error {
+	m := p.moe
 	executed := make(chan error, 1)
 	if !m.loop.RunOnLoop(func(rt *moejs.Runtime) {
-		_, err := rt.CallFunction(m.dispatch, moejs.Undefined(), moejs.String(string(data)))
+		fn, direct := m.direct[frame.method]
+		if !direct {
+			_, err := rt.CallFunction(m.dispatch, moejs.Undefined(), moejs.String(string(frame.data)))
+			executed <- err
+			return
+		}
+		raw, err := rt.ParseJSON(frame.data)
+		if err == nil {
+			_, err = rt.CallFunction(fn, moejs.Undefined(), raw, w.moeCompletion(rt, p, frame.id))
+		}
 		executed <- err
 	}) {
 		return errors.New("embedded loop is closed")
 	}
+	// Wait only for the export to return, not for the command to complete.
 	select {
 	case err := <-executed:
 		return err
-	case <-done:
+	case <-p.done:
 		return errors.New("embedded loop is closed")
 	}
+}
+
+func (w *Worker) moeCompletion(rt *moejs.Runtime, p *process, id string) moejs.Value {
+	completed := false // the callback only runs on the event loop
+	return rt.Function("complete", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		invalid := func() (moejs.Value, error) {
+			err := errors.New("invalid embedded command completion")
+			w.fail(p, err)
+			return moejs.Undefined(), err
+		}
+		if completed || len(args) != 1 || !args[0].IsObject() {
+			return invalid()
+		}
+		completed = true
+		var r reply
+		ok, err := rt.Get(args[0], "ok")
+		if err != nil || !ok.IsBool() || rt.UnmarshalWith(args[0], &r, moejs.DecodeOptions{MaxBytes: 8 << 20}) != nil {
+			return invalid()
+		}
+		r.ID, r.Event = id, "" // completions can only deliver to their Go-owned call
+		w.receive(p, r)
+		return moejs.Undefined(), nil
+	})
 }
 
 func (m *moeProcess) closeGuest() {
