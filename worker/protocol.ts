@@ -31,7 +31,7 @@ export type Command = {
   cwd?: string;
   config?: Config;
   content?: string;
-  inputDraft?: { content: string; requestId?: string; whenBusy?: "reject" };
+  inputDraft?: { content: string; requestId?: string; whenBusy?: "reject"; handoff?: boolean };
   tone?: Tone;
   toneInstruction?: string;
   requestId?: string;
@@ -49,7 +49,7 @@ export type Command = {
   queueAutoSend?: boolean;
   queueRecall?: boolean;
   recoveryConfigs?: Record<string, unknown>;
-  delegation?: { output: string; isError: boolean; childUid?: string };
+  delegation?: { output: string; isError: boolean; childUid?: string; retryable?: boolean };
 };
 
 export function parseConfig(input: unknown): Config {
@@ -130,6 +130,7 @@ export function parse(input: unknown): Command {
   if (value.method === "delegation_result") {
     const result = value.delegation as Command["delegation"];
     if (typeof value.requestId !== "string" || !result || typeof result.output !== "string" || typeof result.isError !== "boolean" ||
+        (result.retryable !== undefined && typeof result.retryable !== "boolean") ||
         (result.childUid !== undefined && !validHuddleId(result.childUid))) throw new CommandError("invalid_request", "Invalid delegation result");
     return value as Command;
   }
@@ -167,7 +168,8 @@ export function parse(input: unknown): Command {
   if (value.method === "submit_input") {
     const draft = value.inputDraft as Command["inputDraft"];
     if (!draft || typeof draft !== "object" || Array.isArray(draft) ||
-        Object.keys(draft).some(key => key !== "content" && key !== "requestId" && key !== "whenBusy") ||
+        Object.keys(draft).some(key => key !== "content" && key !== "requestId" && key !== "whenBusy" && key !== "handoff") ||
+        (draft.handoff !== undefined && typeof draft.handoff !== "boolean") ||
         (draft.whenBusy !== undefined && draft.whenBusy !== "reject")) {
       throw new CommandError("invalid_request", "Invalid input submission draft");
     }

@@ -88,6 +88,7 @@ func huddleCommands(huddle Huddle) []helpCommand {
 	}
 	if huddle.Lifecycle == "started" {
 		commands = append(commands,
+			helpCommand{Command: "/handoff", Description: "Move task context to a fresh top-level huddle"},
 			helpCommand{Command: "/worker <prompt>", Description: "Run a task in a sub-huddle and wait for its answer"},
 			helpCommand{Command: "/t +worker", Description: "Enable the model's worker tool while idle"},
 			helpCommand{Command: "/t -worker", Description: "Disable the model's worker tool while idle"})
@@ -142,6 +143,10 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			continue
 		}
 		content := strings.TrimSpace(cmd.Content)
+		if cmd.Type == "submit" && content == "/handoff" && peek {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "/handoff requires a non-peek connection"})
+			continue
+		}
 		if cmd.Tone != "" && (cmd.Type != "submit" || peek || !cmd.Tone.Valid() || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "tone requires a direct chat message and must be raw, iterate, or tell"})
 			continue
@@ -349,7 +354,11 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	var inputID durable.SubmissionID
 	switch cmd.Type {
 	case "submit":
-		if tone := toneTransition(cmd.Tone); tone != nil {
+		if text == "/handoff" {
+			inputID, err = h.submitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
+				RequestID: cmd.RequestID, Content: handoffPrompt, WhenBusy: durable.RejectWhenBusy, Handoff: true,
+			})
+		} else if tone := toneTransition(cmd.Tone); tone != nil {
 			submission, err = h.engine.SubmitWithTone(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)
 		} else {
 			inputID, err = h.submitInput(callCtx, uid, *huddle.Config, durable.InputDraft{

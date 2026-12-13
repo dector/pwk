@@ -79,6 +79,7 @@ func run() error {
 	worker.ObserveFinishedReplies(chat.RecordFinishedReply)
 	worker.ObserveRunErrors(store.RecordRunError)
 	worker.HandleDelegation(chat.Delegate)
+	worker.HandleHandoff(chat.CreateHandoff)
 	worker.LoadProjectRecoveryConfig(store.ProjectRecoveryConfig)
 	defer chat.Close()
 

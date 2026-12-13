@@ -51,14 +51,52 @@ function safeError(error) {
 function makeWorkerTools(huddleIds) {
   return {
     name: moeFileTools.name,
-    tools: [...moeFileTools.tools, bashTool, delegation.tool(id => huddleIds.get(id))],
+    tools: [...moeFileTools.tools, bashTool, delegation.tool(id => huddleIds.get(id)),
+      delegation.handoffTool(id => huddleIds.get(id), id => huddles.get(id)?.handoff)],
   };
 }
-function agentTools(workerTools, config) {
+function agentTools(workerTools, config, handoff = false) {
   return {
-    extensions: config.tools.length ? [workerTools] : [],
-    tools: workerTools.tools.filter(tool => config.tools.includes(tool.name)),
+    extensions: config.tools.length || handoff ? [workerTools] : [],
+    tools: workerTools.tools.filter(tool => config.tools.includes(tool.name) || (handoff && tool.name === "handoff")),
   };
+}
+
+async function submitHandoff(huddle, { requestId, content }) {
+  const { root, workspace, config } = huddle;
+  let grant;
+  try {
+    return await root.commit(async tx => {
+      const existing = await tx.submissionByRequest(root.id, requestId);
+      if (existing?.type === "input") return existing.id;
+      if (existing) throw new CommandError("invalid_request", "Request ID already in use");
+      const live = await tx.doc(LiveDoc, root.id);
+      const inbox = await tx.doc(InboxDoc, root.id);
+      if (live.run || live.compactions?.length || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
+      await configure(tx, root.id, agentTools(workspace.workerTools, config, true));
+      const submissionId = await root.admit(tx, { type: "input", requestId, content, whenBusy: "reject" });
+      // Publish before the commit wakes the model. The tool also checks the
+      // committed run's inputs, so this grant cannot outlive its own turn.
+      huddle.handoff = grant = { submissionId };
+      return submissionId;
+    }, context);
+  } catch (error) {
+    if (grant && huddle.handoff === grant) huddle.handoff = undefined;
+    throw error;
+  }
+}
+
+async function retireHandoff(huddle) {
+  const grant = huddle.handoff;
+  if (!grant) return;
+  const { root, workspace, config } = huddle;
+  const retired = await root.commit(async tx => {
+    const live = await tx.doc(LiveDoc, root.id);
+    if (live.run?.inputs.includes(grant.submissionId)) return false;
+    await configure(tx, root.id, agentTools(workspace.workerTools, config));
+    return true;
+  }, context);
+  if (retired) huddle.handoff = undefined;
 }
 function agent({ workerTools }, config, provider) {
   return {
@@ -136,10 +174,13 @@ async function startWatch(id, huddle) {
     const ended = !live?.run && !live?.runFailure && (wasRunning || reply > lastReply);
     wasRunning = Boolean(live?.run);
     lastReply = Math.max(lastReply, reply);
-    if (!ended || !queue || closing || !workspaceReady(huddle)) return;
+    const handoffEnded = huddle.handoff && !live?.run?.inputs.includes(huddle.handoff.submissionId);
+    if ((!handoffEnded && (!ended || !queue)) || closing || !workspaceReady(huddle)) return;
     // Release stops the watch on this lane, so the watch must not await it.
     inLane(lanes, id, async () => {
-      if (closing || huddles.get(id) !== huddle || !huddle.queueState.autoSendCount) return;
+      if (closing || huddles.get(id) !== huddle) return;
+      await retireHandoff(huddle);
+      if (!ended || !queue || !huddle.queueState.autoSendCount) return;
       try {
         if (await autoSendQueuedPrompt(id, huddle, context)) {
           await publishQueue(id, huddle, await queue.summary(id));
@@ -148,7 +189,7 @@ async function startWatch(id, huddle) {
         console.warn(`Could not auto-send queued prompt: ${safeError(error)}`);
         await refreshQueueAfterError(queue, id, summary => publishQueue(id, huddle, summary), invalidateCounts);
       }
-    }).catch(() => hostFatal("could not schedule auto-send"));
+    }).catch(() => hostFatal("could not finish huddle run cleanup"));
   });
   watch.closed.then(end => {
     if (!closing && huddles.get(id) === huddle && ["failed", "listener_error"].includes(end.kind)) hostFatal("durable watch failed");
@@ -585,6 +626,7 @@ async function execute(command) {
     await release(id, huddle);
     return {};
   }
+  if (huddle?.handoff) await retireHandoff(huddle);
   if (method === "prompt_queue") {
     let result;
     await executePromptQueue(command, huddle, context, async reply => { result = reply; },
@@ -649,6 +691,11 @@ async function execute(command) {
     const result = await submitWithTone(huddle.root, requestId, content, tone, toneInstruction);
     huddle.autoSendInterrupted = false;
     return { submissionId: String(result.id), tone: result.tone };
+  }
+  if (method === "submit_input" && command.inputDraft.handoff) {
+    const submissionId = await submitHandoff(huddle, command.inputDraft);
+    huddle.autoSendInterrupted = false;
+    return { submissionId: String(submissionId) };
   }
   const draft = method === "submit_input" ? command.inputDraft : {
     content, requestId,

@@ -64,6 +64,7 @@ type reply struct {
 	InvocationID    string          `json:"invocationId"`
 	DelegationID    string          `json:"delegationId"`
 	Prompt          string          `json:"prompt"`
+	Title           string          `json:"title"`
 
 	Transcript *[]TranscriptEntry `json:"transcript"`
 }
@@ -157,7 +158,7 @@ func (w *Worker) receive(p *process, r reply) {
 		return
 	default:
 	}
-	if r.Event == "delegate" {
+	if r.Event == "delegate" || r.Event == "create_handoff" {
 		w.beginDelegation(p, r)
 		return
 	}

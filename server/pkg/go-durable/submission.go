@@ -26,6 +26,7 @@ type InputDraft struct {
 	RequestID string        `json:"requestId,omitempty"`
 	WhenBusy  InputWhenBusy `json:"whenBusy,omitempty"`
 	WhenIdle  InputWhenIdle `json:"-"`
+	Handoff   bool          `json:"handoff,omitempty"` // Grant the built-in tool to this input only.
 }
 
 // SubmissionID is an opaque identifier for an admitted submission.
@@ -45,7 +46,7 @@ func (c *Conversation) Submit(ctx context.Context, draft InputDraft) (Submission
 	switch {
 	case draft.WhenIdle == "" && (draft.WhenBusy == "" || draft.WhenBusy == RejectWhenBusy):
 		cmd.Method, cmd.InputDraft = "submit_input", &draft
-	case draft.WhenBusy == SteerWhenBusy && draft.WhenIdle == RejectWhenIdle:
+	case !draft.Handoff && draft.WhenBusy == SteerWhenBusy && draft.WhenIdle == RejectWhenIdle:
 		// Unlike submit_input, steer leaves PWK's autoSendInterrupted unchanged.
 		cmd.Method, cmd.RequestID, cmd.Content = "steer", draft.RequestID, draft.Content
 	default:
