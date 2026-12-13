@@ -59,7 +59,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	const prompt = "What is the capital of France?"
-	tone := &ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
+	tone := ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
 	var posts atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -116,7 +116,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	if sub.Snapshot.State.Status != "idle" {
 		t.Fatalf("initial: %+v", sub.Snapshot)
 	}
-	result, err := w.Submit(ctx, "test", config, "req-1", prompt, tone)
+	result, err := w.SubmitWithTone(ctx, "test", config, "req-1", prompt, tone)
 	if err != nil || result.ID == "" || result.Tone != tone.Tone {
 		t.Fatalf("submit: %+v %v", result, err)
 	}
@@ -163,7 +163,7 @@ wait:
 	if err != nil || preview.Last == nil || preview.Last.Text != "Paris." {
 		t.Fatalf("history: %+v %v", preview, err)
 	}
-	again, err := w.Submit(ctx, "test", config, "req-1", prompt, tone)
+	again, err := w.SubmitWithTone(ctx, "test", config, "req-1", prompt, tone)
 	if err != nil || again != result || posts.Load() != 1 {
 		t.Fatalf("replay: %+v %v (posts %d)", again, err, posts.Load())
 	}
@@ -301,7 +301,7 @@ func TestMoeWorkerShell(t *testing.T) {
 	if posts.Load() != 0 {
 		t.Fatal("direct shell started a model turn")
 	}
-	if _, err := w.Submit(ctx, "shell", config, "req-1", "Run the fixture command.", nil); err != nil {
+	if _, err := w.Submit(ctx, "shell", config, "req-1", "Run the fixture command."); err != nil {
 		t.Fatal(err)
 	}
 	wait(func(s State) bool {
@@ -412,7 +412,7 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 			t.Fatalf("subscribe %s: %v", id, err)
 		}
 		t.Cleanup(sub.Cancel)
-		if receipt, err := w.Submit(ctx, id, config, "req-1", id+" prompt", nil); err != nil || receipt.ID == "" {
+		if receipt, err := w.Submit(ctx, id, config, "req-1", id+" prompt"); err != nil || receipt == "" {
 			t.Fatalf("submit %s: %+v %v", id, receipt, err)
 		}
 		return sub

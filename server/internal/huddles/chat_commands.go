@@ -348,7 +348,11 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	var submission pidur.SubmissionReceipt
 	switch cmd.Type {
 	case "submit":
-		submission, err = h.engine.Submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, toneTransition(cmd.Tone))
+		if tone := toneTransition(cmd.Tone); tone != nil {
+			submission, err = h.engine.SubmitWithTone(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)
+		} else {
+			submission.ID, err = h.engine.Submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
+		}
 	case "steer":
 		submission.ID, err = h.engine.Steer(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
 	case "continue":

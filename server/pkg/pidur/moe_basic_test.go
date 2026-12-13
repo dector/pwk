@@ -228,7 +228,7 @@ func TestMoeBasicTools(t *testing.T) {
 		t.Fatal("! or !! started a model turn")
 	}
 
-	if receipt, err := w.Submit(ctx, huddle, cfg, "basic-turn", prompt, nil); err != nil || receipt.ID == "" {
+	if receipt, err := w.Submit(ctx, huddle, cfg, "basic-turn", prompt); err != nil || receipt == "" {
 		t.Fatalf("submit: %+v, %v", receipt, err)
 	}
 	state := wait("model turn", func(s State) bool { return s.Status == "idle" && s.FinishedReplyID > 0 })

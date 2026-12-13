@@ -13,7 +13,8 @@ type Engine interface {
 	Release(context.Context, string, pidur.Config) error
 	Configure(context.Context, string, pidur.Config, pidur.Config) error
 	Subscribe(context.Context, string, pidur.Config) (*pidur.Subscription, error)
-	Submit(context.Context, string, pidur.Config, string, string, *pidur.ToneTransition) (pidur.SubmissionReceipt, error)
+	Submit(context.Context, string, pidur.Config, string, string) (string, error)
+	SubmitWithTone(context.Context, string, pidur.Config, string, string, pidur.ToneTransition) (pidur.SubmissionReceipt, error)
 	Steer(context.Context, string, pidur.Config, string, string) (string, error)
 	RunShell(context.Context, string, pidur.Config, string, bool) (string, error)
 	Interrupt(context.Context, string, pidur.Config, string) error

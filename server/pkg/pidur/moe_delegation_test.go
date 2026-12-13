@@ -134,7 +134,7 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 		}
 		config = configured
 	}
-	if _, err := w.Submit(ctx, parent, config, "submit", "Delegate a task.", nil); err != nil {
+	if _, err := w.Submit(ctx, parent, config, "submit", "Delegate a task."); err != nil {
 		t.Fatal(err)
 	}
 

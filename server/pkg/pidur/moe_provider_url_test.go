@@ -209,7 +209,7 @@ func TestMoeSavedProviderURLWithGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sub.Cancel()
-	if _, err := w.Submit(ctx, "saved", config, "saved-request", "hello", nil); err != nil {
+	if _, err := w.Submit(ctx, "saved", config, "saved-request", "hello"); err != nil {
 		t.Fatal(err)
 	}
 	for {
