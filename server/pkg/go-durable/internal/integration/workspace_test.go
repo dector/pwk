@@ -1,4 +1,4 @@
-package durable
+package integration_test
 
 import (
 	"context"
@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 const moeFixtureProject = "a0b1c2d3-0123-4567-89ab-0123456789ab"
@@ -90,7 +92,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	fixture := func(verify string) {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, bun, "--no-env-file", "-")
-		cmd.Dir = filepath.Join("..", "..", "..", "worker")
+		cmd.Dir = filepath.Join("..", "..", "..", "..", "..", "worker")
 		cmd.Stdin = strings.NewReader(moeBunFixture)
 		cmd.Env = append(os.Environ(), "PWK_FIXTURE_DIR="+dir, "PWK_FIXTURE_PROJECT="+moeFixtureProject,
 			"PWK_FIXTURE_DIRECTORY="+moeFixtureDirectory, "PWK_FIXTURE_VERIFY="+verify)
@@ -114,9 +116,9 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
-	newWorker := func() *Worker {
-		w, err := NewMoeWorker(ctx, bundle, dir, providerConfig)
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	newWorker := func() *durable.Worker {
+		w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +128,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	w := newWorker()
 	checkHistory := func(id, route, text string) {
 		t.Helper()
-		page, err := w.ScanEntries(ctx, id, route, EntryQuery{Order: "ascending"}, 16, EntryCursor{})
+		page, err := w.ScanEntries(ctx, id, route, durable.EntryQuery{Order: "ascending"}, 16, durable.EntryCursor{})
 		if err != nil || (text == "") != (len(page.Items) == 0) {
 			t.Fatalf("committed entries %s: %+v %v", id, page, err)
 		}
@@ -143,7 +145,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	}
 	checkError := func(err error, fragment string) {
 		t.Helper()
-		var code *Error
+		var code *durable.Error
 		if !errors.As(err, &code) || code.Code != "configuration" || !strings.Contains(err.Error(), fragment) {
 			t.Fatalf("expected configuration error containing %q, got %v", fragment, err)
 		}
@@ -216,7 +218,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	if err := w.Release(ctx, "alpha", config); err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := w.SubmitInput(ctx, "fresh", config, InputDraft{RequestID: "fresh-request", Content: "fresh prompt", WhenBusy: RejectWhenBusy})
+	receipt, err := w.SubmitInput(ctx, "fresh", config, durable.InputDraft{RequestID: "fresh-request", Content: "fresh prompt", WhenBusy: durable.RejectWhenBusy})
 	if err != nil || receipt == "" {
 		t.Fatalf("submit: %+v %v", receipt, err)
 	}
@@ -245,7 +247,7 @@ wait:
 	w = newWorker()
 	checkHistory("fresh", moeFixtureProject, "fresh prompt")
 	before := requests.Load()
-	replay, err := w.SubmitInput(ctx, "fresh", config, InputDraft{RequestID: "fresh-request", Content: "fresh prompt", WhenBusy: RejectWhenBusy})
+	replay, err := w.SubmitInput(ctx, "fresh", config, durable.InputDraft{RequestID: "fresh-request", Content: "fresh prompt", WhenBusy: durable.RejectWhenBusy})
 	if err != nil || replay != receipt || requests.Load() != before+1 {
 		t.Fatalf("replay did not reuse the stored submission: %+v %v", replay, err)
 	}

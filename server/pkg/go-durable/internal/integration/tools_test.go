@@ -1,6 +1,6 @@
 //go:build unix
 
-package durable
+package integration_test
 
 import (
 	"context"
@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 func TestMoeBasicTools(t *testing.T) {
@@ -156,14 +158,14 @@ func TestMoeBasicTools(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "sol", APIKey: "fake-only"}
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "sol", APIKey: "fake-only"}
 	t.Setenv("BASH_ENV", "")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	dataDir, cwd := t.TempDir(), t.TempDir()
-	newWorker := func() *Worker {
+	newWorker := func() *durable.Worker {
 		t.Helper()
-		w, err := NewMoeWorker(ctx, bundle, dataDir, providerConfig)
+		w, err := durable.NewMoeWorker(ctx, bundle, dataDir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +189,7 @@ func TestMoeBasicTools(t *testing.T) {
 		t.Fatalf("activate Basic: %v", err)
 	}
 	defer sub.Cancel()
-	wait := func(label string, ready func(State) bool) State {
+	wait := func(label string, ready func(durable.State) bool) durable.State {
 		t.Helper()
 		last := sub.Snapshot.State
 		for {
@@ -212,7 +214,7 @@ func TestMoeBasicTools(t *testing.T) {
 	if result, err := w.RunShell(ctx, huddle, cfg, publicScript, false); err != nil || result != "" {
 		t.Fatalf("public !: want an empty direct result, got %q, %v", result, err)
 	}
-	publicState := wait("public shell result", func(s State) bool {
+	publicState := wait("public shell result", func(s durable.State) bool {
 		return s.Status == "idle" && len(s.Messages) > 0 && s.Messages[0].Role == "shell"
 	})
 	publicText := publicState.Messages[0].Content
@@ -226,10 +228,10 @@ func TestMoeBasicTools(t *testing.T) {
 		t.Fatal("! or !! started a model turn")
 	}
 
-	if receipt, err := w.SubmitInput(ctx, huddle, cfg, InputDraft{RequestID: "basic-turn", Content: prompt, WhenBusy: RejectWhenBusy}); err != nil || receipt == "" {
+	if receipt, err := w.SubmitInput(ctx, huddle, cfg, durable.InputDraft{RequestID: "basic-turn", Content: prompt, WhenBusy: durable.RejectWhenBusy}); err != nil || receipt == "" {
 		t.Fatalf("submit: %+v, %v", receipt, err)
 	}
-	state := wait("model turn", func(s State) bool { return s.Status == "idle" && s.FinishedReplyID > 0 })
+	state := wait("model turn", func(s durable.State) bool { return s.Status == "idle" && s.FinishedReplyID > 0 })
 	if len(state.Messages) == 0 || state.Messages[len(state.Messages)-1].Role != "assistant" ||
 		state.Messages[len(state.Messages)-1].Content != reply || posts.Load() != int32(len(tools)+1) {
 		t.Fatalf("unexpected finished turn after %d model requests: %+v", posts.Load(), state)
@@ -240,7 +242,7 @@ func TestMoeBasicTools(t *testing.T) {
 	if got, err := os.ReadFile(skillPath); err != nil || string(got) != skillText {
 		t.Fatalf("read-only skill fixture changed: %q, %v", got, err)
 	}
-	calls := map[string]ToolCall{}
+	calls := map[string]durable.ToolCall{}
 	for _, message := range state.Messages {
 		if containsPrivate(message.Content) {
 			t.Fatalf("private !! reached live state: %+v", message)
@@ -259,7 +261,7 @@ func TestMoeBasicTools(t *testing.T) {
 	w = newWorker()
 	for _, tool := range tools {
 		call := calls[tool.id]
-		if call.Name != tool.name || call.Status != "succeeded" || !ValidEntryID(call.ResultEntryID) {
+		if call.Name != tool.name || call.Status != "succeeded" || !durable.ValidEntryID(call.ResultEntryID) {
 			t.Fatalf("missing successful tool call %s: %+v", tool.id, call)
 		}
 		result, err := w.ToolResult(ctx, huddle, cfg, call.ResultEntryID)

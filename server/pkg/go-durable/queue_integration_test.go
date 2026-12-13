@@ -8,10 +8,15 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+const moeFixtureProject = "a0b1c2d3-0123-4567-89ab-0123456789ab"
+
+var moeFixtureDirectory = "dir-" + strings.Repeat("a", 64)
 
 func TestMoeWorkerPromptQueue(t *testing.T) {
 	bundle := os.Getenv("PWK_MOEJS_TEST_BUNDLE")

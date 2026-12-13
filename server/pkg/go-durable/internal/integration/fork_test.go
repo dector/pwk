@@ -1,4 +1,4 @@
-package durable
+package integration_test
 
 import (
 	"context"
@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 // Seed committed history with Bun. No scheduler or provider is needed.
@@ -124,10 +126,10 @@ func testMoeFork(t *testing.T, bundle, bun, kind string) {
 		fmt.Fprint(w, `{"data":[{"id":"fixture","ext-ruta":{"supported_endpoints":["/v1/chat/completions"]}}]}`)
 	}))
 	defer provider.Close()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
-	newWorker := func() *Worker {
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	newWorker := func() *durable.Worker {
 		t.Helper()
-		w, err := NewMoeWorker(ctx, bundle, dir, providerConfig)
+		w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +153,7 @@ func testMoeFork(t *testing.T, bundle, bun, kind string) {
 	fixture := func(phase string) string {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, bun, "--no-env-file", "-")
-		cmd.Dir = filepath.Join("..", "..", "..", "worker")
+		cmd.Dir = filepath.Join("..", "..", "..", "..", "..", "worker")
 		cmd.Stdin = strings.NewReader(moeForkFixture)
 		cmd.Env = append(os.Environ(), "FORK_PHASE="+phase, "FORK_DATA="+dir,
 			"FORK_STORE="+filepath.Join(dir, kind, route, "agent.sqlite"))
@@ -166,16 +168,16 @@ func testMoeFork(t *testing.T, bundle, bun, kind string) {
 		t.Fatal(err)
 	}
 	const userFork, assistantFork, emptyFork, rejected = "fork-aaaaaaaaaa", "fork-bbbbbbbbbb", "fork-cccccccccc", "fork-dddddddddd"
-	fork := func(source, dest string, cfg Config, entry, role, want string) {
+	fork := func(source, dest string, cfg durable.Config, entry, role, want string) {
 		t.Helper()
 		if draft, err := w.Fork(ctx, source, dest, cfg, entry, role); err != nil || draft != want {
 			t.Fatalf("fork %s %s -> %s: draft %q, err %v; want %q", source, entry, dest, draft, err, want)
 		}
 	}
-	reject := func(source, dest string, cfg Config, entry, role, want string) {
+	reject := func(source, dest string, cfg durable.Config, entry, role, want string) {
 		t.Helper()
 		_, err := w.Fork(ctx, source, dest, cfg, entry, role)
-		var code *Error
+		var code *durable.Error
 		if !errors.As(err, &code) || code.Code != want {
 			t.Fatalf("fork %s -> %s: expected %s, got %v", source, dest, want, err)
 		}

@@ -1,4 +1,4 @@
-package durable
+package integration_test
 
 import (
 	"context"
@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 // Seed the persisted state of a placed input and a cut-off request without
@@ -96,7 +98,7 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	fixture := func(phase string) string {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, bun, "--no-env-file", "-")
-		cmd.Dir = filepath.Join("..", "..", "..", "worker")
+		cmd.Dir = filepath.Join("..", "..", "..", "..", "..", "worker")
 		cmd.Stdin = strings.NewReader(moeRecoveryFixture)
 		cmd.Env = append(os.Environ(), "PWK_FIXTURE_PHASE="+phase,
 			"PWK_FIXTURE_STORE="+filepath.Join(dir, "projects", moeFixtureProject, "agent.sqlite"))
@@ -138,8 +140,8 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "launch-model", APIKey: "fake-only"}
-	w, err := NewMoeWorker(ctx, bundle, dir, providerConfig)
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "launch-model", APIKey: "fake-only"}
+	w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +156,7 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	saved.SystemPrompt = "saved instructions"
 	checkError := func(err error, fragment string) {
 		t.Helper()
-		var got *Error
+		var got *durable.Error
 		if !errors.As(err, &got) || got.Code != "configuration" || !strings.Contains(err.Error(), fragment) {
 			t.Fatalf("expected configuration error containing %q, got %v", fragment, err)
 		}
@@ -180,14 +182,14 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	wrong := saved
 	wrong.ProjectUUID = ""
 	wrong.DirectoryKey = moeFixtureDirectory
-	w.LoadProjectRecoveryConfig(func(context.Context, string, string) (Config, error) { return wrong, nil })
+	w.LoadProjectRecoveryConfig(func(context.Context, string, string) (durable.Config, error) { return wrong, nil })
 	_, err = w.Subscribe(ctx, "trigger", config)
 	checkError(err, "Invalid workspace recovery route")
 	unchanged(0)
 
 	missingModel := saved
 	missingModel.Model = "missing-model"
-	w.LoadProjectRecoveryConfig(func(context.Context, string, string) (Config, error) { return missingModel, nil })
+	w.LoadProjectRecoveryConfig(func(context.Context, string, string) (durable.Config, error) { return missingModel, nil })
 	_, err = w.Subscribe(ctx, "trigger", config)
 	checkError(err, "Cannot recover huddle")
 	unchanged(1)
@@ -200,17 +202,17 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	}
 
 	var loaded []string
-	w.LoadProjectRecoveryConfig(func(_ context.Context, route, id string) (Config, error) {
+	w.LoadProjectRecoveryConfig(func(_ context.Context, route, id string) (durable.Config, error) {
 		if route != config.ProjectUUID || (id != "admitted" && id != "cut-off") {
-			return Config{}, fmt.Errorf("unexpected lookup: %s %s", route, id)
+			return durable.Config{}, fmt.Errorf("unexpected lookup: %s %s", route, id)
 		}
 		loaded = append(loaded, id)
 		return saved, nil
 	})
-	queueEvents := make(chan queueCountEvent, 1)
+	queueEvents := make(chan int, 1)
 	defer w.ObserveQueueCounts(func(uid string, count int) {
 		if uid == "cut-off" {
-			queueEvents <- queueCountEvent{uid, count}
+			queueEvents <- count
 		}
 	})()
 	trigger, err := w.Subscribe(ctx, "trigger", config)
@@ -221,7 +223,14 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	if len(loaded) != 2 || loaded[0] == loaded[1] || len(trigger.Snapshot.State.Messages) != 0 {
 		t.Fatalf("wrong recovery set or trigger transcript: %v %+v", loaded, trigger.Snapshot.State.Messages)
 	}
-	nextQueueCount(t, queueEvents, queueCountEvent{"cut-off", 1})
+	select {
+	case count := <-queueEvents:
+		if count != 1 {
+			t.Fatalf("cut-off queue count = %d, want 1", count)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no queue count for cut-off")
+	}
 	// Go has not activated the recovered sibling yet. Its state route makes
 	// Release reach the guest, which must reject an inconsistent saved config.
 	checkError(w.Release(ctx, "cut-off", config), "differs from active config")
@@ -236,7 +245,7 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 		t.Fatal("admitted input did not reach the provider after trigger activation")
 	}
 
-	await := func(id string, done func(State) bool) State {
+	await := func(id string, done func(durable.State) bool) durable.State {
 		t.Helper()
 		sub, err := w.Subscribe(ctx, id, saved)
 		if err != nil {
@@ -256,11 +265,11 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 		}
 		return state
 	}
-	failed := await("cut-off", func(s State) bool { return s.Status == "failed" })
+	failed := await("cut-off", func(s durable.State) bool { return s.Status == "failed" })
 	if !strings.HasPrefix(failed.Error, "interrupted:") || failed.ContinueFailureID != "" {
 		t.Fatalf("cut-off request was not settled as interrupted: %+v", failed)
 	}
-	settled := await("admitted", func(s State) bool { return s.Status == "failed" || s.FinishedReplyID > 0 })
+	settled := await("admitted", func(s durable.State) bool { return s.Status == "failed" || s.FinishedReplyID > 0 })
 	if settled.Status == "failed" || len(settled.Messages) != 2 || settled.Messages[0].Content != "admitted prompt" || settled.Messages[1].Content != "recovered reply" {
 		t.Fatalf("admitted input did not recover: %+v", settled)
 	}

@@ -1,4 +1,4 @@
-package durable
+package integration_test
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 func TestMoeWorkerDelegation(t *testing.T) {
@@ -86,8 +88,8 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 		}
 	}))
 	defer provider.Close()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,17 +99,17 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 	started := make(chan delegationCall, 1)
 	cancelled := make(chan struct{}, 1)
 	var calls atomic.Int32
-	w.HandleDelegation(func(childCtx context.Context, parent, id, prompt string) DelegationResult {
+	w.HandleDelegation(func(childCtx context.Context, parent, id, prompt string) durable.DelegationResult {
 		if calls.Add(1) != 1 {
-			return DelegationResult{Output: "Unexpected repeated delegation", IsError: true}
+			return durable.DelegationResult{Output: "Unexpected repeated delegation", IsError: true}
 		}
 		started <- delegationCall{parent, id, prompt}
 		if abort {
 			<-childCtx.Done()
 			cancelled <- struct{}{}
-			return DelegationResult{Output: "Mock child cancelled.", IsError: true}
+			return durable.DelegationResult{Output: "Mock child cancelled.", IsError: true}
 		}
-		return DelegationResult{ChildUID: "mock-child", Output: output}
+		return durable.DelegationResult{ChildUID: "mock-child", Output: output}
 	})
 
 	config, err := w.Preview(ctx, t.TempDir())
@@ -132,14 +134,14 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 		}
 		config = configured
 	}
-	if _, err := w.SubmitInput(ctx, parent, config, InputDraft{RequestID: "submit", Content: "Delegate a task.", WhenBusy: RejectWhenBusy}); err != nil {
+	if _, err := w.SubmitInput(ctx, parent, config, durable.InputDraft{RequestID: "submit", Content: "Delegate a task.", WhenBusy: durable.RejectWhenBusy}); err != nil {
 		t.Fatal(err)
 	}
 
 	uuid := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	awaitState := func(done func(State) bool) {
+	awaitState := func(done func(durable.State) bool) {
 		t.Helper()
-		var last State
+		var last durable.State
 		for {
 			select {
 			case frame := <-sub.Frames:
@@ -176,9 +178,9 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 		default:
 			t.Fatal("interrupt returned before cancelling the delegation")
 		}
-		awaitState(func(s State) bool { return s.Status == "idle" && len(s.Messages) > 0 && s.FinishedReplyID == 0 })
+		awaitState(func(s durable.State) bool { return s.Status == "idle" && len(s.Messages) > 0 && s.FinishedReplyID == 0 })
 	} else {
-		awaitState(func(s State) bool {
+		awaitState(func(s durable.State) bool {
 			return s.Status == "idle" && s.FinishedReplyID > 0 && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Content == answer
 		})
 	}

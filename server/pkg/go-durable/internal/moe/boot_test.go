@@ -1,4 +1,4 @@
-package durable
+package moe
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestMoeBootRandomUUID(t *testing.T) {
-	script, err := moejs.CompileScript("uuid.js", moeBoot+`crypto.randomUUID();`)
+	script, err := moejs.CompileScript("uuid.js", bootScript+`crypto.randomUUID();`)
 	if err != nil {
 		t.Fatal(err)
 	}

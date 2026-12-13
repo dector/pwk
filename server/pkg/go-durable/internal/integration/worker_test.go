@@ -1,4 +1,4 @@
-package durable
+package integration_test
 
 import (
 	"context"
@@ -13,35 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-)
 
-func TestMoeProviderAllowlist(t *testing.T) {
-	base, err := parseMoeBase("http://127.0.0.1:12345/v1/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := &moeBackend{base: base}
-	for _, tc := range []struct {
-		method, path string
-		allowed      bool
-	}{
-		{"GET", "/v1/models", true}, {"POST", "/v1/chat/completions", true}, {"POST", "/v1/responses", true},
-		{"GET", "/v1/chat/completions", false}, {"POST", "/v1/../v1/responses", false}, {"POST", "/v1/responses?extra=1", false},
-		{"POST", "/v1/%72esponses", false}, {"POST", "http://example.test/v1/responses", false},
-	} {
-		raw := tc.path
-		if raw[0] == '/' {
-			raw = "http://127.0.0.1:12345" + raw
-		}
-		req, err := http.NewRequest(tc.method, raw, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if allowed := b.allow(req) == nil; allowed != tc.allowed {
-			t.Errorf("%s %s: allowed = %v", tc.method, raw, allowed)
-		}
-	}
-}
+	"github.com/dector/pwk/server/pkg/go-durable"
+)
 
 // Run with PWK_MOEJS_TEST_BUNDLE pointing to the browser-target worker bundle.
 func TestMoeWorkerChat(t *testing.T) {
@@ -59,7 +33,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	const prompt = "What is the capital of France?"
-	tone := ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
+	tone := durable.ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
 	var posts atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -86,10 +60,10 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 		}
 	}))
 	defer provider.Close()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	dir := t.TempDir()
-	newWorker := func() *Worker {
-		w, err := NewMoeWorker(ctx, bundle, dir, providerConfig)
+	newWorker := func() *durable.Worker {
+		w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -243,10 +217,10 @@ func TestMoeWorkerShell(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	t.Setenv("BASH_ENV", "")
 
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +247,7 @@ func TestMoeWorkerShell(t *testing.T) {
 	if out, err := w.RunShell(ctx, "shell", config, "pwd", false); err != nil || out != "" {
 		t.Fatalf("public shell result: %q, %v", out, err)
 	}
-	wait := func(done func(State) bool) {
+	wait := func(done func(durable.State) bool) {
 		t.Helper()
 		for {
 			select {
@@ -291,16 +265,16 @@ func TestMoeWorkerShell(t *testing.T) {
 			}
 		}
 	}
-	wait(func(s State) bool {
+	wait(func(s durable.State) bool {
 		return s.Status == "idle" && len(s.Messages) == 1 && s.Messages[0].Role == "shell" && strings.Contains(s.Messages[0].Content, cwd)
 	})
 	if posts.Load() != 0 {
 		t.Fatal("direct shell started a model turn")
 	}
-	if _, err := w.SubmitInput(ctx, "shell", config, InputDraft{RequestID: "req-1", Content: "Run the fixture command.", WhenBusy: RejectWhenBusy}); err != nil {
+	if _, err := w.SubmitInput(ctx, "shell", config, durable.InputDraft{RequestID: "req-1", Content: "Run the fixture command.", WhenBusy: durable.RejectWhenBusy}); err != nil {
 		t.Fatal(err)
 	}
-	wait(func(s State) bool {
+	wait(func(s durable.State) bool {
 		return s.Status == "idle" && s.FinishedReplyID > 0 && len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Content == "Shell finished."
 	})
 
@@ -388,8 +362,8 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 		cancel() // Unblock gated handlers on failure before closing the server.
 		provider.Close()
 	}()
-	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,19 +373,19 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.DirectoryKey = moeFixtureDirectory
-	start := func(id string) *Subscription {
+	start := func(id string) *durable.Subscription {
 		t.Helper()
 		sub, err := w.Subscribe(ctx, id, config)
 		if err != nil {
 			t.Fatalf("subscribe %s: %v", id, err)
 		}
 		t.Cleanup(sub.Cancel)
-		if receipt, err := w.SubmitInput(ctx, id, config, InputDraft{RequestID: "req-1", Content: id + " prompt", WhenBusy: RejectWhenBusy}); err != nil || receipt == "" {
+		if receipt, err := w.SubmitInput(ctx, id, config, durable.InputDraft{RequestID: "req-1", Content: id + " prompt", WhenBusy: durable.RejectWhenBusy}); err != nil || receipt == "" {
 			t.Fatalf("submit %s: %+v %v", id, receipt, err)
 		}
 		return sub
 	}
-	wait := func(sub *Subscription, label, status, reply string) State {
+	wait := func(sub *durable.Subscription, label, status, reply string) durable.State {
 		t.Helper()
 		last := sub.Snapshot.State
 		for {

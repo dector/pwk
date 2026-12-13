@@ -1,4 +1,4 @@
-package durable
+package integration_test
 
 import (
 	"context"
@@ -11,33 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-)
 
-func TestMoeProviderBaseCanonicalization(t *testing.T) {
-	for _, tc := range []struct{ raw, want string }{
-		{"HTTP://LOCALHOST:00080/api/./discard/../v1///", "http://localhost/api/v1"},
-		{"https://EXAMPLE.test:443/v1//.", "https://example.test/v1/"},
-		{"https://EXAMPLE.test:80/../v1", "https://example.test:80/v1"},
-		{"http://[0:0:0:0:0:0:0:1]:80/v1", "http://[::1]/v1"},
-		{"http://[2001:0DB8:0:0::1]:8000/v1", "http://[2001:db8::1]:8000/v1"},
-		{"http://localhost:80/../../", "http://localhost"},
-	} {
-		t.Run(tc.raw, func(t *testing.T) {
-			base, err := parseMoeBase(tc.raw)
-			if err != nil || base.String() != tc.want {
-				t.Fatalf("got %v, %v; want %s", base, err, tc.want)
-			}
-		})
-	}
-	for _, raw := range []string{
-		"file:///v1", "http://user@localhost/v1", "http://localhost/v1?", "http://localhost/v1#",
-		"http://localhost/%2fv1", `http://localhost/v1\private`, "http://localhost:65536/v1", "http://[fe80::1%25lo]/v1",
-	} {
-		if _, err := parseMoeBase(raw); err == nil {
-			t.Errorf("unexpectedly accepted %q", raw)
-		}
-	}
-}
+	"github.com/dector/pwk/server/pkg/go-durable"
+)
 
 // Exercise the real Fetch bridge and Go activation/recovery exchange without
 // needing a built worker bundle. All network destinations are loopback.
@@ -75,7 +51,7 @@ func TestMoeProviderURLsFromSavedCommands(t *testing.T) {
 	recoveryBase := saved.URL + "/recovery"
 	redirectBase := current.URL + "/redirect"
 	otherBase := other.URL + "/v1"
-	providerConfig := ProviderConfig{BaseURL: defaultBase}
+	providerConfig := durable.ProviderConfig{BaseURL: defaultBase}
 	otherJSON, _ := json.Marshal(otherBase)
 	source := fmt.Sprintf(`
 const other = %s;
@@ -127,7 +103,7 @@ export function shutdown() { hostClosed(); }
 `, otherJSON)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	w, err := NewEmbeddedMoeWorker(ctx, source, t.TempDir(), providerConfig)
+	w, err := durable.NewEmbeddedMoeWorker(ctx, source, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,9 +113,9 @@ export function shutdown() { hostClosed(); }
 		t.Fatalf("preview didn't use host-owned base: %+v, %v", config, err)
 	}
 	config.BaseURL = savedBase
-	w.LoadProjectRecoveryConfig(func(_ context.Context, _, id string) (Config, error) {
+	w.LoadProjectRecoveryConfig(func(_ context.Context, _, id string) (durable.Config, error) {
 		if id != "recover" {
-			return Config{}, fmt.Errorf("unexpected recovery ID: %q", id)
+			return durable.Config{}, fmt.Errorf("unexpected recovery ID: %q", id)
 		}
 		saved := config
 		saved.BaseURL = recoveryBase
@@ -188,10 +164,10 @@ func TestMoeSavedProviderURLWithGuest(t *testing.T) {
 		}
 	}))
 	defer old.Close()
-	providerConfig := ProviderConfig{BaseURL: current.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	providerConfig := durable.ProviderConfig{BaseURL: current.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +183,7 @@ func TestMoeSavedProviderURLWithGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sub.Cancel()
-	if _, err := w.SubmitInput(ctx, "saved", config, InputDraft{RequestID: "saved-request", Content: "hello", WhenBusy: RejectWhenBusy}); err != nil {
+	if _, err := w.SubmitInput(ctx, "saved", config, durable.InputDraft{RequestID: "saved-request", Content: "hello", WhenBusy: durable.RejectWhenBusy}); err != nil {
 		t.Fatal(err)
 	}
 	for {

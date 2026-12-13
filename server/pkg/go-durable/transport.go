@@ -7,9 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/MoeForge/moejs"
-
-	"github.com/dector/pwk/server/internal/jsbridge"
+	"github.com/dector/pwk/server/pkg/go-durable/internal/moe"
 )
 
 type command struct {
@@ -74,7 +72,8 @@ type commandFrame struct {
 }
 
 type process struct {
-	moe         *moeProcess
+	guest       *moe.Guest
+	stopped     chan struct{}
 	writes      chan commandFrame
 	done        chan struct{}
 	pending     map[uint64]chan reply
@@ -84,7 +83,7 @@ type process struct {
 }
 
 func newProcess() *process {
-	return &process{writes: make(chan commandFrame, 128), done: make(chan struct{}), pending: make(map[uint64]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
+	return &process{writes: make(chan commandFrame, 128), done: make(chan struct{}), stopped: make(chan struct{}), pending: make(map[uint64]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
 }
 
 // Called with mu held; starting the guest uses only local resources.
@@ -100,7 +99,31 @@ func (w *Worker) startLocked() (*process, error) {
 			return w.process, nil
 		}
 	}
-	return w.startMoeLocked()
+	p := newProcess()
+	guest, err := w.moe.Start(w.ctx, w.dataDir, func(data string) error {
+		var r reply
+		if err := json.Unmarshal([]byte(data), &r); err != nil {
+			return err
+		}
+		w.receive(p, r)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	p.guest = guest
+	w.process = p
+	go w.writeLoop(p)
+	go func() {
+		guest.Run(func() { w.fail(p, errors.New("embedded engine stopped")) })
+		w.mu.Lock()
+		if w.process == p {
+			w.process = nil
+		}
+		close(p.stopped)
+		w.mu.Unlock()
+	}()
+	return p, nil
 }
 
 func (w *Worker) writeLoop(p *process) {
@@ -109,37 +132,16 @@ func (w *Worker) writeLoop(p *process) {
 		case <-p.done:
 			return
 		case frame := <-p.writes:
-			w.moe.registerProviders(frame.providerBases)
-			if err := w.sendMoe(p, frame); err != nil {
+			w.moe.RegisterProviders(frame.providerBases)
+			err := moe.Invoke(p.guest, frame.data, p.done, func(r reply) {
+				w.complete(p, frame.id, r)
+			}, func(err error) { w.fail(p, err) })
+			if err != nil {
 				w.fail(p, err)
 				return
 			}
 		}
 	}
-}
-
-func (w *Worker) sendMoe(p *process, frame commandFrame) error {
-	return jsbridge.Invoke(p.moe.loop, p.moe.call, frame.data, p.done, func(rt *moejs.Runtime, value moejs.Value) error {
-		ok, err := rt.Get(value, "ok")
-		if err != nil || !ok.IsBool() {
-			return errors.New("embedded reply must have a boolean ok field")
-		}
-		var r reply
-		if err := rt.UnmarshalWith(value, &r, moejs.DecodeOptions{MaxBytes: 8 << 20}); err != nil {
-			return err
-		}
-		w.complete(p, frame.id, r)
-		return nil
-	}, func(err error) { w.fail(p, err) })
-}
-
-func (w *Worker) receiveMoeEvent(p *process, data string) error {
-	var r reply
-	if err := json.Unmarshal([]byte(data), &r); err != nil {
-		return err
-	}
-	w.receive(p, r)
-	return nil
 }
 
 func (w *Worker) receive(p *process, r reply) {
@@ -264,7 +266,7 @@ func (w *Worker) fail(p *process, err error) {
 		w.publishLocked(s, state)
 	}
 	w.mu.Unlock()
-	p.moe.stopNow()
+	p.guest.Interrupt()
 }
 func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error) {
 	w.mu.Lock()
@@ -296,7 +298,7 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 	// neither HTTP nor WebSocket clients can set base_url. Recovery IDs
 	// from the guest are resolved against that store by Go.
 	addBase := func(config Config) error {
-		base, err := parseMoeBase(config.BaseURL)
+		base, err := moe.ParseProviderBase(config.BaseURL)
 		if err != nil {
 			return &Error{"configuration", err.Error()}
 		}
@@ -332,7 +334,7 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 		if c.Method == "preview" && r.Config != nil {
 			// Preview configs may be persisted and sent back to Go as trusted
 			// inputs. Do not let a guest reply choose a new endpoint that way.
-			r.Config.BaseURL = w.moe.defaultBase
+			r.Config.BaseURL = w.moe.DefaultBaseURL()
 		}
 		return r, nil
 	case <-ctx.Done():
@@ -345,7 +347,7 @@ func (w *Worker) Kill() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if p := w.process; p != nil {
-		p.moe.stopNow()
+		p.guest.Interrupt()
 	}
 }
 
@@ -366,9 +368,9 @@ func (w *Worker) Close() error {
 	}
 	w.mu.Unlock()
 	if p != nil {
-		p.moe.closeGuest()
+		p.guest.Shutdown()
 		select {
-		case <-p.moe.stopped:
+		case <-p.stopped:
 		case <-time.After(2 * time.Second):
 			w.fail(p, errors.New("engine shutdown"))
 		}

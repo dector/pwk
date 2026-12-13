@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+
+	"github.com/dector/pwk/server/pkg/go-durable/internal/moe"
 )
 
 type listener struct {
@@ -27,7 +29,7 @@ type Worker struct {
 	cancel             context.CancelFunc
 	dataDir            string
 	process            *process
-	moe                *moeBackend
+	moe                *moe.Backend
 	huddles            map[string]*huddleState
 	next               uint64
 	closed             bool
@@ -40,7 +42,7 @@ type Worker struct {
 	deliveringQueueCounts bool
 }
 
-func newWorker(ctx context.Context, dataDir string, backend *moeBackend) (*Worker, error) {
+func newWorker(ctx context.Context, dataDir string, backend *moe.Backend) (*Worker, error) {
 	dataDir, err := filepath.Abs(dataDir)
 	if err != nil {
 		return nil, err
