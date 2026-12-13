@@ -91,6 +91,39 @@ func TestChatPaletteNavigationAndSearch(t *testing.T) {
 	}
 }
 
+func TestChatPaletteHuddleGroups(t *testing.T) {
+	c := &chatScreen{
+		huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "started", Config: &huddleConfig{DirectoryKey: "workspace"}}},
+		ready:  true,
+		conn:   &pwkapi.ChatConn{},
+		state:  chatState{Status: "running"},
+	}
+	m := model{chat: c, width: 80, height: 24}
+	s := &screen{width: m.width}
+	pressChatKeys(t, m, toggleChatPalette, tea.KeyPressMsg{Code: 'h'})
+	content := m.renderChatPalette(s, "")
+	rest := content
+	for _, text := range []string{
+		"RUN", "› Queue", "Interrupt",
+		"INSPECT", "Timeline", "Sub-huddles", "Log",
+		"MANAGE", "Rename", "Export ›", "Archive ›",
+	} {
+		_, after, found := strings.Cut(rest, text)
+		if !found {
+			t.Fatalf("missing or out-of-order %q:\n%s", text, content)
+		}
+		rest = after
+	}
+
+	c.huddle.Config = nil
+	c.state.Status = "idle"
+	content = m.renderChatPalette(s, "")
+	if strings.Contains(content, "RUN") || strings.Contains(content, "Queue") || strings.Contains(content, "Interrupt") ||
+		!strings.Contains(content, "INSPECT") || !strings.Contains(content, "MANAGE") {
+		t.Fatalf("expected the empty Run group to be hidden:\n%s", content)
+	}
+}
+
 func TestChatPaletteArchive(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

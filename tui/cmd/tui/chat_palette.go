@@ -63,16 +63,16 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Expand +1 column", hotkey: "{", run: resizeChatSidebar(1)},
 	}}},
 	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{items: []chatAction{
-		{label: "Rename", hotkey: "r", run: renameChat},
-		{label: "Archive", hotkey: "a", submenu: &chatArchiveConfirmation},
-		{label: "Interrupt", hotkey: "x", run: interruptFromPalette, available: (*chatScreen).canInterrupt},
-		{label: "Timeline", hotkey: "t", run: openTimeline},
-		{label: "Sub-huddles", hotkey: "s", run: openChatSubHuddles},
-		{label: "Queue", hotkey: "q", run: openQueue, available: func(c *chatScreen) bool {
+		{label: "Queue", hotkey: "q", group: "RUN", run: openQueue, available: func(c *chatScreen) bool {
 			return c.huddle.Config.WorkspaceKey() != ""
 		}},
-		{label: "Log", hotkey: "l", run: openHuddleLog},
-		{label: "Export", hotkey: "E", submenu: &chatExportActions},
+		{label: "Interrupt", hotkey: "x", group: "RUN", run: interruptFromPalette, available: (*chatScreen).canInterrupt},
+		{label: "Timeline", hotkey: "t", group: "INSPECT", run: openTimeline},
+		{label: "Sub-huddles", hotkey: "s", group: "INSPECT", run: openChatSubHuddles},
+		{label: "Log", hotkey: "l", group: "INSPECT", run: openHuddleLog},
+		{label: "Rename", hotkey: "r", group: "MANAGE", run: renameChat},
+		{label: "Export", hotkey: "E", group: "MANAGE", submenu: &chatExportActions},
+		{label: "Archive", hotkey: "a", group: "MANAGE", submenu: &chatArchiveConfirmation},
 	}}},
 }}
 
