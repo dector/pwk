@@ -110,7 +110,8 @@ func (c *chatScreen) sessionUsageLabel() string {
 }
 
 func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueWidth int) []string {
-	hidden := sidebarMetadataHideOrder[:max(0, len(sidebarMetadataHideOrder)-fieldRoom)]
+	fields := c.sidebarMetadataFields()
+	hidden := fields[:max(0, len(fields)-fieldRoom)]
 	var rows []string
 	appendField := func(label, value string) {
 		if slices.Contains(hidden, label) {
@@ -139,6 +140,9 @@ func (c *chatScreen) huddleSidebar(s *screen, limits []string, fieldRoom, valueW
 		}
 	}
 	appendField("ID", c.huddle.UID)
+	if c.huddle.ForkSourceUID != "" {
+		appendField("Type", "Fork")
+	}
 	appendField("Cwd", sidebarCWD(c.huddle.CWD))
 	appendField(sidebarSkillsLabel, skills)
 	rows = append(rows, limits...)

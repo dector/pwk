@@ -21,6 +21,7 @@ func isMenuKey(key tea.KeyPressMsg) bool {
 type menuItem struct {
 	label, hotkey, group string
 	opensMenu, italic    bool
+	disabled             bool
 }
 
 type menuSearch struct {
@@ -215,7 +216,7 @@ func (v menuView) render(s *screen, height int, background string) string {
 				row(dim.Styled(strings.ToUpper(item.group)), "", false)
 				previousGroup = item.group
 			}
-			active := i == selected
+			active := i == selected && !item.disabled
 			label, right := item.label, item.hotkey
 			if item.italic && s.styled {
 				label = ansi.NewStyle(ansi.AttrItalic).String() + label + ansi.NewStyle(ansi.AttrNoItalic).String()
@@ -246,6 +247,9 @@ func (v menuView) render(s *screen, height int, background string) string {
 				} else {
 					label = "  " + label
 				}
+			}
+			if item.disabled {
+				label = dim.Styled(label)
 			}
 			row(label, right, active)
 		}

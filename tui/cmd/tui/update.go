@@ -336,6 +336,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case forkResult:
 		return m.finishFork(msg)
+	case forkParentLoaded:
+		return m.finishForkParent(msg)
 	case dialResult:
 		if peek := m.chat.subHuddlePeek(); peek != nil && peek.generation == msg.generation {
 			return m, updateSubHuddlePeek(peek, msg)

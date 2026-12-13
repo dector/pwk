@@ -154,6 +154,10 @@ func (m model) finishAttentionJump(msg attentionJumpLoaded) (tea.Model, tea.Cmd)
 }
 
 func (m model) switchHuddle(target huddle) (tea.Model, tea.Cmd) {
+	return m.switchHuddleAt(target, "")
+}
+
+func (m model) switchHuddleAt(target huddle, entryID string) (tea.Model, tea.Cmd) {
 	c := m.chat
 	c.recentDialog = nil
 	if target.UID == c.huddle.UID {
@@ -165,7 +169,7 @@ func (m model) switchHuddle(target huddle) (tea.Model, tea.Cmd) {
 	}
 	if m.draftSaveOutstanding(c) {
 		m.retryDraftBeforeLeaving(c, func(m *model) tea.Cmd {
-			next, cmd := m.switchHuddle(target)
+			next, cmd := m.switchHuddleAt(target, entryID)
 			*m = next.(model)
 			return cmd
 		})
@@ -177,5 +181,14 @@ func (m model) switchHuddle(target huddle) (tea.Model, tea.Cmd) {
 		m.selected = i
 		m.keepSelectionVisible()
 	}
-	return m.openHuddle(target)
+	next, cmd := m.openHuddle(target)
+	if entryID != "" {
+		destination := next.(model).chat
+		destination.timeline, destination.timelineAction = false, nil
+		destination.showInfo, destination.showHelp, destination.showTools = false, false, false
+		destination.blurSidebar()
+		destination.scrollToBottom(autoScroll)
+		destination.jumpToEntry = entryID
+	}
+	return next, cmd
 }

@@ -34,6 +34,15 @@ func (c *Client) ListHuddles(ctx context.Context, options ListHuddlesOptions) ([
 	return huddles, err
 }
 
+func (c *Client) GetHuddle(ctx context.Context, uid string) (Huddle, error) {
+	var huddle Huddle
+	_, err := c.request(ctx, http.MethodGet, huddlePath(uid), nil, &huddle, 8<<20, http.StatusOK)
+	if err == nil && huddle.UID != uid {
+		err = fmt.Errorf("huddle identity mismatch")
+	}
+	return huddle, err
+}
+
 // WorkingHuddles requests activity, attention, queue, and child counts.
 func (c *Client) WorkingHuddles(ctx context.Context) (WorkingHuddles, error) {
 	return c.workingHuddles(ctx, "/huddles/working?attention=true&queue=true&children=true")

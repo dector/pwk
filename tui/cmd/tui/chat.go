@@ -45,6 +45,7 @@ type chatScreen struct {
 	followFinishedID  uint64
 	jumpToTop         bool
 	jumpToLatest      bool
+	jumpToEntry       string // Durable entry ID to reveal after opening a fork's parent.
 	timeline          bool
 	timelineSelection int // One-based message number; zero follows the latest.
 	timelineAction    *chatMessage

@@ -93,6 +93,33 @@ func (c *chatScreen) resolveTranscriptScroll(maxScroll, latestEntry int, reply f
 	c.scrollMax = maxScroll
 }
 
+// Resolve the fork point against the freshly rendered normal transcript.
+func (c *chatScreen) revealForkPoint() {
+	entryID := c.jumpToEntry
+	if entryID == "" || !c.ready {
+		return
+	}
+	c.jumpToEntry = ""
+	c.scrollToBottom(autoScroll)
+	for i, message := range c.state.Messages {
+		// The durable ID is also the prefix of the committed message ID.
+		// ForkEntryID can be omitted if the message is no longer forkable.
+		id, _, committed := strings.Cut(message.ID, ":")
+		if message.ForkEntryID != entryID && (!committed || id != entryID) {
+			continue
+		}
+		body := c.transcript.messages[i].body
+		if body.placement.frame == c.transcript.frame && len(body.rows) > 0 {
+			row := body.placement.start
+			if message.Role == "user" && c.transcript.styled {
+				row++ // Skip the padding before the prompt.
+			}
+			c.setManualTranscriptScroll(max(0, c.scrollMax-row))
+			return
+		}
+	}
+}
+
 func (c *chatScreen) setManualTranscriptScroll(offset int) {
 	if offset > 0 {
 		c.scroll, c.scrollMode = offset, fixed

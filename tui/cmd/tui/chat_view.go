@@ -71,6 +71,7 @@ func (m model) chatBodyView() tea.View {
 		c.infoScroll = min(c.infoScroll, max(0, len(lines)-room))
 	} else if showTranscript && !c.timeline && room > 0 {
 		c.resolveTranscriptScroll(max(0, len(lines)-room), latestEntry, replyToFollow)
+		c.revealForkPoint()
 	}
 	end := max(0, len(lines)-c.scroll)
 	start := max(0, end-room)

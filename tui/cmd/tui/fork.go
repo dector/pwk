@@ -27,6 +27,41 @@ type forkResult struct {
 	uncertain bool
 }
 
+type forkParentLoaded struct {
+	generation uint64
+	entryID    string
+	parent     huddle
+	err        error
+}
+
+func openForkParent(m *model) tea.Cmd {
+	c := m.chat
+	uid := c.huddle.ForkSourceUID
+	if uid == "" {
+		return nil
+	}
+	c.palette = nil
+	client, generation, entryID := m.client, c.generation, c.huddle.ForkEntryID
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		parent, err := client.GetHuddle(ctx, uid)
+		return forkParentLoaded{generation, entryID, huddle{wireHuddle: parent}, err}
+	}
+}
+
+func (m model) finishForkParent(msg forkParentLoaded) (tea.Model, tea.Cmd) {
+	c := m.chat
+	if c == nil || c.generation != msg.generation || m.gitloom != nil || m.rename != nil || m.blackout.active || c.draftReview != nil {
+		return m, nil
+	}
+	if msg.err != nil {
+		c.notice = "Could not open parent: " + msg.err.Error()
+		return m, nil
+	}
+	return m.switchHuddleAt(msg.parent, msg.entryID)
+}
+
 func (c *chatScreen) canForkTimelineMessage() bool {
 	return c.timelineAction != nil && c.timelineAction.ForkEntryID != "" &&
 		c.huddle.Config.WorkspaceKey() != ""

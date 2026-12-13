@@ -28,7 +28,14 @@ const (
 )
 
 // First to hide when space runs out, independent of display order.
-var sidebarMetadataHideOrder = [...]string{"ID", "Cwd", "Context", sidebarSkillsLabel}
+var sidebarMetadataHideOrder = [...]string{"Type", "ID", "Cwd", "Context", sidebarSkillsLabel}
+
+func (c *chatScreen) sidebarMetadataFields() []string {
+	if c.huddle.ForkSourceUID != "" {
+		return sidebarMetadataHideOrder[:]
+	}
+	return sidebarMetadataHideOrder[1:]
+}
 
 type sidebarFooter struct {
 	buttonRow, gitTop, modelRow int
@@ -154,7 +161,7 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 	}
 	footer := m.chat.sidebarFooter(room, m.sidebarWidth())
 	limitRows := len(m.chat.visibleRateLimits(time.Now()))
-	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - len(sidebarMetadataHideOrder) - limitRows
+	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - len(m.chat.sidebarMetadataFields()) - limitRows
 	shift := 0
 	if perch {
 		// Clear enough room for the fantail below the footer.

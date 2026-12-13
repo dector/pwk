@@ -93,6 +93,7 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 	}
 	c.huddle = s
 	c.composerSize = composerNormal
+	c.jumpToEntry = ""
 	if s.Archived {
 		c.vimNormalMode = false
 	}

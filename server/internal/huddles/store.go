@@ -31,6 +31,8 @@ type Huddle struct {
 	Archived       bool          `json:"archived"`
 	Completed      bool          `json:"completed"`
 	ParentUID      string        `json:"parent_uid,omitempty"`
+	ForkSourceUID  string        `json:"fork_source_uid,omitempty"`
+	ForkEntryID    string        `json:"fork_entry_id,omitempty"`
 	ChildCount     int           `json:"child_count"`
 	Headless       bool          `json:"headless"`
 	NeedsAttention bool          `json:"needs_attention"`
@@ -135,7 +137,9 @@ func (s *Store) create(ctx context.Context, title, cwd string, config pidur.Conf
 
 const huddleColumns = `uid, title, cwd, lifecycle, config, created_at, updated_at, archived, completed, headless,
 	finished_reply_id > seen_reply_id, parent_uid,
-	(SELECT count(*) FROM huddles AS child WHERE child.parent_uid = huddles.uid AND child.deleted_at IS NULL)`
+	(SELECT count(*) FROM huddles AS child WHERE child.parent_uid = huddles.uid AND child.deleted_at IS NULL),
+	COALESCE((SELECT source_uid FROM huddle_forks WHERE destination_uid = huddles.uid AND completed = 1), ''),
+	COALESCE((SELECT entry_id FROM huddle_forks WHERE destination_uid = huddles.uid AND completed = 1), '')`
 
 func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
 	huddle, err := scanHuddle(s.db.QueryRowContext(ctx,
@@ -406,7 +410,7 @@ func scanHuddle(row interface{ Scan(...any) error }) (Huddle, error) {
 	huddle := Huddle{Notices: []Notice{}}
 	var createdAt, updatedAt string
 	var configJSON, parentUID sql.NullString
-	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.Headless, &huddle.NeedsAttention, &parentUID, &huddle.ChildCount); err != nil {
+	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.Headless, &huddle.NeedsAttention, &parentUID, &huddle.ChildCount, &huddle.ForkSourceUID, &huddle.ForkEntryID); err != nil {
 		return Huddle{}, err
 	}
 	huddle.ParentUID = parentUID.String

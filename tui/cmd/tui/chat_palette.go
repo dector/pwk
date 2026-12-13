@@ -14,6 +14,7 @@ type chatAction struct {
 	buildSubmenu         func(userConfig) *chatPaletteLevel
 	run                  func(*model) tea.Cmd
 	available            func(*chatScreen) bool // When set, the action requires an open chat.
+	disabled             func(*chatScreen) bool // Keep the action visible but inactive.
 }
 
 type chatPaletteLevel struct {
@@ -62,12 +63,17 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Shrink −1 column", hotkey: "}", run: resizeChatSidebar(-1)},
 		{label: "Expand +1 column", hotkey: "{", run: resizeChatSidebar(1)},
 	}}},
-	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{items: []chatAction{
+	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{section: "Huddle", items: []chatAction{
 		{label: "Queue", hotkey: "q", group: "RUN", run: openQueue, available: func(c *chatScreen) bool {
 			return c.huddle.Config.WorkspaceKey() != ""
 		}},
 		{label: "Interrupt", hotkey: "x", group: "RUN", run: interruptFromPalette, available: (*chatScreen).canInterrupt},
 		{label: "Timeline", hotkey: "t", group: "INSPECT", run: openTimeline},
+		{label: "Go", hotkey: "g", group: "INSPECT", submenu: &chatPaletteLevel{section: "Huddle / Go", items: []chatAction{
+			{label: "Parent", hotkey: "p", run: openForkParent, disabled: func(c *chatScreen) bool {
+				return c == nil || c.huddle.ForkSourceUID == ""
+			}},
+		}}},
 		{label: "Sub-huddles", hotkey: "s", group: "INSPECT", run: openChatSubHuddles},
 		{label: "Log", hotkey: "l", group: "INSPECT", run: openHuddleLog},
 		{label: "Rename", hotkey: "r", group: "MANAGE", run: renameChat},
@@ -245,6 +251,9 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 	}
 	p.index = min(p.index, len(items)-1)
 	if moveMenuSelection(pressed, &p.index, len(items)) {
+		for tries := 1; tries < len(items) && items[p.index].isDisabled(p.chat); tries++ {
+			moveMenuSelection(pressed, &p.index, len(items))
+		}
 		return nil
 	}
 	switch pressed {
@@ -261,8 +270,15 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 	return nil
 }
 
+func (item chatAction) isDisabled(c *chatScreen) bool {
+	return item.disabled != nil && item.disabled(c)
+}
+
 func (m *model) selectPaletteAction(palette **chatPalette, item chatAction) tea.Cmd {
 	p := *palette
+	if item.isDisabled(p.chat) {
+		return nil
+	}
 	submenu := item.submenu
 	if item.buildSubmenu != nil {
 		submenu = item.buildSubmenu(m.config)
@@ -349,7 +365,7 @@ func restoreDraft(m *model) tea.Cmd {
 }
 
 func (m model) renderChatPalette(s *screen, chat string) string {
-	return m.chat.palette.render(s, m.height, "Huddle", chat)
+	return m.chat.palette.render(s, m.height, "Actions", chat)
 }
 
 func (p *chatPalette) render(s *screen, height int, title, background string) string {
@@ -372,6 +388,7 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 		v.items = append(v.items, menuItem{
 			label: item.label, hotkey: item.hotkey, group: item.group, italic: item.italic,
 			opensMenu: item.submenu != nil || item.buildSubmenu != nil,
+			disabled:  item.isDisabled(p.chat),
 		})
 	}
 	if p.searching || p.query != "" {

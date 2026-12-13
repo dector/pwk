@@ -73,7 +73,7 @@ func TestChatPaletteNavigationAndSearch(t *testing.T) {
 		}
 	}
 	pressChatKeys(t, m, tea.KeyPressMsg{Code: '/', Text: "/"}, tea.KeyPressMsg{Code: 'k', Text: "k"})
-	if content := m.View().Content; c.palette.query != "k" || !strings.Contains(content, "Huddle / Search") || !strings.Contains(content, "No matching actions") {
+	if content := m.View().Content; c.palette.query != "k" || !strings.Contains(content, "Actions / Search") || !strings.Contains(content, "No matching actions") {
 		t.Fatal("search treated k as navigation or did not handle zero matches")
 	}
 	pressChatKeys(t, m, enter, tea.KeyPressMsg{Code: tea.KeyBackspace})
@@ -145,7 +145,7 @@ func TestChatPaletteArchive(t *testing.T) {
 		t.Fatalf("missing Huddle submenu and hotkey:\n%s", view)
 	}
 	pressChatKeys(t, m, huddleKey)
-	if view := m.View().Content; len(c.palette.items()) != 6 || !strings.Contains(view, "Archive ›") || !strings.Contains(view, "a ··   ┃") || strings.Contains(view, "Archive this huddle?") {
+	if view := m.View().Content; len(c.palette.items()) != 7 || !strings.Contains(view, "Archive ›") || !strings.Contains(view, "a ··   ┃") || strings.Contains(view, "Archive this huddle?") {
 		t.Fatalf("expected the Archive submenu with lowercase a:\n%s", view)
 	}
 	pressChatKeys(t, m, archiveKey)
@@ -175,7 +175,7 @@ func TestChatPaletteStyle(t *testing.T) {
 	content := m.renderChatPalette(s, "")
 	lines := strings.Split(ansi.Strip(content), "\n")
 	blank := "┃" + strings.Repeat(" ", menuWidth-2) + "┃"
-	if len(lines) != 14 || !strings.HasPrefix(lines[0], "╭━╾ Huddle ╼") ||
+	if len(lines) != 14 || !strings.HasPrefix(lines[0], "╭━╾ Actions ╼") ||
 		!strings.HasPrefix(lines[1], "┃   INPUT") || !strings.HasPrefix(lines[2], "┃   › Notes ›") ||
 		lines[5] != blank || !strings.HasPrefix(lines[6], "┃   TOOLS") || !strings.Contains(lines[9], "Panel ›") || !strings.Contains(lines[10], "Huddle ›") ||
 		lines[11] != blank || !strings.Contains(lines[12], "↑/↓ Select · / Search") {
