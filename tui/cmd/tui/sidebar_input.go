@@ -92,7 +92,7 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 	if m.sidebarExclusive() {
 		room, left, clip := m.exclusiveSidebarLayout()
 		x := left + (width-len(sidebarMenuButton))/2 - clip
-		if msg.Y >= 0 && msg.Y == c.sidebarFooter(room, width).buttonRow && msg.X >= x && msg.X < x+len(sidebarMenuButton) {
+		if msg.Y >= 0 && msg.Y == c.sidebarFooter(room, width, true).buttonRow && msg.X >= x && msg.X < x+len(sidebarMenuButton) {
 			c.openChatPalette()
 		}
 		return

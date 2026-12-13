@@ -51,8 +51,8 @@ func TestChatComposerModelLabel(t *testing.T) {
 		right string
 	}{
 		{53, "╭━╾  (RAW)  ╼", "╾  example/test-model · medium ╼━╮"},
-		{37, "╭━╾  (RAW)  ╼", "╾  test-model ╼━╮"},
-		{26, "╭━╾  (RAW)  ╼", "╾ test-… ╼━╮"},
+		{37, "╭", "╾  example/test-model · medium ╼━╮"},
+		{26, "╭", "╾ example/test-model ╼━╮"},
 		{18, "╭", "╾ test-model ╼━╮"},
 		{14, "╭", "╾ test-… ╼━╮"},
 		{9, "╭", "╮"},
@@ -134,9 +134,9 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 		t.Fatal("while blurred and running, the frozen wave should stay gold without recoloring the model")
 	}
 	narrow := m
-	narrow.width = 19
-	if view := ansi.Strip(narrow.View().Content); !strings.Contains(view, "╾ test-model ╼") {
-		t.Fatal("the model should stay visible when space is limited")
+	narrow.width = 31
+	if view := ansi.Strip(narrow.View().Content); !strings.Contains(view, frames[1]) || !strings.Contains(view, "medium ╼━╮") {
+		t.Fatalf("the wave should cover the model only where they overlap:\n%s", view)
 	}
 	if _, cmd := m.Update(tick); cmd != nil || c.animationPending || c.animationFrame != 1 {
 		t.Fatal("a pending tick should not advance or restart the animation while blurred")
@@ -406,7 +406,10 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
 			}
 		}
-		for _, want := range []string{"  example/test-model · medium", "     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
+		if label := " example/test-model · medium"; !strings.Contains(view, label+" ╼━╮") || strings.Count(view, label) != 1 {
+			t.Errorf("at %d columns: expected the model only in the input border:\n%s", width, view)
+		}
+		for _, want := range []string{"     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
 			if !slices.Contains(sidebar, want) {
 				t.Errorf("at %d columns: missing or misaligned sidebar field %q", width, want)
 			}

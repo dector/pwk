@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -149,7 +150,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		}
 		if v.label != "" {
 			label := ansi.Truncate(v.label, max(0, s.width-3-composerLabelCapsWidth), "…")
-			s.composerBorder("╭", "╮", s.composerModelStyle(label), "", 0, paint)
+			s.line(s.composerBorder("╭", "╮", s.composerModelStyle(label), "", 0, paint))
 		} else {
 			badge := v.toneBadge
 			if badge != "" && s.styled {
@@ -160,7 +161,7 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 				}
 				badge = ansi.NewStyle().ForegroundColor(badgeColor).Styled(badge)
 			}
-			s.composerTopBorder(config, modelInSidebar, badge, trackCells, paint)
+			s.composerTopBorder(config, modelInSidebar, badge, trackCells, v.toneLoading, paint)
 		}
 		y++
 	}
@@ -214,14 +215,14 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		if ansi.StringWidth(usageLabel) > available {
 			usageLabel = ""
 		}
-		s.composerBorder("╰", "╯", context, s.metadataValue(usageLabel), 0, paint)
+		s.line(s.composerBorder("╰", "╯", context, s.metadataValue(usageLabel), 0, paint))
 	}
 	return cursor
 }
 
 const composerLabelCapsWidth = 5
 
-func (s *screen) composerBorder(start, end, left, right string, leftInset int, paint func(string) string) {
+func (s *screen) composerBorder(start, end, left, right string, leftInset int, paint func(string) string) string {
 	gap := s.width - 2
 	if left != "" {
 		start = paint(start+strings.Repeat("━", 1+leftInset)+"╾ ") + left + paint(" ╼")
@@ -235,7 +236,7 @@ func (s *screen) composerBorder(start, end, left, right string, leftInset int, p
 	} else {
 		end = paint(end)
 	}
-	s.line(start + paint(strings.Repeat("━", gap)) + end)
+	return start + paint(strings.Repeat("━", gap)) + end
 }
 
 const composerModelIcon = " "
@@ -247,36 +248,37 @@ func (s *screen) composerModelStyle(text string) string {
 	return ansi.NewStyle().ForegroundColor(composerLabelColor).Styled(text)
 }
 
-func (s *screen) composerTopBorder(config *huddleConfig, modelInSidebar bool, badge string, trackCells int, paint func(string) string) {
-	// Reserve two corners and at least one stroke between the labels.
-	labelWidth := s.width - 3 - composerLabelCapsWidth
-	modelWidth := labelWidth
+func (s *screen) composerTopBorder(config *huddleConfig, modelInSidebar bool, badge string, trackCells int, loading bool, paint func(string) string) {
+	labelWidth := composerModelWidth(s.width)
 	var model string
 	if !modelInSidebar {
-		model = composerModelLabel(config, modelWidth)
-	}
-	leftInset := 0
-	if badge != "" {
-		badgeWidth := ansi.StringWidth(badge)
-		width := badgeWidth
-		if model != "" {
-			width += composerLabelCapsWidth + 2
+		model = composerModelLabel(config, labelWidth)
+		if model != "" && ansi.StringWidth(composerModelIcon+model) <= labelWidth {
+			model = composerModelIcon + model
 		}
-		if width > labelWidth {
-			badge = ""
+		model = s.composerModelStyle(model)
+	}
+
+	badgeWidth := ansi.StringWidth(badge)
+	leftInset := min(max(0, (trackCells-badgeWidth)/2), max(0, labelWidth-badgeWidth))
+	if badge != "" && badgeWidth <= labelWidth &&
+		(model == "" || badgeWidth+leftInset+composerLabelCapsWidth+ansi.StringWidth(model) <= labelWidth) {
+		s.line(s.composerBorder("╭", "╮", badge, model, leftInset, paint))
+		return
+	}
+
+	border := s.composerBorder("╭", "╮", "", model, 0, paint)
+	if loading && badge != "" {
+		// Paint the wave over the existing border without moving the model.
+		if badgeWidth <= labelWidth {
+			badge = paint(strings.Repeat("━", 1+leftInset)+"╾ ") + badge + paint(" ╼")
 		} else {
-			// Both labels start from the left border. Shift only the badge to center it above the track.
-			leftInset = min(max(0, (trackCells-badgeWidth)/2), labelWidth-width)
-			if model != "" {
-				modelWidth -= composerLabelCapsWidth + badgeWidth + leftInset
-				model = composerModelLabel(config, modelWidth)
-			}
+			badge = ansi.Truncate(badge, s.width-2, "")
 		}
+		layers := lipgloss.NewCompositor(lipgloss.NewLayer(border), lipgloss.NewLayer(badge).X(1).Z(1))
+		border = lipgloss.NewCanvas(s.width, 1).Compose(layers).Render()
 	}
-	if model != "" && ansi.StringWidth(composerModelIcon+model) <= modelWidth {
-		model = composerModelIcon + model
-	}
-	s.composerBorder("╭", "╮", badge, s.composerModelStyle(model), leftInset, paint)
+	s.line(border)
 }
 
 func (s *screen) composerContextLabel(usage *contextUsage) (label string, trackCells int) {
@@ -322,21 +324,32 @@ func (s *screen) composerContextLabel(usage *contextUsage) (label string, trackC
 	return paintTrack(before) + marker + paintTrack(after) + " " + value, trackCells
 }
 
-func composerModelLabel(config *huddleConfig, width int) string {
-	if config == nil || width < 2 {
-		return ""
+func composerModelWidth(width int) int {
+	return width - 3 - composerLabelCapsWidth // Two corners and at least one stroke.
+}
+
+func composerModelParts(config *huddleConfig) (model, name, reasoning string) {
+	if config == nil {
+		return
 	}
-	model := strings.TrimSpace(plain(config.Model))
+	model = strings.TrimSpace(plain(config.Model))
 	if model == "" {
-		return ""
+		return
 	}
-	name := model
+	name = model
 	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" {
 		name = provider + "/" + model
 	}
-	reasoning := strings.TrimSpace(plain(config.ThinkingLevel))
-	if reasoning != "" {
-		reasoning = " · " + reasoning
+	if level := strings.TrimSpace(plain(config.ThinkingLevel)); level != "" {
+		reasoning = " · " + level
+	}
+	return
+}
+
+func composerModelLabel(config *huddleConfig, width int) string {
+	model, name, reasoning := composerModelParts(config)
+	if model == "" || width < 1 {
+		return ""
 	}
 	// Keep the model visible: drop reasoning, then provider as space shrinks.
 	if ansi.StringWidth(name+reasoning) <= width {
@@ -344,6 +357,9 @@ func composerModelLabel(config *huddleConfig, width int) string {
 	}
 	if ansi.StringWidth(name) <= width {
 		return name
+	}
+	if width < 2 && ansi.StringWidth(model) > width {
+		return ""
 	}
 	return ansi.Truncate(model, width, "…")
 }
