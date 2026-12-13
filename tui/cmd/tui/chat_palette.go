@@ -87,12 +87,18 @@ func modelsPalette(config userConfig) *chatPaletteLevel {
 		{label: "Thinking", hotkey: "t", available: func(c *chatScreen) bool {
 			return len(c.advertisedThinkingLevels()) > 0
 		}, submenu: &chatPaletteLevel{section: "Thinking", itemsForChat: thinkingPaletteItems}},
-		{label: "Default", italic: true, run: applyChatSetting("/set default")},
+		{label: "Default", hotkey: "0", italic: true, run: applyChatSetting("/set default")},
 	}
+	nextHotkey := '1'
 	for _, name := range config.Models {
 		name = strings.TrimSpace(name)
 		if plain(name) == name && len(strings.Fields(name)) == 1 {
-			items = append(items, chatAction{label: name, run: applyChatSetting("/set model " + name)})
+			item := chatAction{label: name, run: applyChatSetting("/set model " + name)}
+			if nextHotkey <= '9' {
+				item.hotkey = string(nextHotkey)
+				nextHotkey++
+			}
+			items = append(items, item)
 		}
 	}
 	return &chatPaletteLevel{section: "Models", items: items}
