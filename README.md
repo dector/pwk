@@ -22,6 +22,24 @@ binary files. `↑N` and `↓N` appear only for nonzero ahead and behind counts
 against the configured upstream as of the last fetch. The badge never fetches
 from the remote. Press **r** to refresh.
 
+## CLI handoffs
+
+Ask your agent to “create a handoff using `pwk ai`” to continue in a fresh
+huddle instead of compacting the current conversation. `pwk ai` prints the
+agent workflow without connecting to the server or creating anything. The
+agent creates a new huddle with the task context and gives you its title and
+ID so you can switch to it. The original huddle stays intact.
+
+```sh
+pwk -p "$handoff" --no-headless --title "$title" --json
+```
+
+`-p` creates a huddle, sends the first prompt, and waits for a reply without
+opening the TUI. By default it creates a headless huddle. `--no-headless`
+makes a top-level huddle appear in the normal list instead. `--title TITLE`
+sets its title; omit it to use the default. `--json` includes the new huddle ID
+when available.
+
 ## Chat shortcuts
 
 Press **Ctrl+?** (or **F1** if your terminal doesn't send Ctrl+?) to open the

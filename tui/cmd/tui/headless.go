@@ -110,7 +110,8 @@ func runHeadless(options headlessOptions) (string, string, error) {
 		return "", "", headlessRunError{"create_failed", fmt.Errorf("get working directory: %w", err)}
 	}
 	h, err := client.CreateHuddle(ctx, createHuddleRequest{
-		CWD: cwd, Preset: config.DefaultPreset, Headless: true, ParentUID: options.parentUID,
+		CWD: cwd, Title: options.title, Preset: config.DefaultPreset,
+		Headless: !options.noHeadless, ParentUID: options.parentUID,
 		Model: tuning.model, ThinkingLevel: tuning.reason,
 	})
 	if err != nil {

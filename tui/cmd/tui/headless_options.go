@@ -10,8 +10,10 @@ import (
 type headlessOptions struct {
 	prompt     string
 	parentUID  string
+	title      string
 	tuning     *string
 	jsonOutput bool
+	noHeadless bool
 }
 
 func parseHeadlessArgs(args []string) (headlessOptions, error) {
@@ -37,6 +39,17 @@ func parseHeadlessArgs(args []string) (headlessOptions, error) {
 			}
 			i++
 			options.parentUID = args[i]
+		case "--title":
+			if options.title != "" || i+1 == len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
+				return headlessOptions{}, errors.New("--title requires a single non-empty title")
+			}
+			i++
+			options.title = args[i]
+		case "--no-headless":
+			if options.noHeadless {
+				return headlessOptions{}, errors.New("--no-headless may only be specified once")
+			}
+			options.noHeadless = true
 		case "--json":
 			if options.jsonOutput {
 				return headlessOptions{}, errors.New("--json may only be specified once")

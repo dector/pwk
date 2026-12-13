@@ -225,6 +225,12 @@ func run() error {
 		var path string
 		var err error
 		switch args[0] {
+		case "ai":
+			if len(args) != 1 {
+				return fmt.Errorf("usage: %s ai", os.Args[0])
+			}
+			_, err := fmt.Fprint(os.Stdout, aiGuide)
+			return err
 		case "+init":
 			noUUID := len(args) == 2 && args[1] == "--no.uuid"
 			if len(args) != 1 && !noUUID {
@@ -239,7 +245,7 @@ func run() error {
 		default:
 			options, err := parseHeadlessArgs(args)
 			if err != nil {
-				return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] | +init [--no.uuid] | +config | -f.vmod]", err, os.Args[0])
+				return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] [--no-headless] [--title TITLE] | ai | +init [--no.uuid] | +config | -f.vmod]", err, os.Args[0])
 			}
 			return runHeadlessCommand(options)
 		}
