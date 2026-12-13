@@ -23,7 +23,6 @@ export type Config = {
   thinking_level: ModelThinkingLevel;
 };
 export type Command = {
-  id: string;
   method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
   private?: boolean;
   huddleId: string;
@@ -111,7 +110,6 @@ function validHuddleId(value: unknown): value is string {
 export function parse(input: unknown): Command {
   if (!input || typeof input !== "object") throw new CommandError("invalid_request", "Expected a command object");
   const value = input as Record<string, unknown>;
-  if (typeof value.id !== "string" || !value.id || value.id.length > 1024) throw new CommandError("invalid_request", "A bounded string id is required");
   if (value.method === "queue_counts") {
     const projects = value.queueProjects;
     if (!projects || typeof projects !== "object" || Array.isArray(projects)) throw new CommandError("invalid_request", "Expected queue projects");
@@ -139,9 +137,6 @@ export function parse(input: unknown): Command {
     if (typeof value.cwd !== "string") throw new CommandError("invalid_request", "cwd is required");
   } else if (value.method === "history_preview" || value.method === "shared_transcript" || value.method === "prompt_queue") {
     validateWorkspaceKey(value.workspaceKey);
-    // Older servers send UUID-only routes with this field.
-    validateProjectUUID(value.projectUuid);
-    if (value.workspaceKey === undefined) value.workspaceKey = value.projectUuid;
   } else {
     value.config = parseConfig(value.config);
   }

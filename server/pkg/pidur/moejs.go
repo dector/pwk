@@ -484,7 +484,7 @@ func (w *Worker) sendMoe(p *process, frame commandFrame) error {
 	}
 }
 
-func (w *Worker) moeCompletion(rt *moejs.Runtime, p *process, id string) moejs.Value {
+func (w *Worker) moeCompletion(rt *moejs.Runtime, p *process, id uint64) moejs.Value {
 	completed := false // the callback only runs on the event loop
 	return rt.Function("complete", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 		invalid := func() (moejs.Value, error) {
@@ -501,8 +501,7 @@ func (w *Worker) moeCompletion(rt *moejs.Runtime, p *process, id string) moejs.V
 		if err != nil || !ok.IsBool() || rt.UnmarshalWith(args[0], &r, moejs.DecodeOptions{MaxBytes: 8 << 20}) != nil {
 			return invalid()
 		}
-		r.ID, r.Event = id, "" // completions can only deliver to their Go-owned call
-		w.receive(p, r)
+		w.complete(p, id, r)
 		return moejs.Undefined(), nil
 	})
 }

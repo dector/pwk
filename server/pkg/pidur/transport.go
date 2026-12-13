@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"strconv"
 	"time"
 )
 
 type command struct {
-	ID              string              `json:"id"`
 	Method          string              `json:"method"`
 	HuddleID        string              `json:"huddleId"`
 	CWD             string              `json:"cwd,omitempty"`
@@ -35,7 +33,6 @@ type command struct {
 	Delegation      *DelegationResult   `json:"delegation,omitempty"`
 }
 type reply struct {
-	ID              string          `json:"id"`
 	OK              bool            `json:"ok"`
 	SubmissionID    string          `json:"submissionId"`
 	Tone            Tone            `json:"tone"`
@@ -57,7 +54,6 @@ type reply struct {
 	ForkDraft       *string         `json:"forkDraft"`
 	RecoveryHuddles []string        `json:"recoveryHuddles"`
 	WorkspaceKey    string          `json:"workspaceKey"`
-	ProjectUUID     string          `json:"projectUuid"`
 	InvocationID    string          `json:"invocationId"`
 	DelegationID    string          `json:"delegationId"`
 	Prompt          string          `json:"prompt"`
@@ -66,7 +62,7 @@ type reply struct {
 }
 type commandFrame struct {
 	data          []byte
-	id            string   // Go-owned completion ID
+	id            uint64   // Go-owned completion ID
 	providerBases []string // authorized by the Go caller, never read from guest frames
 }
 
@@ -74,14 +70,14 @@ type process struct {
 	moe         *moeProcess
 	writes      chan commandFrame
 	done        chan struct{}
-	pending     map[string]chan reply
+	pending     map[uint64]chan reply
 	active      map[string]*activation
 	delegations map[string]context.CancelFunc
 	live        map[string]bool // Includes huddles recovered by project-wide scheduling.
 }
 
 func newProcess() *process {
-	return &process{writes: make(chan commandFrame, 128), done: make(chan struct{}), pending: make(map[string]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
+	return &process{writes: make(chan commandFrame, 128), done: make(chan struct{}), pending: make(map[uint64]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
 }
 
 // Called with mu held; starting the guest uses only local resources.
@@ -161,13 +157,13 @@ func (w *Worker) receive(p *process, r reply) {
 	}
 	if r.Event == "state" {
 		if r.HuddleID != "" {
-			if r.WorkspaceKey != "" || r.ProjectUUID != "" {
+			if r.WorkspaceKey != "" {
 				p.live[r.HuddleID] = true
 			}
 			s := w.stateLocked(r.HuddleID)
 			if id, record := r.State.FinishedReplyID, w.onFinishedReply; id > s.recordedReply && record != nil {
 				// Store the committed reply before any viewer can acknowledge it.
-				// The worker reader is ordered; do not hold its memory lock over SQL.
+				// Guest events are ordered; do not hold its memory lock over SQL.
 				w.mu.Unlock()
 				ctx, cancel := context.WithTimeout(w.ctx, 5*time.Second)
 				err := record(ctx, r.HuddleID, id)
@@ -186,13 +182,21 @@ func (w *Worker) receive(p *process, r reply) {
 			}
 			w.publishLocked(s, r.State)
 		}
+	}
+}
+
+func (w *Worker) complete(p *process, id uint64, r reply) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.process != p {
 		return
 	}
-	if ch := p.pending[r.ID]; ch != nil {
-		delete(p.pending, r.ID)
+	if ch := p.pending[id]; ch != nil {
+		delete(p.pending, id)
 		ch <- r
 	}
 }
+
 func (w *Worker) fail(p *process, err error) {
 	w.mu.Lock()
 	if w.process != p {
@@ -217,7 +221,7 @@ func (w *Worker) fail(p *process, err error) {
 	for _, ch := range p.pending {
 		ch <- reply{Code: "worker_unavailable", Error: err.Error()}
 	}
-	p.pending = make(map[string]chan reply)
+	p.pending = make(map[uint64]chan reply)
 	for id, s := range w.huddles {
 		if !p.live[id] && p.active[id] == nil {
 			continue
@@ -244,11 +248,11 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 	default:
 	}
 	w.next++
-	c.ID = strconv.FormatUint(w.next, 10)
+	id := w.next
 	ch := make(chan reply, 1)
-	p.pending[c.ID] = ch
+	p.pending[id] = ch
 	w.mu.Unlock()
-	defer func() { w.mu.Lock(); delete(p.pending, c.ID); w.mu.Unlock() }()
+	defer func() { w.mu.Lock(); delete(p.pending, id); w.mu.Unlock() }()
 	data, err := json.Marshal(c)
 	if err != nil {
 		return reply{}, err
@@ -256,7 +260,7 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 	if len(data) > 8<<20 {
 		return reply{}, &Error{"configuration", "worker command exceeds the 8 MiB protocol limit"}
 	}
-	frame := commandFrame{data: data, id: c.ID}
+	frame := commandFrame{data: data, id: id}
 	// The server supplies configs from its own defaults or huddle store;
 	// neither HTTP nor WebSocket clients can set base_url. Recovery IDs
 	// from the guest are resolved against that store by Go.

@@ -13,9 +13,9 @@ const config = digit => ({ ...base, directory_key: `dir-${digit.repeat(64)}` });
 const bindings = defineDoc({ kind: "pwk.huddles", version: 1, scope: "session", initial: () => ({ ids: {} }),
   checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 32 });
 const stores = new Map(), states = new Map(), requests = [], fatals = [];
-let sequence = 0, closed, denyDiscovery = false;
+let closed, denyDiscovery = false;
 const invoke = (method, huddleId, fields) =>
-  new Promise(resolve => call({ id: String(++sequence), method, huddleId, ...fields }, resolve));
+  new Promise(resolve => call({ method, huddleId, ...fields }, resolve));
 const command = (method, huddleId, config, fields) => invoke(method, huddleId, { config, ...fields });
 const globals = {
   // Retain only in-memory stores across guest close/open, as on restart.

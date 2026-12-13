@@ -19,7 +19,7 @@ import { moeShellExec } from "./shell.js";
 import { database, databaseExists, readOnlyDatabase, workspaceStore } from "./sqlite.js";
 import { createMoeToolEnv, moeFileTools } from "./tools.js";
 
-const MAX_FRAME = 8 * 1024 * 1024;
+const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 const shellShutdown = new AbortController();
 const bashTool = createBashTool();
 const huddles = new Map();
@@ -666,8 +666,8 @@ export function call(raw, complete) {
       let reply;
       try {
         reply = { ok: true, ...await execute(command) };
-        // Preserve the legacy UTF-8 frame bound, including the ID and newline.
-        if (command.method === "tool_result" && Buffer.byteLength(JSON.stringify({ id: command.id, ...reply })) + 1 > MAX_FRAME) {
+        // Reject oversized results before passing them to the host decoder.
+        if (command.method === "tool_result" && Buffer.byteLength(JSON.stringify(reply)) > MAX_REPLY_BYTES) {
           throw new CommandError("result_too_large", "Tool result exceeds the worker response limit");
         }
       } catch (error) { reply = errorReply(error); }
