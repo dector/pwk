@@ -1,4 +1,4 @@
-package durable
+package shell
 
 import (
 	"bytes"
@@ -27,7 +27,7 @@ const (
 
 var errMoeShellTimeout = errors.New("shell command timed out")
 
-type moeShellOptions struct {
+type Options struct {
 	Cwd        string            `json:"cwd,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	InheritEnv *bool             `json:"inheritEnv,omitempty"` // nil means true
@@ -40,12 +40,12 @@ type moeShellSpill struct {
 	AfterLines int64 `json:"afterLines"`
 }
 
-type moeShellChunk struct {
+type Chunk struct {
 	Stream string `json:"stream"` // stdout or stderr
 	Text   string `json:"text"`
 }
 
-type moeShellResult struct {
+type Result struct {
 	ExitCode  int    `json:"exitCode"` // meaningful only if Code is empty (including nonzero exits)
 	Code      string `json:"code,omitempty"`
 	Message   string `json:"message,omitempty"`
@@ -53,28 +53,28 @@ type moeShellResult struct {
 }
 
 // One runner per engine. No worker goroutine ever calls into the JS runtime.
-type moeShellRunner struct {
+type Runner struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	mu     sync.Mutex
 	jobs   sync.WaitGroup
 }
 
-func newMoeShellRunner(parent context.Context) *moeShellRunner {
+func NewRunner(parent context.Context) *Runner {
 	ctx, cancel := context.WithCancel(parent)
-	return &moeShellRunner{ctx: ctx, cancel: cancel}
+	return &Runner{ctx: ctx, cancel: cancel}
 }
 
 // Start schedules a Bash string without doing process or filesystem I/O. The
 // bridge owns the job handle. Options must not be mutated after this call.
-func (r *moeShellRunner) Start(command, baseDir string, options moeShellOptions) (*moeShellJob, error) {
+func (r *Runner) Start(command, baseDir string, options Options) (*Job, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.ctx.Err(); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
-	job := &moeShellJob{cancel: cancel, output: make(chan moeShellChunk, moeShellQueueSize)}
+	job := &Job{cancel: cancel, output: make(chan Chunk, moeShellQueueSize)}
 	r.jobs.Go(func() {
 		defer cancel()
 		job.result = job.run(ctx, command, baseDir, options)
@@ -85,22 +85,22 @@ func (r *moeShellRunner) Start(command, baseDir string, options moeShellOptions)
 
 // Close cancels and joins all jobs, even if nobody is polling. Call from engine
 // teardown, not a JS native callback. Reported spill files outlive the runner.
-func (r *moeShellRunner) Close() {
+func (r *Runner) Close() {
 	r.mu.Lock()
 	r.cancel()
 	r.mu.Unlock()
 	r.jobs.Wait()
 }
 
-type moeShellJob struct {
+type Job struct {
 	cancel context.CancelFunc
-	output chan moeShellChunk
-	result moeShellResult // published by closing output
+	output chan Chunk
+	result Result // published by closing output
 }
 
 // Poll never waits. Deliver the chunks before the result, which is nil until
 // completion. Poll from a single consumer and release the handle at completion.
-func (j *moeShellJob) Poll() (chunks []moeShellChunk, result *moeShellResult) {
+func (j *Job) Poll() (chunks []Chunk, result *Result) {
 	for len(chunks) < moeShellQueueSize {
 		select {
 		case chunk, ok := <-j.output:
@@ -118,13 +118,13 @@ func (j *moeShellJob) Poll() (chunks []moeShellChunk, result *moeShellResult) {
 
 // Cancel is nonblocking and idempotent. Poll for the terminal result if the
 // request is still of interest. Cancellation can omit output not yet queued.
-func (j *moeShellJob) Cancel() { j.cancel() }
+func (j *Job) Cancel() { j.cancel() }
 
-func moeShellFailure(code, message string) moeShellResult {
-	return moeShellResult{Code: code, Message: message}
+func moeShellFailure(code, message string) Result {
+	return Result{Code: code, Message: message}
 }
 
-func (j *moeShellJob) run(ctx context.Context, command, baseDir string, options moeShellOptions) moeShellResult {
+func (j *Job) run(ctx context.Context, command, baseDir string, options Options) Result {
 	if ctx.Err() != nil {
 		return moeShellFailure("aborted", "aborted")
 	}
@@ -209,7 +209,7 @@ func moeShellReadPipe(ctx context.Context, pipe *os.File, stream int, reads chan
 	}
 }
 
-func (j *moeShellJob) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.File, options moeShellOptions) moeShellResult {
+func (j *Job) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.File, options Options) Result {
 	readCtx, stopReading := context.WithCancel(ctx)
 	reads := make(chan moeShellRead)
 	var readers sync.WaitGroup
@@ -289,7 +289,7 @@ func (j *moeShellJob) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr
 		waitErr = <-exit
 	}
 
-	var result moeShellResult
+	var result Result
 	switch {
 	case context.Cause(ctx) == errMoeShellTimeout:
 		result = moeShellFailure("timeout", "timeout:"+strconv.FormatFloat(*options.Timeout, 'f', -1, 64))
@@ -309,11 +309,11 @@ func (j *moeShellJob) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr
 	return result
 }
 
-func (j *moeShellJob) emit(ctx context.Context, stream, text string) {
+func (j *Job) emit(ctx context.Context, stream, text string) {
 	if text == "" {
 		return
 	}
-	chunk := moeShellChunk{Stream: stream, Text: text}
+	chunk := Chunk{Stream: stream, Text: text}
 	select {
 	case j.output <- chunk:
 		return
@@ -355,7 +355,7 @@ func moeShellCwd(base, override string) (string, error) {
 	return filepath.Abs(override)
 }
 
-func moeShellEnv(options moeShellOptions) ([]string, error) {
+func moeShellEnv(options Options) ([]string, error) {
 	// Local dev commands get their normal environment, not PWK's provider
 	// settings. This is not a sandbox or protection against reading local files.
 	allowed := func(key string) bool {

@@ -23,6 +23,8 @@ import (
 	"github.com/MoeForge/moejs/webapi"
 
 	"github.com/dector/pwk/server/internal/jsbridge"
+	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/shell"
+	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/toolfs"
 )
 
 // moeBackend uses the shared Go transport to call the trusted local guest in-process.
@@ -268,19 +270,19 @@ func (w *Worker) startMoeLocked() (*process, error) {
 		cleanupWeb()
 		return nil, err
 	}
-	fs := newMoeToolFS()
-	shell := newMoeShellRunner(ctx)
+	fs := toolfs.New()
+	runner := shell.NewRunner(ctx)
 	// Only the guest thread touches this map until the loop has stopped.
 	const maxShellJobs = 32
 	const maxShellOptions = 64 << 10
-	jobs := make(map[string]*moeShellJob)
+	jobs := make(map[string]*shell.Job)
 	var nextJob uint64
 	cleanup := func() {
 		cancel()
 		cleanupWeb()
 		loop.Terminate()
-		fs.close()
-		shell.Close()
+		fs.Close()
+		runner.Close()
 		for id, job := range jobs {
 			// Close joined the producer, so draining cannot wait. Remove only
 			// unreported spills; paths already returned to the guest stay valid.
@@ -303,20 +305,20 @@ func (w *Worker) startMoeLocked() (*process, error) {
 	p.moe = m
 	globals := map[string]any{
 		"process": map[string]any{"env": map[string]string{"PWK_MODEL": b.model, "PWK_PROVIDER_BASE_URL": b.defaultBase, "PWK_PROVIDER_API_KEY": b.apiKey}},
-		"hostLog": moeStrings(1, func(a []string) (moejs.Value, error) {
+		"hostLog": jsbridge.StringArgs(1, func(a []string) (moejs.Value, error) {
 			// The guest uses this for fixed Durable categories. Don't relay SDK logs.
 			if strings.HasPrefix(a[0], "Durable report: ") {
 				slog.Warn(a[0])
 			}
 			return moejs.Undefined(), nil
 		}),
-		"hostAllowedBaseURL": moeStrings(1, func(a []string) (moejs.Value, error) {
+		"hostAllowedBaseURL": jsbridge.StringArgs(1, func(a []string) (moejs.Value, error) {
 			u, err := parseMoeBase(a[0])
 			return rt.FromGo(err == nil && b.hasProvider(u.String()))
 		}),
 		"hostEmit":   jsbridge.EventHandler(func(data string) error { return w.receiveMoeEvent(p, data) }, fatal),
-		"hostFatal":  moeStrings(1, func(_ []string) (moejs.Value, error) { fatal(); return moejs.Undefined(), nil }),
-		"hostClosed": moeStrings(0, func(_ []string) (moejs.Value, error) { loop.StopNoWait(); return moejs.Undefined(), nil }),
+		"hostFatal":  jsbridge.StringArgs(1, func(_ []string) (moejs.Value, error) { fatal(); return moejs.Undefined(), nil }),
+		"hostClosed": jsbridge.StringArgs(0, func(_ []string) (moejs.Value, error) { loop.StopNoWait(); return moejs.Undefined(), nil }),
 		"hostRandomHex": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 			if len(args) != 1 {
 				return moejs.Undefined(), errors.New("expected byte count")
@@ -331,17 +333,17 @@ func (w *Worker) startMoeLocked() (*process, error) {
 			}
 			return moejs.String(hex.EncodeToString(data)), nil
 		}),
-		"hostToolFS": fs.native(ctx, loop),
-		"hostShellStart": moeStrings(3, func(a []string) (moejs.Value, error) {
+		"hostToolFS": fs.Native(ctx, loop),
+		"hostShellStart": jsbridge.StringArgs(3, func(a []string) (moejs.Value, error) {
 			if len(jobs) >= maxShellJobs {
 				return moejs.String(`{"code":"busy","message":"Too many outstanding shell jobs"}`), nil
 			}
-			var options *moeShellOptions
+			var options *shell.Options
 			if len(a[2]) > maxShellOptions || json.Unmarshal([]byte(a[2]), &options) != nil || options == nil {
 				return moejs.String(`{"code":"invalid","message":"Invalid shell options"}`), nil
 			}
 			// Start only schedules work. Process and filesystem I/O run off-loop.
-			job, err := shell.Start(a[1], a[0], *options)
+			job, err := runner.Start(a[1], a[0], *options)
 			if err != nil {
 				return moejs.String(`{"code":"aborted","message":"aborted"}`), nil
 			}
@@ -350,7 +352,7 @@ func (w *Worker) startMoeLocked() (*process, error) {
 			jobs[id] = job
 			return moejs.String(`{"id":"` + id + `"}`), nil
 		}),
-		"hostShellPoll": moeStrings(1, func(a []string) (moejs.Value, error) {
+		"hostShellPoll": jsbridge.StringArgs(1, func(a []string) (moejs.Value, error) {
 			job := jobs[a[0]]
 			if job == nil {
 				return moejs.String(`{"chunks":[],"result":{"exitCode":0,"code":"aborted","message":"Unknown shell job"}}`), nil
@@ -367,21 +369,21 @@ func (w *Worker) startMoeLocked() (*process, error) {
 				}
 			}
 			if chunks == nil {
-				chunks = []moeShellChunk{}
+				chunks = []shell.Chunk{}
 			}
 			data, _ := json.Marshal(struct {
-				Chunks []moeShellChunk `json:"chunks"`
-				Result *moeShellResult `json:"result,omitempty"`
+				Chunks []shell.Chunk `json:"chunks"`
+				Result *shell.Result `json:"result,omitempty"`
 			}{chunks, result})
 			return moejs.String(string(data)), nil
 		}),
-		"hostShellCancel": moeStrings(1, func(a []string) (moejs.Value, error) {
+		"hostShellCancel": jsbridge.StringArgs(1, func(a []string) (moejs.Value, error) {
 			if job := jobs[a[0]]; job != nil {
 				job.Cancel()
 			}
 			return moejs.Undefined(), nil
 		}),
-		"hostSQL": moeStrings(4, func(a []string) (moejs.Value, error) {
+		"hostSQL": jsbridge.StringArgs(4, func(a []string) (moejs.Value, error) {
 			value, err := m.sql(a[0], a[1], a[2], a[3])
 			if err == nil {
 				var data []byte
@@ -441,22 +443,6 @@ func (w *Worker) startMoeLocked() (*process, error) {
 		w.mu.Unlock()
 	}()
 	return p, nil
-}
-
-func moeStrings(n int, fn func([]string) (moejs.Value, error)) moejs.NativeFunc {
-	return func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
-		if len(args) != n {
-			return moejs.Undefined(), errors.New("invalid host argument count")
-		}
-		a := make([]string, n)
-		for i, v := range args {
-			if !v.IsString() {
-				return moejs.Undefined(), errors.New("expected host string argument")
-			}
-			a[i] = v.String()
-		}
-		return fn(a)
-	}
 }
 
 func (m *moeProcess) stopNow() { m.cancel(); m.loop.Interrupt("embedded engine stopped") }

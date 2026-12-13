@@ -1,6 +1,6 @@
 //go:build unix
 
-package durable
+package shell
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func startMoeShellTest(t *testing.T, runner *moeShellRunner, command, cwd string, options moeShellOptions) *moeShellJob {
+func startMoeShellTest(t *testing.T, runner *Runner, command, cwd string, options Options) *Job {
 	t.Helper()
 	job, err := runner.Start(command, cwd, options)
 	if err != nil {
@@ -22,10 +22,10 @@ func startMoeShellTest(t *testing.T, runner *moeShellRunner, command, cwd string
 	return job
 }
 
-func pollMoeShellTest(t *testing.T, job *moeShellJob, until func([]moeShellChunk) bool) ([]moeShellChunk, *moeShellResult) {
+func pollMoeShellTest(t *testing.T, job *Job, until func([]Chunk) bool) ([]Chunk, *Result) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	var got []moeShellChunk
+	var got []Chunk
 	for time.Now().Before(deadline) {
 		chunks, result := job.Poll()
 		got = append(got, chunks...)
@@ -38,7 +38,7 @@ func pollMoeShellTest(t *testing.T, job *moeShellJob, until func([]moeShellChunk
 	return nil, nil
 }
 
-func moeShellTestText(chunks []moeShellChunk, stream string) string {
+func moeShellTestText(chunks []Chunk, stream string) string {
 	var out strings.Builder
 	for _, chunk := range chunks {
 		if stream == "" || stream == chunk.Stream {
@@ -49,7 +49,7 @@ func moeShellTestText(chunks []moeShellChunk, stream string) string {
 }
 
 func TestMoeShellBashEnvironmentAndCwd(t *testing.T) {
-	runner := newMoeShellRunner(context.Background())
+	runner := NewRunner(context.Background())
 	t.Cleanup(runner.Close)
 	dir := t.TempDir()
 	work := filepath.Join(dir, "work space")
@@ -66,7 +66,7 @@ read -r line && exit 98
 printf '%s\n' "${PWD##*/}" "${PWK_TEST_INHERITED-unset}" "$PWK_TEST_OVERRIDE" "${PWK_PROVIDER_API_KEY-unset}" "${OPENAI_API_KEY-unset}" "${PWK_MOEJS_ENV_FILE-unset}"
 printf 'stderr' >&2
 exit 7`
-	options := moeShellOptions{Cwd: "work space", Env: map[string]string{
+	options := Options{Cwd: "work space", Env: map[string]string{
 		"PWK_TEST_OVERRIDE": "new value", "PWK_PROVIDER_API_KEY": "fake-override",
 	}}
 	for _, inherit := range []bool{true, false} {
@@ -84,27 +84,27 @@ exit 7`
 			t.Fatalf("inherit=%v: chunks=%+v result=%+v", inherit, chunks, result)
 		}
 	}
-	job := startMoeShellTest(t, runner, "kill -TERM $$", dir, moeShellOptions{})
+	job := startMoeShellTest(t, runner, "kill -TERM $$", dir, Options{})
 	if _, result := pollMoeShellTest(t, job, nil); result.Code != "" || result.ExitCode != 143 {
 		t.Fatalf("signaled result = %+v", result)
 	}
-	job = startMoeShellTest(t, runner, "exit 0", dir, moeShellOptions{Cwd: "missing"})
+	job = startMoeShellTest(t, runner, "exit 0", dir, Options{Cwd: "missing"})
 	if _, result := pollMoeShellTest(t, job, nil); result.Code != "spawn_error" {
 		t.Fatalf("bad cwd result = %+v", result)
 	}
 }
 
 func TestMoeShellStreamsAndSpillsRawOutput(t *testing.T) {
-	runner := newMoeShellRunner(context.Background())
+	runner := NewRunner(context.Background())
 	t.Cleanup(runner.Close)
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
-	options := moeShellOptions{Spill: &moeShellSpill{AfterBytes: 32, AfterLines: 2}}
+	options := Options{Spill: &moeShellSpill{AfterBytes: 32, AfterLines: 2}}
 	job := startMoeShellTest(t, runner, `printf '\357\273\277first\n\342\202'
 printf 'second\n' >&2
 while [[ ! -e resume ]]; do sleep .01; done
 printf '\254\377\n'`, dir, options)
-	chunks, result := pollMoeShellTest(t, job, func(chunks []moeShellChunk) bool {
+	chunks, result := pollMoeShellTest(t, job, func(chunks []Chunk) bool {
 		return moeShellTestText(chunks, "stdout") == "first\n" && moeShellTestText(chunks, "stderr") == "second\n"
 	})
 	if result != nil {
@@ -132,7 +132,7 @@ printf '\254\377\n'`, dir, options)
 	}
 
 	for _, after := range []int64{3, 4} {
-		job := startMoeShellTest(t, runner, "printf 'abc\\n'", dir, moeShellOptions{
+		job := startMoeShellTest(t, runner, "printf 'abc\\n'", dir, Options{
 			Spill: &moeShellSpill{AfterBytes: after, AfterLines: 1},
 		})
 		_, result := pollMoeShellTest(t, job, nil)
@@ -143,12 +143,12 @@ printf '\254\377\n'`, dir, options)
 }
 
 func TestMoeShellBackpressureAndClose(t *testing.T) {
-	runner := newMoeShellRunner(context.Background())
+	runner := NewRunner(context.Background())
 	t.Cleanup(runner.Close)
 	dir := t.TempDir()
 	command := `printf '%01048576d' 0; : > finished`
-	job := startMoeShellTest(t, runner, command, dir, moeShellOptions{})
-	waitFull := func(job *moeShellJob) {
+	job := startMoeShellTest(t, runner, command, dir, Options{})
+	waitFull := func(job *Job) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for len(job.output) != cap(job.output) {
@@ -171,7 +171,7 @@ func TestMoeShellBackpressureAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	job = startMoeShellTest(t, runner, command, dir, moeShellOptions{})
+	job = startMoeShellTest(t, runner, command, dir, Options{})
 	waitFull(job)
 	closed := make(chan struct{})
 	go func() { runner.Close(); close(closed) }()
@@ -183,25 +183,25 @@ func TestMoeShellBackpressureAndClose(t *testing.T) {
 	if _, result := pollMoeShellTest(t, job, nil); result.Code != "aborted" {
 		t.Fatalf("closed job result = %+v", result)
 	}
-	if _, err := runner.Start(":", dir, moeShellOptions{}); !errors.Is(err, context.Canceled) {
+	if _, err := runner.Start(":", dir, Options{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Start after Close = %v", err)
 	}
 }
 
 func TestMoeShellTimeoutCancelAndExitGrace(t *testing.T) {
-	runner := newMoeShellRunner(context.Background())
+	runner := NewRunner(context.Background())
 	t.Cleanup(runner.Close)
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
 	for _, invalid := range []float64{0, -1, math.NaN(), math.Inf(1), moeShellMaxTimeout + 1} {
-		job := startMoeShellTest(t, runner, "exit 12", dir, moeShellOptions{Timeout: &invalid})
+		job := startMoeShellTest(t, runner, "exit 12", dir, Options{Timeout: &invalid})
 		if _, result := pollMoeShellTest(t, job, nil); result.Code != "timeout" || !strings.HasPrefix(result.Message, "Invalid timeout:") {
 			t.Fatalf("timeout %v result = %+v", invalid, result)
 		}
 	}
 	// Cancellation must kill the command's children, not just its Bash parent.
-	job := startMoeShellTest(t, runner, `(printf 'ready\n'; sleep 1; : > survived) & wait`, dir, moeShellOptions{})
-	if _, result := pollMoeShellTest(t, job, func(chunks []moeShellChunk) bool { return len(chunks) != 0 }); result != nil {
+	job := startMoeShellTest(t, runner, `(printf 'ready\n'; sleep 1; : > survived) & wait`, dir, Options{})
+	if _, result := pollMoeShellTest(t, job, func(chunks []Chunk) bool { return len(chunks) != 0 }); result != nil {
 		t.Fatalf("command exited before cancel: %+v", result)
 	}
 	job.Cancel()
@@ -211,7 +211,7 @@ func TestMoeShellTimeoutCancelAndExitGrace(t *testing.T) {
 	}
 
 	timeout := 1.1
-	job = startMoeShellTest(t, runner, `printf 'before timeout'; sleep 15`, dir, moeShellOptions{
+	job = startMoeShellTest(t, runner, `printf 'before timeout'; sleep 15`, dir, Options{
 		Timeout: &timeout, Spill: &moeShellSpill{AfterBytes: 1, AfterLines: 1},
 	})
 	chunks, result := pollMoeShellTest(t, job, nil)
@@ -227,7 +227,7 @@ func TestMoeShellTimeoutCancelAndExitGrace(t *testing.T) {
 
 	// A descendant inherits stdio but does not keep a successful shell job open.
 	timeout = 0.6
-	job = startMoeShellTest(t, runner, `sleep 1 & exit 4`, dir, moeShellOptions{Timeout: &timeout})
+	job = startMoeShellTest(t, runner, `sleep 1 & exit 4`, dir, Options{Timeout: &timeout})
 	if _, result := pollMoeShellTest(t, job, nil); result.Code != "" || result.ExitCode != 4 {
 		t.Fatalf("post-exit grace result = %+v", result)
 	}

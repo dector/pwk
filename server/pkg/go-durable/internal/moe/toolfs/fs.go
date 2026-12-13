@@ -1,4 +1,4 @@
-package durable
+package toolfs
 
 import (
 	"context"
@@ -19,32 +19,34 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/eventloop"
+
+	"github.com/dector/pwk/server/internal/jsbridge"
 )
 
 const moeToolChunk = 64 << 10
 
 var errMoeToolUnsupported = errors.New("unsupported file operation")
 
-// moeToolFS is trusted-local, like the Bun worker: cwd is a path-resolution
+// FS is trusted-local, like the Bun worker: cwd is a path-resolution
 // base, not an access boundary. One instance owns all open handles for a guest
 // runtime. It does not own any provider config or launch any subprocesses.
-type moeToolFS struct {
+type FS struct {
 	mu      sync.Mutex
 	closed  bool
 	next    uint64
 	handles map[string]*os.File
 }
 
-func newMoeToolFS() *moeToolFS { return &moeToolFS{handles: make(map[string]*os.File)} }
+func New() *FS { return &FS{handles: make(map[string]*os.File)} }
 
-// native binds hostToolFS(cwd, op, target, arg), returning a Promise for JSON
+// Native binds hostToolFS(cwd, op, target, arg), returning a Promise for JSON
 // {value} or {code,message}. target is a path, JSON path array (join), or
 // handle (reader_info/read/write/close). arg is empty except for open_read
 // ("text" or "binary"), read ("offset:length" or "next:length", length <= 64 KiB),
 // and write (base64, decoded length <= 64 KiB). read returns base64 bytes.
-// Run close at guest teardown even if no JS finally blocks can run.
-func (f *moeToolFS) native(ctx context.Context, loop *eventloop.Loop) moejs.NativeFunc {
-	return moeStrings(4, func(a []string) (moejs.Value, error) {
+// Run Close at guest teardown even if no JS finally blocks can run.
+func (f *FS) Native(ctx context.Context, loop *eventloop.Loop) moejs.NativeFunc {
+	return jsbridge.StringArgs(4, func(a []string) (moejs.Value, error) {
 		promise, settle := loop.NewPromise()
 		go func() {
 			reply := f.call(ctx, a[0], a[1], a[2], a[3])
@@ -54,7 +56,7 @@ func (f *moeToolFS) native(ctx context.Context, loop *eventloop.Loop) moejs.Nati
 	})
 }
 
-func (f *moeToolFS) close() {
+func (f *FS) Close() {
 	f.mu.Lock()
 	f.closed = true
 	handles := f.handles
@@ -65,7 +67,7 @@ func (f *moeToolFS) close() {
 	}
 }
 
-func (f *moeToolFS) keep(ctx context.Context, file *os.File) (string, error) {
+func (f *FS) keep(ctx context.Context, file *os.File) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed || ctx.Err() != nil {
@@ -78,7 +80,7 @@ func (f *moeToolFS) keep(ctx context.Context, file *os.File) (string, error) {
 	return id, nil
 }
 
-func (f *moeToolFS) handle(id string, remove bool) *os.File {
+func (f *FS) handle(id string, remove bool) *os.File {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	file := f.handles[id]
@@ -180,7 +182,7 @@ func moeToolFileInfo(path string, st os.FileInfo) (moeToolInfo, error) {
 	return moeToolInfo{filepath.Base(path), path, kind, st.Size(), float64(t.Unix())*1000 + float64(t.Nanosecond())/1e6}, nil
 }
 
-func (f *moeToolFS) operate(ctx context.Context, cwd, op, target, arg string) (any, error) {
+func (f *FS) operate(ctx context.Context, cwd, op, target, arg string) (any, error) {
 	// Close must still work when a request or its owner has been canceled.
 	if op == "close" {
 		if file := f.handle(target, true); file != nil {
@@ -329,7 +331,7 @@ func moeToolRegular(st os.FileInfo, err error) error {
 	return nil
 }
 
-func (f *moeToolFS) call(ctx context.Context, cwd, op, target, arg string) string {
+func (f *FS) call(ctx context.Context, cwd, op, target, arg string) string {
 	value, err := f.operate(ctx, cwd, op, target, arg)
 	if err == nil {
 		var data []byte

@@ -1,4 +1,4 @@
-package durable
+package toolfs
 
 import (
 	"context"
@@ -22,8 +22,8 @@ import (
 )
 
 func TestMoeToolFSHandles(t *testing.T) {
-	fs := newMoeToolFS()
-	t.Cleanup(fs.close)
+	fs := New()
+	t.Cleanup(fs.Close)
 	cwd := t.TempDir()
 	path := filepath.Join(cwd, "source")
 	if err := os.WriteFile(path, []byte{0xff, 0, 'a'}, 0666); err != nil {
@@ -72,7 +72,7 @@ func TestMoeToolFSHandles(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := fs.handle(id, false)
-	fs.close()
+	fs.Close()
 	if _, err := file.Stat(); err == nil {
 		t.Fatal("runtime teardown left an open file")
 	}
@@ -138,7 +138,7 @@ func TestMoeToolsGuest(t *testing.T) {
 	bunCwd, bunOutside, bunLinks := setup("bun")
 	cwd, outside, links := setup("moe")
 	links = links && bunLinks
-	adapter, err := filepath.Abs("../../../worker/moejs/tools.js")
+	adapter, err := filepath.Abs("../../../../../../worker/moejs/tools.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,8 +246,8 @@ console.log(await test(new NodeExecutionEnv({ cwd }), outside, picture, skillURL
 	if err != nil {
 		t.Fatal(err)
 	}
-	fs := newMoeToolFS()
-	defer fs.close()
+	fs := New()
+	defer fs.Close()
 	rt := moejs.NewRuntime(moejs.Options{MemoryLimit: 256 << 20})
 	loop, err := eventloop.New(rt, eventloop.Options{})
 	if err != nil {
@@ -261,7 +261,7 @@ console.log(await test(new NodeExecutionEnv({ cwd }), outside, picture, skillURL
 	defer buffer.Close()
 	for key, value := range map[string]any{
 		"workspace": cwd, "fixtureOutside": outside, "fixturePicture": picture, "fixtureSkillURL": fixtureURL,
-		"fixtureLinks": links, "hostToolFS": fs.native(ctx, loop),
+		"fixtureLinks": links, "hostToolFS": fs.Native(ctx, loop),
 	} {
 		if err := rt.SetGlobal(key, value); err != nil {
 			t.Fatal(err)

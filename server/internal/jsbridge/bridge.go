@@ -66,3 +66,20 @@ func EventHandler(onEvent func(string) error, onInvalid func()) moejs.NativeFunc
 		return moejs.Undefined(), nil
 	}
 }
+
+// StringArgs adapts a native host function with a fixed number of string arguments.
+func StringArgs(n int, fn func([]string) (moejs.Value, error)) moejs.NativeFunc {
+	return func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		if len(args) != n {
+			return moejs.Undefined(), errors.New("invalid host argument count")
+		}
+		a := make([]string, n)
+		for i, v := range args {
+			if !v.IsString() {
+				return moejs.Undefined(), errors.New("expected host string argument")
+			}
+			a[i] = v.String()
+		}
+		return fn(a)
+	}
+}
