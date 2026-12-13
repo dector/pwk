@@ -41,9 +41,6 @@ type Worker struct {
 }
 
 func newWorker(ctx context.Context, dataDir string, backend *moeBackend) (*Worker, error) {
-	if dataDir == "" {
-		dataDir = ".pwk/engine"
-	}
 	dataDir, err := filepath.Abs(dataDir)
 	if err != nil {
 		return nil, err
