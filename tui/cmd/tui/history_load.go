@@ -73,37 +73,70 @@ func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
 	}
 }
 
-// Only huddles with drafts need a history check. Keep those requests bounded so
-// a large list or an unavailable worker cannot stall the startup screen.
-func (m model) checkDraftHistories(huddles []huddle, drafts map[string]string) {
-	var candidates []int
-	for i, h := range huddles {
-		if !h.unstarted() && m.includesHuddle(h) && strings.TrimSpace(drafts[h.UID]) != "" {
-			candidates = append(candidates, i)
+type draftHistoriesLoaded struct {
+	chatGeneration uint64
+	hasMessages    map[string]bool
+}
+
+func (m *model) stopDraftHistoryLoad() {
+	if m.draftHistoryCancel != nil {
+		m.draftHistoryCancel()
+		m.draftHistoryCancel = nil
+	}
+}
+
+// Classify only ambiguous draft rows, after the list is visible. Snapshot UIDs
+// here rather than letting workers read or mutate the live model.
+func (m *model) loadDraftHistories() tea.Cmd {
+	var candidates []string
+	for _, h := range m.historyCandidates {
+		if h.hasMessages == nil && !h.unstarted() && strings.TrimSpace(m.historyDraftText(h.UID)) != "" {
+			candidates = append(candidates, h.UID)
 		}
 	}
 	if len(candidates) == 0 {
-		return
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-	var pending sync.WaitGroup
-	workers := min(4, len(candidates))
-	for worker := range workers {
-		pending.Go(func() {
-			for idx := worker; idx < len(candidates) && ctx.Err() == nil; idx += workers {
-				h := &huddles[candidates[idx]]
-				if preview, err := m.client.HistoryPreview(ctx, h.UID); err == nil {
-					h.hasMessages = preview.HasMessages
-					if h.hasMessages == nil {
-						// Older servers only expose excerpts and live activity.
-						h.hasMessages = new(preview.First != nil || preview.Last != nil || preview.Activity != nil)
+	loadCtx, cancel := context.WithCancel(context.Background())
+	m.draftHistoryCancel = cancel
+	client, request, chatGeneration := m.client, m.historyLoadRequest, m.generation
+	return func() tea.Msg {
+		if loadCtx.Err() != nil {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(loadCtx, 6*time.Second)
+		defer cancel()
+		// Each worker owns distinct result slots; only the command builds the map.
+		results := make([]*bool, len(candidates))
+		var pending sync.WaitGroup
+		workers := min(4, len(candidates))
+		for worker := range workers {
+			pending.Go(func() {
+				for i := worker; i < len(candidates) && ctx.Err() == nil; i += workers {
+					if preview, err := client.HistoryPreview(ctx, candidates[i]); err == nil {
+						results[i] = preview.HasMessages
+						if results[i] == nil {
+							// Older servers only expose excerpts and live activity.
+							results[i] = new(preview.First != nil || preview.Last != nil || preview.Activity != nil)
+						}
 					}
 				}
+			})
+		}
+		pending.Wait()
+		if loadCtx.Err() != nil {
+			return nil
+		}
+		classified := make(map[string]bool)
+		for i, known := range results {
+			if known != nil {
+				classified[candidates[i]] = *known
 			}
-		})
+		}
+		return huddlesLoaded{request: request, draftHistories: &draftHistoriesLoaded{
+			chatGeneration: chatGeneration, hasMessages: classified,
+		}}
 	}
-	pending.Wait()
 }
 
 type historyWorkingTick struct{}

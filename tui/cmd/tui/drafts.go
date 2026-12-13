@@ -45,32 +45,57 @@ func (s draftStore) filename(uid string) string {
 	return filepath.Join(string(s), draftFilename(uid))
 }
 
-// Index saved text for the history list and recover queued edits, including offline clears.
-func (s draftStore) index() (map[string]string, []localDraft) {
+type draftIndex struct {
+	saved       map[string]string
+	pending     []localDraft
+	recovery    []huddle
+	recoveryErr error
+}
+
+// Read each draft once for the history list, queued edits (including offline
+// clears), and, if the server is unavailable, the recovery list.
+func (s draftStore) index(recoverOffline bool) draftIndex {
+	var index draftIndex
 	if s == "" {
-		return nil, nil
+		return index
 	}
 	entries, err := os.ReadDir(string(s))
 	if err != nil {
-		return nil, nil
+		if recoverOffline && !errors.Is(err, os.ErrNotExist) {
+			index.recoveryErr = err
+		}
+		return index
 	}
-	saved := make(map[string]string, len(entries))
-	var pending []localDraft
+	index.saved = make(map[string]string, len(entries))
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		draft, err := readLocalDraft(filepath.Join(string(s), entry.Name()))
-		if err == nil {
-			if draft.Text != "" {
-				saved[draft.UID] = draft.Text
+		if err != nil {
+			if recoverOffline {
+				index.recoveryErr = errors.Join(index.recoveryErr, err)
 			}
-			if draft.needsSync() {
-				pending = append(pending, draft)
+			continue
+		}
+		if draft.Text != "" {
+			index.saved[draft.UID] = draft.Text
+		}
+		if draft.needsSync() {
+			index.pending = append(index.pending, draft)
+		}
+		if recoverOffline && (draft.Text != "" || draft.Recovery != nil && *draft.Recovery != "") {
+			var savedAt time.Time
+			if info, err := entry.Info(); err == nil {
+				savedAt = info.ModTime()
 			}
+			index.recovery = append(index.recovery, huddle{wireHuddle: wireHuddle{
+				UID: draft.UID, Title: draft.Title, CWD: draft.CWD, UpdatedAt: savedAt,
+			}})
 		}
 	}
-	return saved, pending
+	slices.SortStableFunc(index.recovery, func(a, b huddle) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return index
 }
 
 func (d localDraft) needsSync() bool {
@@ -139,38 +164,6 @@ func (s draftStore) save(draft localDraft) error {
 	return os.Rename(file.Name(), path)
 }
 
-func (s draftStore) recoveryHuddles() ([]huddle, error) {
-	entries, err := os.ReadDir(string(s))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var huddles []huddle
-	var readErr error
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
-			continue
-		}
-		draft, err := readLocalDraft(filepath.Join(string(s), entry.Name()))
-		if err != nil {
-			readErr = errors.Join(readErr, err)
-			continue
-		}
-		if draft.Text == "" && (draft.Recovery == nil || *draft.Recovery == "") {
-			continue
-		}
-		var savedAt time.Time
-		if info, err := entry.Info(); err == nil {
-			savedAt = info.ModTime()
-		}
-		huddles = append(huddles, huddle{wireHuddle: wireHuddle{UID: draft.UID, Title: draft.Title, CWD: draft.CWD, UpdatedAt: savedAt}})
-	}
-	slices.SortStableFunc(huddles, func(a, b huddle) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-	return huddles, readErr
-}
-
 func (m model) loadDraft(c *chatScreen, uid string) {
 	draft, err := m.draftStore.load(uid)
 	if err != nil {
@@ -180,10 +173,9 @@ func (m model) loadDraft(c *chatScreen, uid string) {
 	draft.restore(c)
 }
 
-func (m *model) indexDrafts() {
-	saved, pending := m.draftStore.index()
-	m.savedDrafts = saved
-	for _, draft := range pending {
+func (m *model) applyDraftIndex(index draftIndex) {
+	m.savedDrafts = index.saved
+	for _, draft := range index.pending {
 		if m.drafts[draft.UID] != nil {
 			continue
 		}

@@ -26,8 +26,13 @@ type huddle struct {
 }
 
 type huddlesLoaded struct {
+	request uint64
 	huddles []huddle
+	drafts  draftIndex
 	err     error
+
+	// Non-nil for the follow-up classification, not a replacement list.
+	draftHistories *draftHistoriesLoaded
 }
 
 type model struct {
@@ -37,6 +42,8 @@ type model struct {
 	huddles             []huddle
 	subHuddleTrail      []subHuddleScope
 	historyCandidates   []huddle // After repo/headless filtering, before attention and drafts.
+	historyLoadRequest  uint64
+	draftHistoryCancel  context.CancelFunc
 	showArchived        bool
 	showCompleted       bool
 	showActiveOnly      bool
@@ -132,30 +139,14 @@ func (m model) fetchHuddles() tea.Cmd {
 			options.Completed = true
 		}
 	}
-	var openDrafts map[string]string
-	if m.subHuddleParent() == "" && !m.showArchived && !m.showCompleted {
-		openDrafts = make(map[string]string, len(m.drafts))
-		for uid, chat := range m.drafts {
-			openDrafts[uid] = chat.draft
-		}
-	}
+	current := options.TopLevel && !m.showArchived && !m.showCompleted
+	client, store, request := m.client, m.draftStore, m.historyLoadRequest
 	return func() tea.Msg {
-		huddles, err := fetchHuddleList(context.Background(), m.client, options)
-		if err != nil {
-			return huddlesLoaded{err: err}
+		huddles, err := fetchHuddleList(context.Background(), client, options)
+		return huddlesLoaded{
+			request: request, huddles: huddles, err: err,
+			drafts: store.index(current && err != nil),
 		}
-		if openDrafts != nil {
-			drafts, _ := m.draftStore.index()
-			if drafts == nil {
-				drafts = openDrafts
-			} else {
-				for uid, draft := range openDrafts {
-					drafts[uid] = draft
-				}
-			}
-			m.checkDraftHistories(huddles, drafts)
-		}
-		return huddlesLoaded{huddles: huddles}
 	}
 }
 
@@ -293,6 +284,7 @@ func run() error {
 	stopStatus()
 	<-statusDone
 	if final, ok := result.(model); ok {
+		final.stopDraftHistoryLoad()
 		final.closeGitloom()
 		if final.chat != nil {
 			final.chat.closeChatSubHuddles()

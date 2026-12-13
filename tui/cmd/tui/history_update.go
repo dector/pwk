@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -81,14 +82,19 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 }
 
 func (m model) updateHuddlesLoaded(msg huddlesLoaded) (tea.Model, tea.Cmd) {
-	m.indexDrafts()
+	if msg.request != m.historyLoadRequest {
+		return m, nil
+	}
+	if msg.draftHistories != nil {
+		return m.updateDraftHistories(*msg.draftHistories)
+	}
+	m.applyDraftIndex(msg.drafts)
 	m.loading = false
 	m.err = msg.err
 	m.draftRecovery = false
-	if msg.err != nil && m.draftStore != "" && m.inCurrentHistory() {
-		var err error
-		msg.huddles, err = m.draftStore.recoveryHuddles()
-		if err != nil {
+	if msg.err != nil && m.inCurrentHistory() {
+		msg.huddles = msg.drafts.recovery
+		if err := msg.drafts.recoveryErr; err != nil {
 			m.err = errors.Join(m.err, fmt.Errorf("read local drafts: %w", err))
 		}
 		m.draftRecovery = len(msg.huddles) > 0
@@ -109,6 +115,35 @@ func (m model) updateHuddlesLoaded(msg huddlesLoaded) (tea.Model, tea.Cmd) {
 		}
 		m.setHistoryList(huddles, uid)
 		m.selectUID = ""
+		cmd := m.loadHistorySelection()
+		drafts := m.loadDraftHistories()
+		return m, tea.Batch(cmd, drafts)
+	}
+	return m, nil
+}
+
+func (m model) updateDraftHistories(msg draftHistoriesLoaded) (tea.Model, tea.Cmd) {
+	if m.draftHistoryCancel == nil {
+		return m, nil
+	}
+	m.stopDraftHistoryLoad()
+	if m.loading || m.err != nil || !m.inCurrentHistory() {
+		return m, nil
+	}
+	var changed bool
+	for i, h := range m.historyCandidates {
+		hasMessages, ok := msg.hasMessages[h.UID]
+		if !ok || h.hasMessages != nil || h.unstarted() || strings.TrimSpace(m.historyDraftText(h.UID)) == "" {
+			continue
+		}
+		// The preview may predate messages sent from a chat opened while it ran.
+		if c := m.drafts[h.UID]; c != nil && (c == m.chat || c.generation > msg.chatGeneration) {
+			continue
+		}
+		m.historyCandidates[i].hasMessages = new(hasMessages)
+		changed = true
+	}
+	if changed && m.chat == nil && m.applyHistoryFilter() {
 		cmd := m.loadHistorySelection()
 		return m, cmd
 	}

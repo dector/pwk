@@ -148,6 +148,8 @@ func (m *model) reloadHistory() tea.Cmd {
 	m.loading, m.err, m.historyDirty = true, nil, false
 	m.preview.stop()
 	m.git.stop()
+	m.stopDraftHistoryLoad()
+	m.historyLoadRequest++
 	return m.fetchHuddles()
 }
 
