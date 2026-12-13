@@ -15,4 +15,4 @@ mkdir -p "$(dirname -- "$guest")"
 cd "$root/worker"
 bun --no-env-file install --frozen-lockfile
 bun --no-env-file build moejs/index.js --target=browser --format=esm \
-  --external 'node:*' --outfile "$guest"
+  --minify-syntax --minify-whitespace --external 'node:*' --outfile "$guest"
