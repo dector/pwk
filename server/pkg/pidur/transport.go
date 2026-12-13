@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/MoeForge/moejs"
 )
 
 type command struct {
@@ -109,6 +111,21 @@ func (w *Worker) writeLoop(p *process) {
 			}
 		}
 	}
+}
+
+func (w *Worker) sendMoe(p *process, frame commandFrame) error {
+	return p.moe.invoke(frame.data, p.done, func(rt *moejs.Runtime, value moejs.Value) error {
+		ok, err := rt.Get(value, "ok")
+		if err != nil || !ok.IsBool() {
+			return errors.New("embedded reply must have a boolean ok field")
+		}
+		var r reply
+		if err := rt.UnmarshalWith(value, &r, moejs.DecodeOptions{MaxBytes: 8 << 20}); err != nil {
+			return err
+		}
+		w.complete(p, frame.id, r)
+		return nil
+	}, func(err error) { w.fail(p, err) })
 }
 
 func (w *Worker) receive(p *process, r reply) {

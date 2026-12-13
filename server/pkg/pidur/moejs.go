@@ -463,49 +463,6 @@ func moeStrings(n int, fn func([]string) (moejs.Value, error)) moejs.NativeFunc 
 
 func (m *moeProcess) stopNow() { m.cancel(); m.loop.Interrupt("embedded engine stopped") }
 
-func (w *Worker) sendMoe(p *process, frame commandFrame) error {
-	m := p.moe
-	executed := make(chan error, 1)
-	if !m.loop.RunOnLoop(func(rt *moejs.Runtime) {
-		raw, err := rt.ParseJSON(frame.data)
-		if err == nil {
-			_, err = rt.CallFunction(m.call, moejs.Undefined(), raw, w.moeCompletion(rt, p, frame.id))
-		}
-		executed <- err
-	}) {
-		return errors.New("embedded loop is closed")
-	}
-	// Wait only for the export to return, not for the command to complete.
-	select {
-	case err := <-executed:
-		return err
-	case <-p.done:
-		return errors.New("embedded loop is closed")
-	}
-}
-
-func (w *Worker) moeCompletion(rt *moejs.Runtime, p *process, id uint64) moejs.Value {
-	completed := false // the callback only runs on the event loop
-	return rt.Function("complete", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
-		invalid := func() (moejs.Value, error) {
-			err := errors.New("invalid embedded command completion")
-			w.fail(p, err)
-			return moejs.Undefined(), err
-		}
-		if completed || len(args) != 1 || !args[0].IsObject() {
-			return invalid()
-		}
-		completed = true
-		var r reply
-		ok, err := rt.Get(args[0], "ok")
-		if err != nil || !ok.IsBool() || rt.UnmarshalWith(args[0], &r, moejs.DecodeOptions{MaxBytes: 8 << 20}) != nil {
-			return invalid()
-		}
-		w.complete(p, id, r)
-		return moejs.Undefined(), nil
-	})
-}
-
 func (m *moeProcess) closeGuest() {
 	if !m.loop.RunOnLoop(func(rt *moejs.Runtime) {
 		if _, err := rt.CallFunction(m.shutdown, moejs.Undefined()); err != nil {

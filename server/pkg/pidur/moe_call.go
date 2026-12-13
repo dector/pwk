@@ -1,0 +1,47 @@
+package pidur
+
+import (
+	"errors"
+
+	"github.com/MoeForge/moejs"
+)
+
+// invoke returns when the JS export returns, not when the command completes.
+// onComplete runs on the event loop; the JS value must be decoded there.
+func (m *moeProcess) invoke(data []byte, done <-chan struct{}, onComplete func(*moejs.Runtime, moejs.Value) error, onInvalid func(error)) error {
+	executed := make(chan error, 1)
+	if !m.loop.RunOnLoop(func(rt *moejs.Runtime) {
+		raw, err := rt.ParseJSON(data)
+		if err == nil {
+			_, err = rt.CallFunction(m.call, moejs.Undefined(), raw, moeCompletion(rt, onComplete, onInvalid))
+		}
+		executed <- err
+	}) {
+		return errors.New("embedded loop is closed")
+	}
+	select {
+	case err := <-executed:
+		return err
+	case <-done:
+		return errors.New("embedded loop is closed")
+	}
+}
+
+func moeCompletion(rt *moejs.Runtime, onComplete func(*moejs.Runtime, moejs.Value) error, onInvalid func(error)) moejs.Value {
+	completed := false // the callback only runs on the event loop
+	return rt.Function("complete", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		invalid := func() (moejs.Value, error) {
+			err := errors.New("invalid embedded command completion")
+			onInvalid(err)
+			return moejs.Undefined(), err
+		}
+		if completed || len(args) != 1 || !args[0].IsObject() {
+			return invalid()
+		}
+		completed = true
+		if err := onComplete(rt, args[0]); err != nil {
+			return invalid()
+		}
+		return moejs.Undefined(), nil
+	})
+}
