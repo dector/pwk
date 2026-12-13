@@ -93,7 +93,7 @@ func (m model) updateHuddlesLoaded(msg huddlesLoaded) (tea.Model, tea.Cmd) {
 	m.err = msg.err
 	m.draftRecovery = false
 	if msg.err != nil && m.inCurrentHistory() {
-		msg.huddles = msg.drafts.recovery
+		msg.huddles = m.localRecoveryHuddles(msg.drafts.recovery)
 		if err := msg.drafts.recoveryErr; err != nil {
 			m.err = errors.Join(m.err, fmt.Errorf("read local drafts: %w", err))
 		}

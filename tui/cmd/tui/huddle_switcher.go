@@ -163,11 +163,13 @@ func (m model) switchHuddle(target huddle) (tea.Model, tea.Cmd) {
 		c.notice = "Wait for the current write or shell command before switching huddles"
 		return m, nil
 	}
-	if c.draftDirty {
-		m.saveDraft(c)
-		if c.draftDirty {
-			return m, nil
-		}
+	if m.draftSaveOutstanding(c) {
+		m.retryDraftBeforeLeaving(c, func(m *model) tea.Cmd {
+			next, cmd := m.switchHuddle(target)
+			*m = next.(model)
+			return cmd
+		})
+		return m, nil
 	}
 	c.closeQueue()
 	c.disconnect()

@@ -224,15 +224,11 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch pressed {
 	case "ctrl+d":
-		if c.draftDirty {
-			m.saveDraft(c)
-			if c.draftDirty {
-				return m, nil
-			}
+		if m.draftSaveOutstanding(c) {
+			m.retryDraftBeforeLeaving(c, func(m *model) tea.Cmd { return c.quitChat() })
+			return m, nil
 		}
-		c.closeChatSubHuddles()
-		c.disconnect()
-		return m, tea.Quit
+		return m, c.quitChat()
 	case "ctrl+q":
 		if c.ready {
 			for i, h := range m.historyCandidates {
@@ -566,4 +562,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	c.notice = "Sending…"
 	c.scrollToBottom(autoScroll)
 	return writeSocket(c, *c.pending)
+}
+
+func (c *chatScreen) quitChat() tea.Cmd {
+	c.closeChatSubHuddles()
+	c.disconnect()
+	return tea.Quit
 }

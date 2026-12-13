@@ -86,6 +86,7 @@ type model struct {
 	fantail             fantail.Animation
 	drafts              map[string]*chatScreen
 	draftStore          draftStore
+	draftWrites         draftWrites
 	savedDrafts         map[string]string
 	draftRecovery       bool
 	generation          uint64
@@ -290,13 +291,7 @@ func run() error {
 			final.chat.closeChatSubHuddles()
 			final.chat.disconnect()
 		}
-		final.flushDrafts()
-		for _, c := range final.drafts {
-			if c.draftDirty {
-				final.saveDraft(c)
-				err = errors.Join(err, c.draftErr)
-			}
-		}
+		err = errors.Join(err, final.shutdownDrafts())
 	}
 	return err
 }

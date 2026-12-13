@@ -159,17 +159,25 @@ func (m *model) applyDraftReview(text, recovery string) tea.Cmd {
 	}
 	// Back up the text being replaced before attempting a remote write. A
 	// timeout can mean the server applied it but we did not get the response.
-	if recovery != text || c.recoveryCopy == nil {
-		c.recoveryCopy = &recovery
+	snapshot := c.localDraft()
+	if recovery != text || snapshot.Recovery == nil {
+		snapshot.Recovery = &recovery
 	}
-	m.saveDraft(c)
-	if c.draftErr != nil {
-		c.recoveryCopy = job.previousRecovery
-		r.notice = "Could not save the recovery copy; nothing applied"
-		return nil
-	}
-	c.draftSync.job, r.saving = job, true
-	return m.runDraftSync(job)
+	r.saving = true
+	m.queueDraftWrite(c, snapshot, func(m *model, err error) tea.Cmd {
+		r.saving = false
+		if err != nil {
+			r.notice = "Could not save the recovery copy; nothing applied"
+			return nil
+		}
+		c.recoveryCopy = snapshot.Recovery
+		if m.draftWrites.stopping {
+			return nil // No new remote action after the event loop stops.
+		}
+		c.draftSync.job, r.saving = job, true
+		return m.runDraftSync(job)
+	})
+	return nil
 }
 
 func (m *model) finishDraftReview(c *chatScreen, result draftSyncResult) {
@@ -186,10 +194,14 @@ func (m *model) finishDraftReview(c *chatScreen, result draftSyncResult) {
 		c.draftSync.conflict = &remote
 		// The rejected write didn't replace anything. Restore the prior copy.
 		c.recoveryCopy = result.job.previousRecovery
-		m.saveDraft(c)
-		if c.draftErr != nil {
-			r.notice = "Server changed; could not save the prior recovery copy"
-		}
+		r.saving = true
+		m.queueDraftWrite(c, c.localDraft(), func(_ *model, err error) tea.Cmd {
+			r.saving = false
+			if err != nil {
+				r.notice = "Server changed; could not save the prior recovery copy"
+			}
+			return nil
+		})
 		return
 	}
 	c.draftSync.revision = result.exchange.version.Revision
@@ -202,21 +214,26 @@ func (m *model) finishDraftReview(c *chatScreen, result draftSyncResult) {
 func (m *model) restoreDraftRecovery() {
 	c := m.chat
 	r := c.draftReview
-	oldDraft, oldCursor, oldTop, oldScroll := c.draft, c.cursor, c.composerTop, c.composerManualScroll
-	oldCopy, oldPending := c.recoveryCopy, c.draftSync.pending
-	if r.remote.Text != c.draft {
-		c.replaceDraft(r.remote.Text)
-		c.recoveryCopy, c.draftSync.pending = &oldDraft, true
-		m.saveDraft(c)
-		if c.draftErr != nil {
-			c.draft, c.cursor, c.composerTop, c.composerManualScroll = oldDraft, oldCursor, oldTop, oldScroll
-			c.recoveryCopy, c.draftSync.pending = oldCopy, oldPending
-			r.notice = "Could not save the draft; nothing restored"
-			return
-		}
+	if r.remote.Text == c.draft {
+		c.draftReview = nil
+		c.notice = "Recovery copy restored"
+		return
 	}
-	c.draftReview = nil
-	c.notice = "Recovery copy restored"
+	snapshot := c.localDraft()
+	snapshot.Recovery, snapshot.Text, snapshot.Pending = new(snapshot.Text), r.remote.Text, true
+	r.saving = true
+	m.queueDraftWrite(c, snapshot, func(_ *model, err error) tea.Cmd {
+		r.saving = false
+		if err != nil {
+			r.notice = "Could not save the draft; nothing restored"
+			return nil
+		}
+		c.replaceDraft(snapshot.Text)
+		c.recoveryCopy, c.draftSync.pending = snapshot.Recovery, true
+		c.draftReview = nil
+		c.notice = "Recovery copy restored"
+		return nil
+	})
 }
 
 func (c *chatScreen) replaceDraft(text string) {

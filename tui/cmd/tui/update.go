@@ -13,6 +13,27 @@ import (
 )
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case draftWriteTick:
+		m.draftWrites.tickPending = false
+		cmd := m.startDraftWrites()
+		return m, cmd
+	case draftWritesDone:
+		cmd := m.finishDraftWrites(msg)
+		cmd = tea.Batch(cmd, m.scheduleDraftWrites())
+		return m, cmd
+	}
+	next, cmd := m.updateWithDraftTracking(msg)
+	if updated, ok := next.(model); ok {
+		if tick := updated.scheduleDraftWrites(); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
+		return updated, cmd
+	}
+	return next, cmd
+}
+
+func (m model) updateWithDraftTracking(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && isFocusViewKey(key) {
 		if key.IsRepeat {
 			return m, nil

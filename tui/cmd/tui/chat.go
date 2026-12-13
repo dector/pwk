@@ -31,7 +31,7 @@ type chatScreen struct {
 	toneSelection     chatTone // Local override until a direct send is acknowledged.
 	draft             string
 	draftErr          error
-	draftDirty        bool // The most recent edit has not been backed up.
+	draftDirty        bool // The latest attempted save failed and can be retried.
 	draftSync         draftSyncState
 	draftReview       *draftReview
 	recentDialog      *recentHuddleDialog

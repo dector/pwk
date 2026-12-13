@@ -58,6 +58,7 @@ func TestDraftSyncAppliesOnlyCurrentJob(t *testing.T) {
 				t.Fatal("wrong in-flight job after completion")
 			}
 			if tc.wantPersist {
+				m.drainDraftWrites()
 				saved, err := readLocalDraft(m.draftStore.filename("chat"))
 				if err != nil || c.draftDirty || saved.Text != c.draft || saved.Revision != tc.wantRevision || saved.Pending != tc.wantPending {
 					t.Fatalf("saved draft = %+v, %v; dirty=%v", saved, err, c.draftDirty)

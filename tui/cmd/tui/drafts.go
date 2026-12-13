@@ -73,7 +73,7 @@ func (s draftStore) index(recoverOffline bool) draftIndex {
 		}
 		draft, err := readLocalDraft(filepath.Join(string(s), entry.Name()))
 		if err != nil {
-			if recoverOffline {
+			if recoverOffline && !errors.Is(err, os.ErrNotExist) {
 				index.recoveryErr = errors.Join(index.recoveryErr, err)
 			}
 			continue
@@ -175,6 +175,10 @@ func (m model) loadDraft(c *chatScreen, uid string) {
 
 func (m *model) applyDraftIndex(index draftIndex) {
 	m.savedDrafts = index.saved
+	// The history load may have read disk before a queued write finished.
+	for uid, c := range m.drafts {
+		m.rememberDraft(uid, c.draft)
+	}
 	for _, draft := range index.pending {
 		if m.drafts[draft.UID] != nil {
 			continue
@@ -191,25 +195,23 @@ func (m *model) applyDraftIndex(index draftIndex) {
 	}
 }
 
-func (m *model) saveDraft(c *chatScreen) {
-	if m.draftStore == "" || c.huddle.UID == "" {
-		return
+// A disk index can lag behind live editors, including newly created drafts
+// and clears that have not yet been written.
+func (m model) localRecoveryHuddles(saved []huddle) []huddle {
+	hasDraft := func(c *chatScreen) bool {
+		return c.draft != "" || c.recoveryCopy != nil && *c.recoveryCopy != ""
 	}
-	c.draftErr = m.draftStore.save(localDraft{
-		UID: c.huddle.UID, Title: c.huddle.Title, CWD: c.huddle.CWD, Text: c.draft, Tone: c.toneSelection,
-		Revision: c.draftSync.revision, Pending: c.draftSync.pending, Recovery: c.recoveryCopy,
+	seen := make(map[string]bool, len(saved))
+	saved = slices.DeleteFunc(saved, func(h huddle) bool {
+		seen[h.UID] = true
+		c := m.drafts[h.UID]
+		return c != nil && !hasDraft(c)
 	})
-	c.draftDirty = c.draftErr != nil
-	if c.draftErr != nil {
-		c.draftErr = fmt.Errorf("save local draft: %w", c.draftErr)
-		return
-	}
-	if c.draft == "" {
-		delete(m.savedDrafts, c.huddle.UID)
-	} else {
-		if m.savedDrafts == nil {
-			m.savedDrafts = make(map[string]string)
+	for uid, c := range m.drafts {
+		if !seen[uid] && hasDraft(c) {
+			saved = append(saved, c.huddle)
 		}
-		m.savedDrafts[c.huddle.UID] = c.draft
 	}
+	slices.SortStableFunc(saved, func(a, b huddle) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	return saved
 }
