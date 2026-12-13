@@ -129,7 +129,7 @@ func (h *Chat) markReplySeen(ctx context.Context, uid string, id uint64) error {
 
 type queueFrame struct {
 	Type string `json:"type"`
-	pidur.QueueSummary
+	durable.QueueSummary
 }
 
 type activityFrame struct {
@@ -303,7 +303,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	send(activityFrame{Type: "activity", Activity: activity})
 	h.mu.Unlock()
 	go h.readCommands(ctx, cancel, conn, uid, peek, send)
-	var sub *pidur.Subscription
+	var sub *durable.Subscription
 	defer func() {
 		if sub != nil {
 			sub.Cancel()
@@ -311,8 +311,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	}()
 	// Queue data travels with the latest worker state, even if intermediate
 	// updates were coalesced. Keep the existing queue event for clients.
-	var lastQueue *pidur.QueueSummary
-	sendQueue := func(summary *pidur.QueueSummary) {
+	var lastQueue *durable.QueueSummary
+	sendQueue := func(summary *durable.QueueSummary) {
 		if summary != nil && (lastQueue == nil || *lastQueue != *summary) {
 			send(queueFrame{Type: "queue", QueueSummary: *summary})
 			lastQueue = summary
@@ -334,10 +334,10 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		huddle, err := h.configuredHuddle(callCtx, uid)
-		var snapshot *pidur.Frame
+		var snapshot *durable.Frame
 		if err == nil && huddle.Lifecycle == "created" {
 			// Report the default tone so clients can select a mode before the first send.
-			snapshot = &pidur.Frame{Type: "snapshot", State: pidur.State{Messages: []pidur.Message{}, Status: "created", Tone: "raw"}}
+			snapshot = &durable.Frame{Type: "snapshot", State: durable.State{Messages: []durable.Message{}, Status: "created", Tone: "raw"}}
 		} else if err == nil && sub == nil {
 			// Resume may initialize a worker; publish while holding admission.
 			func() {
@@ -347,7 +347,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 				frame := sub.Snapshot
 				snapshot = &frame
-				sub.Snapshot = pidur.Frame{}
+				sub.Snapshot = durable.Frame{}
 			}
 		}
 		unlock()
@@ -403,7 +403,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	for {
-		var frames <-chan pidur.Frame
+		var frames <-chan durable.Frame
 		var done <-chan struct{}
 		if sub != nil {
 			frames, done = sub.Frames, sub.Done
@@ -437,7 +437,7 @@ func writeFrame(ctx context.Context, conn *websocket.Conn, frame any) error {
 }
 
 // The caller holds admission for uid and owns the returned subscription.
-func (h *Chat) startHuddle(ctx context.Context, uid string, config pidur.Config) (*pidur.Subscription, error) {
+func (h *Chat) startHuddle(ctx context.Context, uid string, config durable.Config) (*durable.Subscription, error) {
 	if err := h.engine.Prepare(ctx, uid, config); err != nil {
 		return nil, err
 	}

@@ -8,36 +8,36 @@ import (
 
 // Engine is the worker API used by the huddle handlers.
 type Engine interface {
-	Preview(context.Context, string) (pidur.Config, error)
-	Prepare(context.Context, string, pidur.Config) error
-	Release(context.Context, string, pidur.Config) error
-	Configure(context.Context, string, pidur.Config, pidur.Config) error
-	Subscribe(context.Context, string, pidur.Config) (*pidur.Subscription, error)
-	Submit(context.Context, string, pidur.Config, string, string) (string, error)
-	SubmitWithTone(context.Context, string, pidur.Config, string, string, pidur.ToneTransition) (pidur.SubmissionReceipt, error)
-	Steer(context.Context, string, pidur.Config, string, string) (string, error)
-	RunShell(context.Context, string, pidur.Config, string, bool) (string, error)
-	Interrupt(context.Context, string, pidur.Config, string) error
-	ToolResult(context.Context, string, pidur.Config, string) (pidur.ToolResult, error)
-	HistoryPreview(context.Context, string) (pidur.HistoryPreview, error)
+	Preview(context.Context, string) (durable.Config, error)
+	Prepare(context.Context, string, durable.Config) error
+	Release(context.Context, string, durable.Config) error
+	Configure(context.Context, string, durable.Config, durable.Config) error
+	Subscribe(context.Context, string, durable.Config) (*durable.Subscription, error)
+	Submit(context.Context, string, durable.Config, string, string) (string, error)
+	SubmitWithTone(context.Context, string, durable.Config, string, string, durable.ToneTransition) (durable.SubmissionReceipt, error)
+	Steer(context.Context, string, durable.Config, string, string) (string, error)
+	RunShell(context.Context, string, durable.Config, string, bool) (string, error)
+	Interrupt(context.Context, string, durable.Config, string) error
+	ToolResult(context.Context, string, durable.Config, string) (durable.ToolResult, error)
+	HistoryPreview(context.Context, string) (durable.HistoryPreview, error)
 	WorkingHuddles() []string
-	HuddleActivity() pidur.HuddleActivity
+	HuddleActivity() durable.HuddleActivity
 	Close() error
 }
 
 type continueEngine interface {
-	Continue(context.Context, string, pidur.Config, string, string) (string, error)
+	Continue(context.Context, string, durable.Config, string, string) (string, error)
 }
 
 type promptQueueEngine interface {
-	RecallQueueItem(context.Context, string, string, string, int, string) (pidur.QueueSummary, error)
-	PromptQueue(context.Context, string, string, string, string, bool) (pidur.QueueSummary, string, error)
-	QueuePreviews(context.Context, string, string, int) ([]pidur.QueuePreview, error)
-	QueueItem(context.Context, string, string, string) (pidur.QueueItem, error)
-	ChangeQueueItem(context.Context, string, string, string, int, string, bool) (pidur.QueueSummary, string, error)
+	RecallQueueItem(context.Context, string, string, string, int, string) (durable.QueueSummary, error)
+	PromptQueue(context.Context, string, string, string, string, bool) (durable.QueueSummary, string, error)
+	QueuePreviews(context.Context, string, string, int) ([]durable.QueuePreview, error)
+	QueueItem(context.Context, string, string, string) (durable.QueueItem, error)
+	ChangeQueueItem(context.Context, string, string, string, int, string, bool) (durable.QueueSummary, string, error)
 }
 
 // Project previews need only the saved route, not a model or runtime config.
 type projectHistoryEngine interface {
-	HistoryPreviewForProject(context.Context, string, string) (pidur.HistoryPreview, error)
+	HistoryPreviewForProject(context.Context, string, string) (durable.HistoryPreview, error)
 }

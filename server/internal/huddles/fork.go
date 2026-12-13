@@ -17,7 +17,7 @@ import (
 )
 
 type forkEngine interface {
-	Fork(ctx context.Context, source, destination string, config pidur.Config, entryID, role string) (string, error)
+	Fork(ctx context.Context, source, destination string, config durable.Config, entryID, role string) (string, error)
 }
 
 type forkSelection struct {
@@ -101,7 +101,7 @@ func (h *handler) fork(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !forkRequestID.MatchString(input.RequestID) ||
-		!pidur.ValidEntryID(input.EntryID) || (input.Role != "user" && input.Role != "assistant") {
+		!durable.ValidEntryID(input.EntryID) || (input.Role != "user" && input.Role != "assistant") {
 		writeError(w, http.StatusBadRequest, "expected requestId, a durable entryId, and user or assistant role")
 		return
 	}
@@ -141,14 +141,14 @@ func (h *handler) fork(w http.ResponseWriter, r *http.Request) {
 	}
 	status := http.StatusOK
 	if !op.completed {
-		var config pidur.Config
+		var config durable.Config
 		if err := json.Unmarshal([]byte(op.config), &config); err != nil {
 			internalError(w, err)
 			return
 		}
 		draft, err := engine.Fork(ctx, source, op.destination, config, op.EntryID, op.Role)
 		if err != nil {
-			var workerErr *pidur.Error
+			var workerErr *durable.Error
 			switch {
 			case errors.As(err, &workerErr) && workerErr.Code == "fork_ineligible":
 				writeError(w, http.StatusUnprocessableEntity, workerErr.Message)

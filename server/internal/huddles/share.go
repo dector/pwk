@@ -25,7 +25,7 @@ import (
 const sharePath = "/share/"
 
 type sharedTranscriptReader interface {
-	SharedTranscript(context.Context, string, string) ([]pidur.TranscriptEntry, error)
+	SharedTranscript(context.Context, string, string) ([]durable.TranscriptEntry, error)
 }
 
 // RegisterSharedPage exposes only the token-protected browser view, outside the
@@ -107,7 +107,7 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 	if h.Lifecycle == "started" && r.Method != http.MethodHead {
 		entries, err := reader.SharedTranscript(ctx, h.UID, workspaceKey)
 		if err != nil {
-			var engineErr *pidur.Error
+			var engineErr *durable.Error
 			if errors.As(err, &engineErr) && engineErr.Code == "transcript_too_large" {
 				http.Error(w, "Shared transcript is too large to display", http.StatusRequestEntityTooLarge)
 			} else if errors.Is(err, context.DeadlineExceeded) {
@@ -140,13 +140,13 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 }
 
 type sharedPageEntry struct {
-	pidur.TranscriptEntry
+	durable.TranscriptEntry
 	Number int // Only displayed user and assistant messages receive a number.
 }
 
 type sharedPageBlock struct {
 	Entry       sharedPageEntry
-	Tools       []pidur.TranscriptEntry
+	Tools       []durable.TranscriptEntry
 	CallCount   int
 	ResultCount int
 }
@@ -158,7 +158,7 @@ type sharedPageData struct {
 	MessageCount               int
 }
 
-func (p *sharedPageData) setTranscript(entries []pidur.TranscriptEntry) {
+func (p *sharedPageData) setTranscript(entries []durable.TranscriptEntry) {
 	for _, entry := range entries {
 		if entry.Role == "tool-call" || entry.Role == "tool-result" {
 			// Only wrap adjacent tool activity so the transcript keeps its original order.
@@ -226,7 +226,7 @@ var sharedPage = template.Must(template.New("share").Funcs(template.FuncMap{
 	"script":    func() template.JS { return template.JS(sharedPageScript) },
 	"timestamp": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"entryTime": func(ms int64) time.Time { return time.UnixMilli(ms) },
-	"label": func(entry pidur.TranscriptEntry) string {
+	"label": func(entry durable.TranscriptEntry) string {
 		switch entry.Role {
 		case "user":
 			return "User"

@@ -24,17 +24,17 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if huddle.Lifecycle == "created" {
-		writeJSON(w, http.StatusOK, pidur.HistoryPreview{})
+		writeJSON(w, http.StatusOK, durable.HistoryPreview{})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	var preview pidur.HistoryPreview
+	var preview durable.HistoryPreview
 	if huddle.Config != nil && huddle.Config.WorkspaceKey() != "" {
 		if engine, ok := h.engine.(projectHistoryEngine); ok {
 			preview, err = engine.HistoryPreviewForProject(ctx, huddle.UID, huddle.Config.WorkspaceKey())
 		} else {
-			err = &pidur.Error{Code: "configuration", Message: "engine does not support project history"}
+			err = &durable.Error{Code: "configuration", Message: "engine does not support project history"}
 		}
 	} else {
 		preview, err = h.engine.HistoryPreview(ctx, huddle.UID)
@@ -122,7 +122,7 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 		if itemID != "" {
 			writeError(w, http.StatusNotFound, "queued prompt not found")
 		} else {
-			writeJSON(w, http.StatusOK, []pidur.QueuePreview{})
+			writeJSON(w, http.StatusOK, []durable.QueuePreview{})
 		}
 		return
 	}
@@ -135,7 +135,7 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 		result, err = queue.QueueItem(ctx, uid, huddle.Config.WorkspaceKey(), itemID)
 	}
 	if err != nil {
-		var engineErr *pidur.Error
+		var engineErr *durable.Error
 		if errors.As(err, &engineErr) && engineErr.Code == "not_active" {
 			writeError(w, http.StatusConflict, "huddle is not connected")
 		} else if errors.As(err, &engineErr) && engineErr.Code == "not_found" {
@@ -154,7 +154,7 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	entryID := r.PathValue("entryId")
-	if !pidur.ValidEntryID(entryID) {
+	if !durable.ValidEntryID(entryID) {
 		writeError(w, http.StatusBadRequest, "invalid result entry ID")
 		return
 	}
@@ -178,7 +178,7 @@ func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := h.engine.ToolResult(ctx, uid, *huddle.Config, entryID)
 	if err != nil {
-		var engineErr *pidur.Error
+		var engineErr *durable.Error
 		if errors.As(err, &engineErr) {
 			switch engineErr.Code {
 			case "not_found":

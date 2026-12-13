@@ -19,7 +19,7 @@ type startupPreview struct {
 }
 
 // Only report metadata. Starting the huddle discovers the files again.
-func previewStartup(config pidur.Config) *startupPreview {
+func previewStartup(config durable.Config) *startupPreview {
 	preview := &startupPreview{}
 	if config.Mode != "normal" {
 		return preview

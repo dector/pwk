@@ -225,7 +225,7 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := struct {
-		pidur.HuddleActivity
+		durable.HuddleActivity
 		Attention          []string        `json:"needs_attention"`
 		QueueCounts        *map[string]int `json:"queue_counts,omitempty"`
 		ChildCounts        *map[string]int `json:"child_counts,omitempty"`

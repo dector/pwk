@@ -70,17 +70,17 @@ func TestDiscoverInstructionsOutsideGit(t *testing.T) {
 
 type modeTestEngine struct {
 	Engine
-	prepared, subscribed []pidur.Config
+	prepared, subscribed []durable.Config
 }
 
-func (e *modeTestEngine) Prepare(_ context.Context, _ string, config pidur.Config) error {
+func (e *modeTestEngine) Prepare(_ context.Context, _ string, config durable.Config) error {
 	e.prepared = append(e.prepared, config)
 	return nil
 }
 
-func (e *modeTestEngine) Subscribe(_ context.Context, _ string, config pidur.Config) (*pidur.Subscription, error) {
+func (e *modeTestEngine) Subscribe(_ context.Context, _ string, config durable.Config) (*durable.Subscription, error) {
 	e.subscribed = append(e.subscribed, config)
-	return &pidur.Subscription{Cancel: func() {}}, nil
+	return &durable.Subscription{Cancel: func() {}}, nil
 }
 
 func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
@@ -97,7 +97,7 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	config := pidur.Config{CWD: cwd, Mode: "mini", Model: "test-model", Tools: []string{"read"}, ThinkingLevel: "low"}
+	config := durable.Config{CWD: cwd, Mode: "mini", Model: "test-model", Tools: []string{"read"}, ThinkingLevel: "low"}
 	huddle, err := store.Create(ctx, "test", cwd, config)
 	if err != nil {
 		t.Fatal(err)
@@ -173,10 +173,10 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 
 type autoStartTestEngine struct {
 	modeTestEngine
-	submit func(pidur.Config, string, string, pidur.ToneTransition) pidur.SubmissionReceipt
+	submit func(durable.Config, string, string, durable.ToneTransition) durable.SubmissionReceipt
 }
 
-func (e *autoStartTestEngine) SubmitWithTone(_ context.Context, _ string, config pidur.Config, id, content string, tone pidur.ToneTransition) (pidur.SubmissionReceipt, error) {
+func (e *autoStartTestEngine) SubmitWithTone(_ context.Context, _ string, config durable.Config, id, content string, tone durable.ToneTransition) (durable.SubmissionReceipt, error) {
 	return e.submit(config, id, content, tone), nil
 }
 
@@ -189,14 +189,14 @@ func TestFirstPlainPromptStartsHuddle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	preview, err := store.Create(ctx, "test", cwd, pidur.Config{CWD: cwd, Mode: "normal"})
+	preview, err := store.Create(ctx, "test", cwd, durable.Config{CWD: cwd, Mode: "normal"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	const id, prompt, tone = "first-request", "  first prompt\n", "raw"
 	engine := &autoStartTestEngine{}
 	var submissions int
-	engine.submit = func(config pidur.Config, gotID, gotPrompt string, gotTone pidur.ToneTransition) pidur.SubmissionReceipt {
+	engine.submit = func(config durable.Config, gotID, gotPrompt string, gotTone durable.ToneTransition) durable.SubmissionReceipt {
 		saved, err := store.Get(ctx, preview.UID)
 		if err != nil {
 			t.Fatal(err)
@@ -208,10 +208,10 @@ func TestFirstPlainPromptStartsHuddle(t *testing.T) {
 			t.Fatalf("submit got (%q, %q, %+v), want (%q, %q, %q with its instruction)", gotID, gotPrompt, gotTone, id, prompt, tone)
 		}
 		submissions++
-		return pidur.SubmissionReceipt{ID: "submission", Tone: gotTone.Tone}
+		return durable.SubmissionReceipt{ID: "submission", Tone: gotTone.Tone}
 	}
 	chat := &Chat{store: store, engine: engine, preparing: make(map[string]bool)}
-	run := func(kind, text string, tone pidur.Tone) any {
+	run := func(kind, text string, tone durable.Tone) any {
 		var reply any
 		chat.processCommand(ctx, preview.UID, chatCommand{Type: kind, RequestID: id, Content: text, Tone: tone}, func(frame any) { reply = frame })
 		return reply

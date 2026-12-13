@@ -19,7 +19,7 @@ type chatCommand struct {
 	Type         string     `json:"type"`
 	RequestID    string     `json:"requestId"`
 	Content      string     `json:"content"`
-	Tone         pidur.Tone `json:"tone,omitempty"`
+	Tone         durable.Tone `json:"tone,omitempty"`
 	Tool         string     `json:"tool,omitempty"`
 	Private      bool       `json:"private,omitempty"`
 	QueueItemID  string     `json:"queueItemId,omitempty"`
@@ -48,7 +48,7 @@ type ackFrame struct {
 	Type         string     `json:"type"`
 	RequestID    string     `json:"requestId"`
 	SubmissionID string     `json:"submissionId,omitempty"`
-	Tone         pidur.Tone `json:"tone,omitempty"`
+	Tone         durable.Tone `json:"tone,omitempty"`
 }
 type errorFrame struct {
 	Type      string `json:"type"`
@@ -102,7 +102,7 @@ func huddleCommands(huddle Huddle) []helpCommand {
 
 func engineError(requestID string, err error) errorFrame {
 	code, message := "engine_error", "engine request failed"
-	var e *pidur.Error
+	var e *durable.Error
 	if errors.As(err, &e) {
 		code, message = e.Code, e.Message
 	}
@@ -273,7 +273,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		}
 		config, err := resolveStartConfig(*huddle.Config)
 		if err == nil {
-			var sub *pidur.Subscription
+			var sub *durable.Subscription
 			sub, err = h.startHuddle(callCtx, uid, config)
 			if err == nil {
 				sub.Cancel()
@@ -345,7 +345,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(frame)
 		return
 	}
-	var submission pidur.SubmissionReceipt
+	var submission durable.SubmissionReceipt
 	switch cmd.Type {
 	case "submit":
 		if tone := toneTransition(cmd.Tone); tone != nil {
@@ -359,7 +359,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		if engine, ok := h.engine.(continueEngine); ok {
 			submission.ID, err = engine.Continue(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.FailureID)
 		} else {
-			err = &pidur.Error{Code: "invalid_command", Message: "This engine does not support continuing failed runs"}
+			err = &durable.Error{Code: "invalid_command", Message: "This engine does not support continuing failed runs"}
 		}
 	case "interrupt":
 		err = h.engine.Interrupt(callCtx, uid, *huddle.Config, cmd.RequestID)

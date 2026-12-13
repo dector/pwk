@@ -36,7 +36,7 @@ type Huddle struct {
 	ChildCount     int           `json:"child_count"`
 	Headless       bool          `json:"headless"`
 	NeedsAttention bool          `json:"needs_attention"`
-	Config         *pidur.Config `json:"config"`
+	Config         *durable.Config `json:"config"`
 	ProjectWarning string        `json:"project_warning,omitempty"` // Recomputed on open, not stored.
 	Notices        []Notice      `json:"notices"`
 	CreatedAt      time.Time     `json:"created_at"`
@@ -70,7 +70,7 @@ func (s *Store) tryLockHuddle(uid string) (func(), error) {
 	case lock <- struct{}{}:
 		return func() { <-lock }, nil
 	default:
-		return nil, &pidur.Error{Code: "busy", Message: "huddle is busy"}
+		return nil, &durable.Error{Code: "busy", Message: "huddle is busy"}
 	}
 }
 
@@ -100,11 +100,11 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
-func (s *Store) Create(ctx context.Context, title, cwd string, config pidur.Config) (Huddle, error) {
+func (s *Store) Create(ctx context.Context, title, cwd string, config durable.Config) (Huddle, error) {
 	return s.create(ctx, title, cwd, config, false, "")
 }
 
-func (s *Store) create(ctx context.Context, title, cwd string, config pidur.Config, headless bool, parentUID string) (Huddle, error) {
+func (s *Store) create(ctx context.Context, title, cwd string, config durable.Config, headless bool, parentUID string) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return Huddle{}, fmt.Errorf("encode huddle config: %w", err)
@@ -153,9 +153,9 @@ func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
 
 // ProjectRecoveryConfig serves only huddles the worker found to have admitted
 // work. Include soft-deleted rows: deletion does not interrupt an admitted run.
-func (s *Store) ProjectRecoveryConfig(ctx context.Context, workspaceKey, uid string) (pidur.Config, error) {
+func (s *Store) ProjectRecoveryConfig(ctx context.Context, workspaceKey, uid string) (durable.Config, error) {
 	var data string
-	var config pidur.Config
+	var config durable.Config
 	err := s.db.QueryRowContext(ctx, `SELECT config FROM huddles WHERE uid = ? AND lifecycle = 'started' AND config IS NOT NULL`, uid).Scan(&data)
 	if err != nil {
 		return config, err
@@ -164,7 +164,7 @@ func (s *Store) ProjectRecoveryConfig(ctx context.Context, workspaceKey, uid str
 		return config, err
 	}
 	if config.WorkspaceKey() != workspaceKey {
-		return pidur.Config{}, errors.New("recovery config belongs to a different project")
+		return durable.Config{}, errors.New("recovery config belongs to a different project")
 	}
 	return config, nil
 }
@@ -238,7 +238,7 @@ func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Hudd
 		switch tool {
 		case "read", "bash", "edit", "write", "worker":
 		default:
-			return Huddle{}, &pidur.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write, worker"}
+			return Huddle{}, &durable.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write, worker"}
 		}
 	}
 	encoded, err := json.Marshal(tools)
@@ -266,13 +266,13 @@ func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Hudd
 		if _, lookupErr := s.Get(ctx, uid); lookupErr != nil {
 			return Huddle{}, lookupErr
 		}
-		return Huddle{}, &pidur.Error{Code: "config_frozen", Message: "tools can only be added while the huddle is created"}
+		return Huddle{}, &durable.Error{Code: "config_frozen", Message: "tools can only be added while the huddle is created"}
 	}
 	return huddle, err
 }
 
 // Start saves the resolved configuration together with the lifecycle transition.
-func (s *Store) Start(ctx context.Context, uid string, config pidur.Config) (Huddle, error) {
+func (s *Store) Start(ctx context.Context, uid string, config durable.Config) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return Huddle{}, err
@@ -288,7 +288,7 @@ func (s *Store) Start(ctx context.Context, uid string, config pidur.Config) (Hud
 }
 
 // EnsureConfig freezes a legacy huddle's preview without overwriting an existing snapshot.
-func (s *Store) EnsureConfig(ctx context.Context, uid string, config pidur.Config) (Huddle, error) {
+func (s *Store) EnsureConfig(ctx context.Context, uid string, config durable.Config) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return Huddle{}, fmt.Errorf("encode huddle config: %w", err)
@@ -415,7 +415,7 @@ func scanHuddle(row interface{ Scan(...any) error }) (Huddle, error) {
 	}
 	huddle.ParentUID = parentUID.String
 	if configJSON.Valid {
-		huddle.Config = new(pidur.Config)
+		huddle.Config = new(durable.Config)
 		if err := json.Unmarshal([]byte(configJSON.String), huddle.Config); err != nil {
 			return Huddle{}, fmt.Errorf("decode huddle config: %w", err)
 		}

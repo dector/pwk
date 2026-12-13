@@ -11,16 +11,16 @@ import (
 
 type presetTestEngine struct {
 	Engine
-	defaults   pidur.Config
-	prepared   []pidur.Config
+	defaults   durable.Config
+	prepared   []durable.Config
 	prepareErr error
 }
 
-func (e *presetTestEngine) Preview(context.Context, string) (pidur.Config, error) {
+func (e *presetTestEngine) Preview(context.Context, string) (durable.Config, error) {
 	return e.defaults, nil
 }
 
-func (e *presetTestEngine) Prepare(_ context.Context, _ string, config pidur.Config) error {
+func (e *presetTestEngine) Prepare(_ context.Context, _ string, config durable.Config) error {
 	e.prepared = append(e.prepared, config)
 	return e.prepareErr
 }
@@ -33,7 +33,7 @@ func TestTogglePreviewPreset(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	bare := pidur.Config{Provider: "pwk", BaseURL: "http://example.test/v1", CWD: cwd, Mode: "mini", Model: "default-model", Tools: []string{}, Skills: []string{}, ThinkingLevel: "off"}
+	bare := durable.Config{Provider: "pwk", BaseURL: "http://example.test/v1", CWD: cwd, Mode: "mini", Model: "default-model", Tools: []string{}, Skills: []string{}, ThinkingLevel: "off"}
 	huddle, err := store.Create(ctx, "test", cwd, bare)
 	if err != nil {
 		t.Fatal(err)
@@ -66,13 +66,13 @@ func TestTogglePreviewPreset(t *testing.T) {
 	basic := bare
 	basic.Mode, basic.Model, basic.ThinkingLevel = "normal", "sol", "medium"
 	basic.Tools = []string{"read", "bash", "edit", "write"}
-	assertPreset := func(saved Huddle, label string, config pidur.Config) {
+	assertPreset := func(saved Huddle, label string, config durable.Config) {
 		t.Helper()
 		if !reflect.DeepEqual(*saved.Config, config) || previewPreset(saved) != label || saved.Lifecycle != "created" {
 			t.Fatalf("expected %s preview with %+v, got %q with %+v", label, config, previewPreset(saved), saved.Config)
 		}
 	}
-	e.prepareErr = &pidur.Error{Code: "configuration", Message: "model not available"}
+	e.prepareErr = &durable.Error{Code: "configuration", Message: "model not available"}
 	assertPreset(toggle("failed", "configuration"), "Bare", bare)
 	e.prepareErr = nil
 	assertPreset(toggle("to-basic", ""), "Basic", basic)

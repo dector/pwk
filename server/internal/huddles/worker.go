@@ -123,9 +123,9 @@ func (h *Chat) admitWorker(ctx context.Context, uid string, cmd chatCommand, sen
 // Delegate runs on behalf of an agent already in a turn. In particular it must
 // not take the parent's command lock: /interrupt can hold that lock while it
 // waits for this call and its child to settle.
-func (h *Chat) Delegate(ctx context.Context, uid, callID, prompt string) pidur.DelegationResult {
-	failure := func(message string) pidur.DelegationResult {
-		return pidur.DelegationResult{Output: message, IsError: true}
+func (h *Chat) Delegate(ctx context.Context, uid, callID, prompt string) durable.DelegationResult {
+	failure := func(message string) durable.DelegationResult {
+		return durable.DelegationResult{Output: message, IsError: true}
 	}
 	prompt = strings.TrimSpace(prompt)
 	if !projectUUIDv4.MatchString(callID) || prompt == "" || len(prompt) > 64<<10 || strings.ContainsRune(prompt, 0) {
@@ -138,8 +138,8 @@ func (h *Chat) Delegate(ctx context.Context, uid, callID, prompt string) pidur.D
 	if err != nil || parent.Lifecycle != "started" || parent.Config == nil || !slices.Contains(parent.Config.Tools, "worker") {
 		return failure("The worker tool is not enabled for this huddle.")
 	}
-	result := func(entry workerEntry) pidur.DelegationResult {
-		return pidur.DelegationResult{ChildUID: entry.ChildUID, Output: entry.Output, IsError: entry.Status != "done"}
+	result := func(entry workerEntry) durable.DelegationResult {
+		return durable.DelegationResult{ChildUID: entry.ChildUID, Output: entry.Output, IsError: entry.Status != "done"}
 	}
 	// Serialize lookup/reservation with manual admission and shutdown. A durable
 	// tool replay must never launch a second child for the same call.
@@ -237,7 +237,7 @@ func (h *Chat) workerReply(ctx context.Context, parent Huddle, entry *workerEntr
 	if err != nil {
 		return "", err
 	}
-	sub, err := func() (*pidur.Subscription, error) {
+	sub, err := func() (*durable.Subscription, error) {
 		defer unlock()
 		sub, err := h.startHuddle(setup, child.UID, config)
 		if err != nil {
@@ -280,13 +280,13 @@ func (h *Chat) workerReply(ctx context.Context, parent Huddle, entry *workerEntr
 	return text, err
 }
 
-func (h *Chat) interruptWorker(uid string, config pidur.Config, requestID string) error {
+func (h *Chat) interruptWorker(uid string, config durable.Config, requestID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return h.engine.Interrupt(ctx, uid, config, requestID)
 }
 
-func waitWorkerReply(ctx context.Context, sub *pidur.Subscription) (string, error) {
+func waitWorkerReply(ctx context.Context, sub *durable.Subscription) (string, error) {
 	baseline := sub.Snapshot.State.FinishedReplyID
 	var ran bool
 	for {

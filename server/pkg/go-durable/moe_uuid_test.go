@@ -1,4 +1,4 @@
-package pidur
+package durable
 
 import (
 	"errors"

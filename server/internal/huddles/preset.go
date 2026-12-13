@@ -14,7 +14,7 @@ const (
 
 var basicTools = []string{"read", "bash", "edit", "write"}
 
-func isBasic(config pidur.Config) bool {
+func isBasic(config durable.Config) bool {
 	if config.Mode != "normal" || config.Model != basicModel || config.ThinkingLevel != basicReasoning || len(config.Tools) != len(basicTools) {
 		return false
 	}
@@ -40,14 +40,14 @@ func previewPreset(huddle Huddle) string {
 	return "Custom"
 }
 
-func withBasicPreset(config pidur.Config) pidur.Config {
+func withBasicPreset(config durable.Config) durable.Config {
 	config.Mode, config.Model, config.ThinkingLevel = "normal", basicModel, basicReasoning
 	config.Tools = slices.Clone(basicTools)
 	return config
 }
 
 // The caller holds the huddle lock, so the toggle uses the latest saved config.
-func (h *Chat) togglePreset(ctx context.Context, old pidur.Config) (pidur.Config, error) {
+func (h *Chat) togglePreset(ctx context.Context, old durable.Config) (durable.Config, error) {
 	next := old
 	if isBasic(old) {
 		defaults, err := h.engine.Preview(ctx, old.CWD)

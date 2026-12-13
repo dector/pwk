@@ -17,7 +17,7 @@ func TestGitStatsEndpoint(t *testing.T) {
 	}
 	defer store.Close()
 	cwd := t.TempDir()
-	huddle, err := store.Create(ctx, "test", cwd, pidur.Config{})
+	huddle, err := store.Create(ctx, "test", cwd, durable.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

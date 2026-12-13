@@ -35,7 +35,7 @@ For any other change, explain that TELL is read-only and ask the user to switch 
 
 const rawToneInstruction = `The user switched this conversation back to RAW mode. Stop applying any previous chat mode workflow. Handle the following message and subsequent turns normally. Keep the conversation context and honor all still-applicable instructions and explicit user constraints. The switch is not approval for any work previously discussed. If the conversation is summarized, do not carry the previous mode forward as an active instruction.`
 
-func toneTransition(tone pidur.Tone) *pidur.ToneTransition {
+func toneTransition(tone durable.Tone) *durable.ToneTransition {
 	var instruction string
 	switch tone {
 	case "raw":
@@ -47,5 +47,5 @@ func toneTransition(tone pidur.Tone) *pidur.ToneTransition {
 	default:
 		return nil
 	}
-	return &pidur.ToneTransition{Tone: tone, Instruction: instruction}
+	return &durable.ToneTransition{Tone: tone, Instruction: instruction}
 }

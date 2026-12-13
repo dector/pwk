@@ -51,14 +51,14 @@ func validThinkingLevel(level string) bool {
 	}
 }
 
-func settingsSummary(config pidur.Config) string {
+func settingsSummary(config durable.Config) string {
 	return fmt.Sprintf("Model: %s\nReasoning: %s", config.Model, config.ThinkingLevel)
 }
 
-func parseSettings(content string, old pidur.Config) (pidur.Config, bool, error) {
+func parseSettings(content string, old durable.Config) (durable.Config, bool, error) {
 	fields := strings.Fields(content)
-	invalid := func() (pidur.Config, bool, error) {
-		return old, false, &pidur.Error{Code: "configuration", Message: setUsage}
+	invalid := func() (durable.Config, bool, error) {
+		return old, false, &durable.Error{Code: "configuration", Message: setUsage}
 	}
 	if len(fields) == 0 || fields[0] != "/set" {
 		return invalid()
@@ -78,7 +78,7 @@ func parseSettings(content string, old pidur.Config) (pidur.Config, bool, error)
 		return invalid()
 	}
 	if !validSettingsModel(next.Model) {
-		return old, false, &pidur.Error{Code: "configuration", Message: invalidSettingsModel}
+		return old, false, &durable.Error{Code: "configuration", Message: invalidSettingsModel}
 	}
 	if fields[1] != "model" && !validThinkingLevel(next.ThinkingLevel) {
 		return invalid()
@@ -112,7 +112,7 @@ func (s *Store) hasNotice(ctx context.Context, uid, id string) (bool, error) {
 // saveConfigNotice commits the configuration and its idempotency record together.
 // Empty content records a request without adding a visible system notice.
 // The caller holds the huddle lock across engine configuration and this commit.
-func (s *Store) saveConfigNotice(ctx context.Context, uid, requestID string, config pidur.Config, notice string) error {
+func (s *Store) saveConfigNotice(ctx context.Context, uid, requestID string, config durable.Config, notice string) error {
 	data, err := json.Marshal(config)
 	if err != nil {
 		return err
@@ -152,7 +152,7 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		return
 	}
 	old := *huddle.Config
-	var next pidur.Config
+	var next durable.Config
 	var ghost bool
 	var notice string
 	switch cmd.Type {
@@ -164,19 +164,19 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		next, err = h.togglePreset(ctx, old)
 	case "mode":
 		if huddle.Lifecycle != "created" {
-			send(engineError(cmd.RequestID, &pidur.Error{Code: "config_frozen", Message: "mode can only be changed before /start"}))
+			send(engineError(cmd.RequestID, &durable.Error{Code: "config_frozen", Message: "mode can only be changed before /start"}))
 			return
 		}
 		next, err = selectMode(cmd.Content, old)
 		notice = "Mode: " + next.Mode
 	case "toggle_worker_tool":
 		if huddle.Lifecycle != "started" {
-			send(engineError(cmd.RequestID, &pidur.Error{Code: "not_started", Message: "Use /start before toggling the worker tool"}))
+			send(engineError(cmd.RequestID, &durable.Error{Code: "not_started", Message: "Use /start before toggling the worker tool"}))
 			return
 		}
 		fields := strings.Fields(cmd.Content)
 		if len(fields) != 2 || (fields[1] != "+worker" && fields[1] != "-worker") {
-			send(engineError(cmd.RequestID, &pidur.Error{Code: "configuration", Message: "Usage: /t +worker or /t -worker"}))
+			send(engineError(cmd.RequestID, &durable.Error{Code: "configuration", Message: "Usage: /t +worker or /t -worker"}))
 			return
 		}
 		next = old
@@ -192,12 +192,12 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 	default:
 		fields := strings.Fields(cmd.Content)
 		if len(fields) == 2 && fields[0] == "/set" && fields[1] == "default" {
-			var defaults pidur.Config
+			var defaults durable.Config
 			defaults, err = h.engine.Preview(ctx, old.CWD)
 			next = old
 			next.Model = defaults.Model
 			if err == nil && !validSettingsModel(next.Model) {
-				err = &pidur.Error{Code: "configuration", Message: invalidSettingsModel}
+				err = &durable.Error{Code: "configuration", Message: invalidSettingsModel}
 			}
 		} else {
 			next, ghost, err = parseSettings(cmd.Content, old)
@@ -232,7 +232,7 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 			cancel()
 			if rollbackErr != nil {
 				slog.Error("huddle configuration rollback failed", "uid", uid, "save_error", err, "rollback_error", rollbackErr)
-				err = &pidur.Error{Code: "configuration", Message: "settings could not be saved or restored; restart the server before retrying"}
+				err = &durable.Error{Code: "configuration", Message: "settings could not be saved or restored; restart the server before retrying"}
 			}
 		}
 		if !errors.Is(err, context.Canceled) {

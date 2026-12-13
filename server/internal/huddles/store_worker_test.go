@@ -17,7 +17,7 @@ func TestWorkerStoreHistoryAndResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	parent, err := store.Create(ctx, "Parent", t.TempDir(), pidur.Config{})
+	parent, err := store.Create(ctx, "Parent", t.TempDir(), durable.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
