@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dector/pwk/server/internal/gitstats"
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
@@ -108,8 +109,8 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	queue, ok := h.engine.(promptQueueEngine)
-	if !ok || huddle.Config == nil || huddle.Config.WorkspaceKey() == "" {
+	queue := policyOperations(h.engine).Queue
+	if !queue.Available() || huddle.Config == nil || huddle.Config.WorkspaceKey() == "" {
 		writeError(w, http.StatusNotFound, "no queue for this huddle")
 		return
 	}
@@ -117,7 +118,7 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 		if itemID != "" {
 			writeError(w, http.StatusNotFound, "queued prompt not found")
 		} else {
-			writeJSON(w, http.StatusOK, []durable.QueuePreview{})
+			writeJSON(w, http.StatusOK, []pwkpolicy.QueuePreview{})
 		}
 		return
 	}

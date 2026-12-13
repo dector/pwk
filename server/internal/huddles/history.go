@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/dector/pwk/server/internal/pwkhistory"
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
@@ -134,7 +135,7 @@ func committedExcerpt(entry durable.EntryRecord, allowAssistant bool) (*historyE
 	switch entry.Kind {
 	case "pwk.tone-input":
 		var transition struct {
-			Tone durable.Tone
+			Tone pwkpolicy.Tone
 			Text *string
 		}
 		if json.Unmarshal(entry.Data, &transition) == nil && transition.Tone.Valid() && transition.Text != nil {

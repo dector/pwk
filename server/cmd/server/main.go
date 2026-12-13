@@ -80,7 +80,7 @@ func run() error {
 	worker.ObserveRunErrors(store.RecordRunError)
 	worker.HandleDelegation(chat.Delegate)
 	worker.HandleHandoff(chat.CreateHandoff)
-	worker.LoadProjectRecoveryConfig(store.ProjectRecoveryConfig)
+	worker.SetRecoveryResolver(store.ResolveProjectRecovery)
 	defer chat.Close()
 
 	mux := http.NewServeMux()

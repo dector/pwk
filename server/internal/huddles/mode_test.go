@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
@@ -173,11 +174,15 @@ func TestModeLoadsInstructionsOnlyAtStart(t *testing.T) {
 
 type autoStartTestEngine struct {
 	modeTestEngine
-	submit func(durable.Config, string, string, durable.ToneTransition) durable.SubmissionReceipt
+	submit func(durable.Config, string, string, pwkpolicy.ToneTransition) pwkpolicy.SubmissionReceipt
 }
 
-func (e *autoStartTestEngine) SubmitWithTone(_ context.Context, _ string, config durable.Config, id, content string, tone durable.ToneTransition) (durable.SubmissionReceipt, error) {
-	return e.submit(config, id, content, tone), nil
+func (e *autoStartTestEngine) PWKPolicy() pwkpolicy.Operations[durable.Config] {
+	return pwkpolicy.Operations[durable.Config]{
+		SubmitWithTone: func(_ context.Context, _ string, config durable.Config, id, content string, tone pwkpolicy.ToneTransition) (pwkpolicy.SubmissionReceipt, error) {
+			return e.submit(config, id, content, tone), nil
+		},
+	}
 }
 
 func TestFirstPlainPromptStartsHuddle(t *testing.T) {
@@ -196,7 +201,7 @@ func TestFirstPlainPromptStartsHuddle(t *testing.T) {
 	const id, prompt, tone = "first-request", "  first prompt\n", "raw"
 	engine := &autoStartTestEngine{}
 	var submissions int
-	engine.submit = func(config durable.Config, gotID, gotPrompt string, gotTone durable.ToneTransition) durable.SubmissionReceipt {
+	engine.submit = func(config durable.Config, gotID, gotPrompt string, gotTone pwkpolicy.ToneTransition) pwkpolicy.SubmissionReceipt {
 		saved, err := store.Get(ctx, preview.UID)
 		if err != nil {
 			t.Fatal(err)
@@ -208,10 +213,10 @@ func TestFirstPlainPromptStartsHuddle(t *testing.T) {
 			t.Fatalf("submit got (%q, %q, %+v), want (%q, %q, %q with its instruction)", gotID, gotPrompt, gotTone, id, prompt, tone)
 		}
 		submissions++
-		return durable.SubmissionReceipt{ID: "submission", Tone: gotTone.Tone}
+		return pwkpolicy.SubmissionReceipt{ID: "submission", Tone: gotTone.Tone}
 	}
 	chat := &Chat{store: store, engine: engine, preparing: make(map[string]bool)}
-	run := func(kind, text string, tone durable.Tone) any {
+	run := func(kind, text string, tone pwkpolicy.Tone) any {
 		var reply any
 		chat.processCommand(ctx, preview.UID, chatCommand{Type: kind, RequestID: id, Content: text, Tone: tone}, func(frame any) { reply = frame })
 		return reply

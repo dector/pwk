@@ -9,12 +9,13 @@ import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { DelegationBridge } from "../delegation.ts";
 import { forkPoint } from "../fork.ts";
 import { historyPreviewWithMessagePresence, sharedTranscript } from "../history.ts";
-import { autoSendQueuedPrompt, executePromptQueue, refreshQueueAfterError } from "../prompt-queue-command.ts";
+import { executePromptQueue, interruptWithQueuePause, promptQueueWatch, updateQueueAfterAdmission } from "../prompt-queue-command.ts";
 import { PromptQueue, readQueueCounts } from "../prompt-queue.ts";
 import { defaultModelConfig, discoverWorkerProvider, ProviderConfigurationError } from "../provider.ts";
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "../protocol.ts";
 import { runFailureText, snapshot } from "../state.ts";
-import { submitWithTone, ToneDoc } from "../tone.ts";
+import { readTone, submitWithTone } from "../tone.ts";
+import { discoverActivationStages, planRecoveryStages, recoveryBindings } from "./pwk-recovery.js";
 import { moeShellExec } from "./shell.js";
 import { database, databaseExists, readOnlyDatabase, workspaceStore } from "./sqlite.js";
 import { createMoeToolEnv, moeFileTools } from "./tools.js";
@@ -125,14 +126,14 @@ async function publish(id, huddle, view = huddle.watch.value) {
   const tail = view.entries.at(-1)?.id;
   const [tokens, tone] = await Promise.all([
     tail === undefined ? 0 : contextTokens(huddle, tail),
-    harness.snapshot(ToneDoc, root.id, context),
+    readTone(harness, root.id),
   ]);
   if (view !== huddle.watch.value || huddles.get(id) !== huddle) return;
   const { model } = huddle.config;
   const contextWindow = models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   const state = snapshot(view, usage, Boolean(huddle.sharedRoute));
-  state.tone = tone?.active ?? "raw";
+  state.tone = tone;
   state.queue = huddle.queueState;
   if (state.status === "running") state.retry = huddle.retry;
   if (huddle.rateLimits?.model === model) state.rateLimits = huddle.rateLimits;
@@ -146,49 +147,30 @@ async function publish(id, huddle, view = huddle.watch.value) {
   emit({ event: "state", huddleId: id, workspaceKey: huddle.sharedRoute, state });
   return state;
 }
-const invalidateCounts = () => emit({ event: "queue_counts_invalidated" });
+const queueOutput = (id, huddle) => ({ emit, publishState: () => publish(id, huddle) });
 
-async function publishQueue(id, huddle, summary) {
-  huddle.queueState = { ...summary, revision: (huddle.queueState?.revision ?? 0) + 1 };
-  // Publish independently of the transcript, which can be superseded.
-  emit({ event: "queue_count", huddleId: id, queueCount: summary.count });
-  await publish(id, huddle);
-}
 function workspaceReady(huddle) {
   return !huddle.sharedRoute || workspaces.get(huddle.sharedRoute) === huddle.workspace;
 }
 async function startWatch(id, huddle) {
-  const { watch, workspace: { promptQueue: queue } } = huddle;
-  if (queue) {
-    huddle.queueState = { ...await queue.summary(id), revision: 1 };
-    emit({ event: "queue_count", huddleId: id, queueCount: huddle.queueState.count });
-  }
+  const { watch } = huddle;
+  const queueWatch = promptQueueWatch(id, huddle, context, queueOutput(id, huddle),
+    error => console.warn(`Could not auto-send queued prompt: ${safeError(error)}`));
+  if (queueWatch) await queueWatch.initialize();
   const initial = await publish(id, huddle);
-  let wasRunning = initial?.status === "running";
-  let lastReply = initial?.finishedReplyId ?? 0;
+  const trackQueueRuns = queueWatch?.trackRuns(initial);
   watch.start(async call => {
     if (call.kind !== "value") return;
     const live = call.value.docs[LiveDoc.definition.kind];
     const state = await publish(id, huddle, call.value);
-    const reply = state?.finishedReplyId ?? lastReply;
-    const ended = !live?.run && !live?.runFailure && (wasRunning || reply > lastReply);
-    wasRunning = Boolean(live?.run);
-    lastReply = Math.max(lastReply, reply);
+    const autoSendAfterRun = trackQueueRuns?.(live, state);
     const handoffEnded = huddle.handoff && !live?.run?.inputs.includes(huddle.handoff.submissionId);
-    if ((!handoffEnded && (!ended || !queue)) || closing || !workspaceReady(huddle)) return;
+    if ((!handoffEnded && !autoSendAfterRun) || closing || !workspaceReady(huddle)) return;
     // Release stops the watch on this lane, so the watch must not await it.
     inLane(lanes, id, async () => {
       if (closing || huddles.get(id) !== huddle) return;
       await retireHandoff(huddle);
-      if (!ended || !queue || !huddle.queueState.autoSendCount) return;
-      try {
-        if (await autoSendQueuedPrompt(id, huddle, context)) {
-          await publishQueue(id, huddle, await queue.summary(id));
-        }
-      } catch (error) {
-        console.warn(`Could not auto-send queued prompt: ${safeError(error)}`);
-        await refreshQueueAfterError(queue, id, summary => publishQueue(id, huddle, summary), invalidateCounts);
-      }
+      if (autoSendAfterRun) await autoSendAfterRun();
     }).catch(() => hostFatal("could not finish huddle run cleanup"));
   });
   watch.closed.then(end => {
@@ -263,32 +245,6 @@ function rejectConflict(legacy, boundId) {
     throw new CommandError("configuration", "Huddle has both legacy and workspace histories; cannot choose between them");
   }
 }
-const unfinishedWork = `SELECT conversation_id FROM tasks WHERE status != 'terminal'
-  UNION SELECT conversation_id FROM submissions WHERE status IN ('queued', 'placed')`;
-
-async function recoveryBindings(storage, db, ids) {
-  // Harness.open reconciles running tasks and records restarts. Inspect the
-  // committed rows first so the config lookup round trip cannot change work.
-  const work = new Set((await db.all(unfinishedWork)).map(row => row.conversation_id));
-  const bindings = new Map();
-  for (const [key, conversationId] of Object.entries(ids)) {
-    if (!work.has(conversationId)) continue;
-    if (!/^huddle:[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(key) || bindings.has(conversationId)) {
-      throw new CommandError("configuration", "Invalid workspace huddle bindings for unfinished work");
-    }
-    bindings.set(conversationId, key.slice("huddle:".length));
-  }
-  const affected = new Map();
-  for (const conversationId of work) {
-    const id = bindings.get(conversationId);
-    if (!id) throw new CommandError("configuration", "Unbound workspace conversation has unfinished work");
-    await boundConversationId(storage, id, ids);
-    rejectConflict(databaseExists(id), conversationId);
-    affected.set(id, conversationId);
-  }
-  return affected;
-}
-
 async function openWorkspace(store, create) {
   const db = database(store, create);
   if (!db) throw new CommandError("configuration", "Huddle database disappeared during activation");
@@ -354,32 +310,21 @@ async function activate({ huddleId: id, config, recoveryConfigs }) {
     const ids = await readBindings(storage);
     boundId = await boundConversationId(storage, id, ids);
     rejectConflict(legacy, boundId);
-    if (sharedRoute && !existing) affected = await recoveryBindings(storage, db, ids);
+    if (sharedRoute && !existing) {
+      affected = await recoveryBindings(db, ids, async (other, conversationId) => {
+        await boundConversationId(storage, other, ids);
+        rejectConflict(databaseExists(other), conversationId);
+      });
+    }
   });
-  affected.delete(id);
-  const missing = [...affected.keys()].filter(other => !Object.hasOwn(recoveryConfigs ?? {}, other));
-  if (missing.length) return { recoveryHuddles: missing };
+  const plan = planRecoveryStages(id, affected, recoveryConfigs, sharedRoute);
+  if (plan.recoveryHuddles) return plan;
 
-  const stages = new Map();
-  for (const [other, conversationId] of affected) {
-    const saved = parseConfig(recoveryConfigs[other]);
-    if (workspaceKey(saved) !== sharedRoute) throw new CommandError("configuration", "Invalid workspace recovery route");
-    stages.set(other, { config: saved, boundId: conversationId });
-  }
+  const { stages } = plan;
   stages.set(id, { config, boundId });
   // Discover all saved models before opening the scheduler. Failed discovery
   // should not consume a restart or partially reconfigure the workspace.
-  for (const [uid, stage] of stages) {
-    stage.providerId = sharedRoute ? `pwk:${uid}` : config.provider;
-    try {
-      stage.discovery = await discover(uid, stage.config, () => stage.huddle, stage.providerId);
-    } catch (error) {
-      if (uid !== id && error instanceof ProviderConfigurationError) {
-        throw new ProviderConfigurationError(`Cannot recover huddle ${uid}: ${error.message}`);
-      }
-      throw error;
-    }
-  }
+  await discoverActivationStages(stages, id, sharedRoute, discover);
 
   const store = sharedRoute ? workspaceStore(sharedRoute) : id;
   const workspace = existing ?? await openWorkspace(store, !legacy && boundId === undefined);
@@ -629,8 +574,7 @@ async function execute(command) {
   if (huddle?.handoff) await retireHandoff(huddle);
   if (method === "prompt_queue") {
     let result;
-    await executePromptQueue(command, huddle, context, async reply => { result = reply; },
-      summary => publishQueue(id, huddle, summary), invalidateCounts);
+    await executePromptQueue(command, huddle, context, async reply => { result = reply; }, queueOutput(id, huddle));
     return result;
   }
   if (!huddle) throw new CommandError("not_active", "Activate the huddle first");
@@ -666,8 +610,7 @@ async function execute(command) {
   requireConfig(huddle, config);
   if (method === "shell") return { shellResult: await runShell(huddle, content, command.private === true) };
   if (method === "interrupt") {
-    huddle.autoSendInterrupted = true;
-    await huddle.root.abort(context);
+    await interruptWithQueuePause(huddle, context);
     return {};
   }
   if (method === "continue") {
@@ -684,17 +627,17 @@ async function execute(command) {
       const submissionId = await root.admit(tx, { type: "continue", requestId });
       return { submissionId, replay: false };
     }, context);
-    if (!replay) huddle.autoSendInterrupted = false;
+    updateQueueAfterAdmission(huddle, method, replay);
     return { submissionId: String(submissionId) };
   }
   if (tone !== undefined) {
     const result = await submitWithTone(huddle.root, requestId, content, tone, toneInstruction);
-    huddle.autoSendInterrupted = false;
-    return { submissionId: String(result.id), tone: result.tone };
+    updateQueueAfterAdmission(huddle, method);
+    return result;
   }
   if (method === "submit_input" && command.inputDraft.handoff) {
     const submissionId = await submitHandoff(huddle, command.inputDraft);
-    huddle.autoSendInterrupted = false;
+    updateQueueAfterAdmission(huddle, method);
     return { submissionId: String(submissionId) };
   }
   const draft = method === "submit_input" ? command.inputDraft : {
@@ -702,7 +645,7 @@ async function execute(command) {
     ...(method === "steer" ? { whenBusy: "steer", whenIdle: "reject" } : { whenBusy: "reject" }),
   };
   const submission = await huddle.root.submit({ type: "input", ...draft }, context);
-  if (method === "submit_input" || method === "submit") huddle.autoSendInterrupted = false;
+  updateQueueAfterAdmission(huddle, method);
   return { submissionId: String(submission.id) };
 }
 

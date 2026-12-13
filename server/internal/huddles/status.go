@@ -10,12 +10,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 )
-
-type queueStatusEngine interface {
-	QueueCounts(context.Context, map[string][]string) (map[string]int, error)
-	ObserveQueueCounts(func(uid string, count int)) (cancel func())
-}
 
 type queueDelta struct {
 	UID   string `json:"uid"`
@@ -39,7 +35,7 @@ type queueStatus struct {
 	cancel   context.CancelFunc
 	stop     func()
 	projects func(context.Context) (map[string][]string, error)
-	engine   queueStatusEngine
+	source   pwkpolicy.QueueStatusOperations
 
 	mu         sync.Mutex
 	counts     map[string]int // nil until seeded
@@ -50,11 +46,11 @@ type queueStatus struct {
 	clients    map[*queueSubscriber]struct{}
 }
 
-func newQueueStatus(projects func(context.Context) (map[string][]string, error), engine queueStatusEngine) *queueStatus {
+func newQueueStatus(projects func(context.Context) (map[string][]string, error), source pwkpolicy.QueueStatusOperations) *queueStatus {
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &queueStatus{ctx: ctx, cancel: cancel, projects: projects, engine: engine,
+	h := &queueStatus{ctx: ctx, cancel: cancel, projects: projects, source: source,
 		pending: make(map[string]int), removed: make(map[string]struct{}), clients: make(map[*queueSubscriber]struct{})}
-	h.stop = engine.ObserveQueueCounts(h.update)
+	h.stop = source.ObserveQueueCounts(h.update)
 	return h
 }
 
@@ -123,7 +119,7 @@ func (h *queueStatus) load(seed *queueSeed, generation uint64) {
 	var counts map[string]int
 	projects, err := h.projects(ctx)
 	if err == nil {
-		counts, err = h.engine.QueueCounts(ctx, projects)
+		counts, err = h.source.QueueCounts(ctx, projects)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

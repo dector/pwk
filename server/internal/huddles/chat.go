@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
@@ -306,8 +307,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	}()
 	// Queue data travels with the latest worker state, even if intermediate
 	// updates were coalesced. Keep the existing queue event for clients.
-	var lastQueue *durable.QueueSummary
-	sendQueue := func(summary *durable.QueueSummary) {
+	var lastQueue *pwkpolicy.QueueSummary
+	sendQueue := func(summary *pwkpolicy.QueueSummary) {
 		if summary != nil && (lastQueue == nil || *lastQueue != *summary) {
 			send(projectQueue(*summary))
 			lastQueue = summary
@@ -331,8 +332,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		huddle, err := h.configuredHuddle(callCtx, uid)
 		var snapshot *durable.VersionedState
 		if err == nil && huddle.Lifecycle == "created" {
-			// Report the default tone so clients can select a mode before the first send.
-			snapshot = &durable.VersionedState{State: durable.State{Status: "created", Tone: "raw"}}
+			snapshot = &durable.VersionedState{State: durable.State{Status: "created"}}
 		} else if err == nil && sub == nil {
 			// Resume may initialize a worker; publish while holding admission.
 			func() {
@@ -360,8 +360,13 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		send(frame)
 		if snapshot != nil {
-			sendQueue(snapshot.State.Queue)
-			frame := projectChatState("snapshot", *snapshot)
+			policy := durable.PWKState(snapshot.State)
+			if huddle.Lifecycle == "created" {
+				// Clients can select a mode before the first send.
+				policy.Tone = "raw"
+			}
+			sendQueue(policy.Queue)
+			frame := projectChatState("snapshot", *snapshot, policy)
 			if id := snapshot.State.FinishedReplyID; !peek && id != 0 {
 				if err := sendSync(frame); err != nil {
 					return err
@@ -415,8 +420,9 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			_ = conn.Close(websocket.StatusPolicyViolation, "subscription closed or client too slow")
 			return
 		case update := <-updates:
-			sendQueue(update.State.Queue)
-			send(projectChatState("update", update))
+			policy := durable.PWKState(update.State)
+			sendQueue(policy.Queue)
+			send(projectChatState("update", update, policy))
 		}
 	}
 }

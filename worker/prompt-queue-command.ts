@@ -1,15 +1,39 @@
 import type { Context } from "@earendil-works/chord/context";
-import { ConversationBusy, LiveDoc, type Conversation } from "@earendil-works/pi-durable";
+import { ConversationBusy, LiveDoc, type Conversation, type LiveState } from "@earendil-works/pi-durable";
 import type { PromptQueue, QueueSummary } from "./prompt-queue.ts";
 import { CommandError, workspaceKey, type Command, type Config } from "./protocol.ts";
+import type { State } from "./state.ts";
 
-// Both workers keep this state on the huddle, not on the shared workspace.
+// The queue store is workspace-wide, but publication and pause state are per huddle.
 export type PromptQueueHuddle = {
   config: Config;
   workspace: { promptQueue?: PromptQueue };
   conversation: Pick<Conversation, "id" | "submit" | "commit" | "admit">;
+  queueState?: QueueSummary & { revision: number };
   autoSendInterrupted?: boolean;
 };
+
+type QueueOutput = {
+  emit: (frame: { event: "queue_count"; huddleId: string; queueCount: number } |
+    { event: "queue_counts_invalidated" }) => void;
+  publishState: () => Promise<unknown>;
+};
+
+// An abort pauses auto-send even if Durable's abort fails or there is no run.
+export function interruptWithQueuePause(huddle: PromptQueueHuddle & { conversation: Pick<Conversation, "abort"> }, context: Context) {
+  huddle.autoSendInterrupted = true;
+  return huddle.conversation.abort(context);
+}
+
+// Direct input (including tone and handoff) unpauses on success, even on
+// replay. Steer does not unpause, and continue only unpauses on a fresh admit.
+export function updateQueueAfterAdmission(
+  huddle: Pick<PromptQueueHuddle, "autoSendInterrupted">, method: "submit" | "submit_input" | "steer" | "continue", replay = false,
+) {
+  if (method === "submit" || method === "submit_input" || (method === "continue" && !replay)) {
+    huddle.autoSendInterrupted = false;
+  }
+}
 
 export type PromptQueueReply =
   | { queue: QueueSummary; submissionId?: string }
@@ -48,19 +72,22 @@ async function useQueueItem(command: Command, huddle: PromptQueueHuddle, queue: 
   }
 }
 
-type PublishQueue = (summary: QueueSummary) => Promise<void>;
-type InvalidateCounts = () => void | Promise<void>;
+async function publishQueue(uid: string, huddle: PromptQueueHuddle, summary: QueueSummary, output: QueueOutput) {
+  huddle.queueState = { ...summary, revision: (huddle.queueState?.revision ?? 0) + 1 };
+  // Publish independently of the transcript, which can be superseded.
+  output.emit({ event: "queue_count", huddleId: uid, queueCount: summary.count });
+  await output.publishState();
+}
 
 // A command can fail after a queue transaction commits (e.g. append succeeds
 // but auto-send throws). Repair from storage, or invalidate if it cannot be read.
-export async function refreshQueueAfterError(queue: PromptQueue, uid: string, publish: PublishQueue, invalidate: InvalidateCounts) {
-  try { await publish(await queue.summary(uid)); }
-  catch { await invalidate(); }
+async function refreshQueueAfterError(queue: PromptQueue, uid: string, huddle: PromptQueueHuddle, output: QueueOutput) {
+  try { await publishQueue(uid, huddle, await queue.summary(uid), output); }
+  catch { await output.emit({ event: "queue_counts_invalidated" }); }
 }
 
 export async function executePromptQueue(
-  command: Command, huddle: PromptQueueHuddle | undefined, context: Context, reply: QueueReply,
-  publish: PublishQueue, invalidate: InvalidateCounts,
+  command: Command, huddle: PromptQueueHuddle | undefined, context: Context, reply: QueueReply, output: QueueOutput,
 ): Promise<void> {
   const queue = huddle?.workspace.promptQueue;
   if (!queue || workspaceKey(huddle.config) !== command.workspaceKey) {
@@ -73,7 +100,7 @@ export async function executePromptQueue(
   }
   const mutating = command.requestId !== undefined || command.queueSend || command.content !== undefined;
   const sendReply: QueueReply = async result => {
-    if (mutating && "queue" in result) await publish(result.queue);
+    if (mutating && "queue" in result) await publishQueue(command.huddleId, huddle, result.queue, output);
     await reply(result);
   };
   try {
@@ -95,7 +122,7 @@ export async function executePromptQueue(
     // These known rejections don't change the visible count. An append with
     // immediate auto-send can have changed it even if the send reports busy.
     if (mutating && !(error instanceof CommandError) && !(command.queueSend && error instanceof ConversationBusy)) {
-      await refreshQueueAfterError(queue, command.huddleId, publish, invalidate);
+      await refreshQueueAfterError(queue, command.huddleId, huddle, output);
     }
     throw error;
   }
@@ -134,12 +161,53 @@ async function submitQueuedPrompt(
 
 // Called on the huddle's command lane, so sends, edits, recalls and interrupts
 // cannot race the selection and admission of the next eligible item.
-export async function autoSendQueuedPrompt(uid: string, huddle: PromptQueueHuddle, context: Context, newlyQueued = false) {
+async function autoSendQueuedPrompt(uid: string, huddle: PromptQueueHuddle, context: Context, newlyQueued = false) {
   const queue = huddle.workspace.promptQueue;
+  // An immediate send on append can bypass the pause; a watch-driven send cannot.
   if (!queue || (!newlyQueued && huddle.autoSendInterrupted)) return;
   const next = await queue.nextAutoSend(uid);
   if (!next) return;
   const item = await queue.reserveSend(uid, next.id, next.version);
   if (typeof item === "string") return;
   return submitQueuedPrompt(huddle, queue, uid, next.id, item, context, newlyQueued ? "new-auto" : "auto");
+}
+
+type RunSnapshot = Pick<State, "status" | "finishedReplyId"> | undefined;
+
+export function promptQueueWatch(
+  uid: string, huddle: PromptQueueHuddle, context: Context, output: QueueOutput, warn: (error: unknown) => void,
+) {
+  const queue = huddle.workspace.promptQueue;
+  if (!queue) return;
+  return {
+    async initialize() {
+      huddle.queueState = { ...await queue.summary(uid), revision: 1 };
+      output.emit({ event: "queue_count", huddleId: uid, queueCount: huddle.queueState.count });
+    },
+    trackRuns(initial: RunSnapshot) {
+      let wasRunning = initial?.status === "running";
+      let lastReply = initial?.finishedReplyId ?? 0;
+      return (live: Pick<LiveState, "run" | "runFailure"> | undefined, state: RunSnapshot) => {
+        const reply = state?.finishedReplyId ?? lastReply;
+        const ended = !live?.run && !live?.runFailure && (wasRunning || reply > lastReply);
+        wasRunning = Boolean(live?.run);
+        lastReply = Math.max(lastReply, reply);
+        if (!ended) return;
+        // Observe after state publication, but do the work on the command lane.
+        // Check the count on that lane, after any earlier queue commands.
+        return async () => {
+          // The guest initializes the queue state before starting the watch.
+          if (!huddle.queueState!.autoSendCount) return;
+          try {
+            if (await autoSendQueuedPrompt(uid, huddle, context)) {
+              await publishQueue(uid, huddle, await queue.summary(uid), output);
+            }
+          } catch (error) {
+            warn(error);
+            await refreshQueueAfterError(queue, uid, huddle, output);
+          }
+        };
+      };
+    },
+  };
 }

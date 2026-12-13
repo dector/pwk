@@ -3,6 +3,7 @@ package huddles
 import (
 	"encoding/json"
 
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
@@ -83,10 +84,10 @@ type chatModelThinkingLevels struct {
 	Levels []string `json:"levels"`
 }
 
-func projectChatState(kind string, version durable.VersionedState) chatStateFrame {
+func projectChatState(kind string, version durable.VersionedState, policy pwkpolicy.LiveState) chatStateFrame {
 	s := version.State
 	state := chatState{
-		Tone:                  string(s.Tone),
+		Tone:                  string(policy.Tone),
 		FinishedReplyID:       s.FinishedReplyID,
 		SteeringQueued:        s.SteeringQueued,
 		Messages:              make([]chatMessage, len(s.Messages)), // Encode an empty transcript as [].
@@ -102,7 +103,7 @@ func projectChatState(kind string, version durable.VersionedState) chatStateFram
 	for i, m := range s.Messages {
 		message := chatMessage{
 			ID: m.ID, ForkEntryID: m.ForkEntryID, Role: m.Role, Content: m.Content,
-			ToneChange: string(m.ToneChange), Thinking: m.Thinking, LatestActivity: m.LatestActivity, Timestamp: m.Timestamp,
+			ToneChange: string(policy.MessageTones[i]), Thinking: m.Thinking, LatestActivity: m.LatestActivity, Timestamp: m.Timestamp,
 		}
 		if len(m.ToolCalls) != 0 {
 			message.ToolCalls = make([]chatToolCall, len(m.ToolCalls))
@@ -132,7 +133,7 @@ type queueFrame struct {
 	AutoAdvance   bool   `json:"autoAdvance"`
 }
 
-func projectQueue(summary durable.QueueSummary) queueFrame {
+func projectQueue(summary pwkpolicy.QueueSummary) queueFrame {
 	return queueFrame{
 		Type: "queue", Revision: summary.Revision, AutoSendCount: summary.AutoSendCount,
 		Count: summary.Count, AutoAdvance: summary.AutoAdvance,

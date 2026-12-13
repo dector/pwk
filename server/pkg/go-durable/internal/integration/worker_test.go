@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
@@ -33,7 +34,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	const prompt = "What is the capital of France?"
-	tone := durable.ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
+	tone := pwkpolicy.ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
 	var posts atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -88,7 +89,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	if sub.Snapshot.State.Status != "idle" {
 		t.Fatalf("initial: %+v", sub.Snapshot)
 	}
-	result, err := w.SubmitWithTone(ctx, "test", config, "req-1", prompt, tone)
+	result, err := w.PWKPolicy().SubmitWithTone(ctx, "test", config, "req-1", prompt, tone)
 	if err != nil || result.ID == "" || result.Tone != tone.Tone {
 		t.Fatalf("submit: %+v %v", result, err)
 	}
@@ -105,7 +106,7 @@ wait:
 				gotRunning = true
 			}
 			if s.FinishedReplyID > 0 && s.Status == "idle" {
-				if len(s.Messages) != 2 || s.Messages[0].Content != prompt || s.Messages[0].ToneChange != tone.Tone || s.Messages[1].Content != "Paris." {
+				if len(s.Messages) != 2 || s.Messages[0].Content != prompt || durable.PWKState(s).MessageTones[0] != tone.Tone || s.Messages[1].Content != "Paris." {
 					t.Fatalf("unexpected state: %+v", s)
 				}
 				break wait
@@ -135,7 +136,7 @@ wait:
 	if err != nil || preview.Last == nil || preview.Last.Text != "Paris." {
 		t.Fatalf("history: %+v %v", preview, err)
 	}
-	again, err := w.SubmitWithTone(ctx, "test", config, "req-1", prompt, tone)
+	again, err := w.PWKPolicy().SubmitWithTone(ctx, "test", config, "req-1", prompt, tone)
 	if err != nil || again != result || posts.Load() != 1 {
 		t.Fatalf("replay: %+v %v (posts %d)", again, err, posts.Load())
 	}

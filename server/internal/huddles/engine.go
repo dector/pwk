@@ -3,6 +3,7 @@ package huddles
 import (
 	"context"
 
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
@@ -14,7 +15,6 @@ type Engine interface {
 	Configure(context.Context, string, durable.Config, durable.Config) error
 	Subscribe(context.Context, string, durable.Config) (*durable.Subscription, error)
 	OpenConversation(context.Context, string, durable.Config) (*durable.Conversation, error)
-	SubmitWithTone(context.Context, string, durable.Config, string, string, durable.ToneTransition) (durable.SubmissionReceipt, error)
 	RunShell(context.Context, string, durable.Config, string, bool) (string, error)
 	Interrupt(context.Context, string, durable.Config, string) error
 	ToolResult(context.Context, string, durable.Config, string) (durable.ToolResult, error)
@@ -26,10 +26,13 @@ type continueEngine interface {
 	Continue(context.Context, string, durable.Config, string, string) (string, error)
 }
 
-type promptQueueEngine interface {
-	RecallQueueItem(context.Context, string, string, string, int, string) (durable.QueueSummary, error)
-	PromptQueue(context.Context, string, string, string, string, bool) (durable.QueueSummary, string, error)
-	QueuePreviews(context.Context, string, string, int) ([]durable.QueuePreview, error)
-	QueueItem(context.Context, string, string, string) (durable.QueueItem, error)
-	ChangeQueueItem(context.Context, string, string, string, int, string, bool) (durable.QueueSummary, string, error)
+type pwkPolicyEngine interface {
+	PWKPolicy() pwkpolicy.Operations[durable.Config]
+}
+
+func policyOperations(engine Engine) pwkpolicy.Operations[durable.Config] {
+	if engine, ok := engine.(pwkPolicyEngine); ok {
+		return engine.PWKPolicy()
+	}
+	return pwkpolicy.Operations[durable.Config]{}
 }

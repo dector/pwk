@@ -3,6 +3,8 @@ package durable
 import (
 	"encoding/json"
 	"strconv"
+
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 )
 
 type Message struct {
@@ -10,7 +12,6 @@ type Message struct {
 	ForkEntryID    string     `json:"forkEntryId,omitempty"`
 	Role           string     `json:"role"`
 	Content        string     `json:"content"`
-	ToneChange     Tone       `json:"toneChange,omitempty"`
 	Thinking       string     `json:"thinking,omitempty"`
 	LatestActivity string     `json:"latestActivity,omitempty"`
 	Timestamp      int64      `json:"timestamp,omitempty"`
@@ -68,21 +69,6 @@ type ModelThinkingLevels struct {
 	Levels []string `json:"levels"`
 }
 
-type Tone string
-
-func (t Tone) Valid() bool { return t == "raw" || t == "iterate" || t == "tell" }
-
-// ToneTransition carries the caller's instruction, applied only when the tone changes.
-type ToneTransition struct {
-	Tone        Tone   `json:"tone"`
-	Instruction string `json:"toneInstruction"`
-}
-
-type SubmissionReceipt struct {
-	ID   string
-	Tone Tone // Current active tone when the submission requested a tone, including replays.
-}
-
 type ModelRetry struct {
 	Attempt       int   `json:"attempt"`
 	MaxAttempts   int   `json:"maxAttempts"`
@@ -90,8 +76,8 @@ type ModelRetry struct {
 }
 
 type State struct {
-	Queue                 *QueueSummary        `json:"queue,omitempty"`
-	Tone                  Tone                 `json:"tone,omitempty"`
+	pwk pwkpolicy.LiveState
+
 	FinishedReplyID       uint64               `json:"finishedReplyId,omitempty"`
 	SteeringQueued        bool                 `json:"steeringQueued,omitempty"`
 	Messages              []Message            `json:"messages"`

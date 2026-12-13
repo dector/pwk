@@ -35,7 +35,7 @@ type Worker struct {
 	closed             bool
 	onRunError         func(context.Context, string, string, string) error
 	onFinishedReply    func(context.Context, string, uint64) error
-	loadRecoveryConfig func(context.Context, string, string) (Config, error)
+	resolveRecoverySet RecoveryResolver
 	delegate           func(context.Context, string, string, string) DelegationResult
 	createHandoff      func(context.Context, string, string, string) DelegationResult
 
@@ -80,12 +80,21 @@ func (w *Worker) ObserveRunErrors(fn func(context.Context, string, string, strin
 	w.onRunError = fn
 }
 
-// LoadProjectRecoveryConfig registers the server's authoritative config lookup
-// before use. The worker asks only for other huddles with unfinished work.
-func (w *Worker) LoadProjectRecoveryConfig(fn func(context.Context, string, string) (Config, error)) {
+// RecoveryRequest identifies the workspace and the batch requested by the engine.
+type RecoveryRequest struct {
+	WorkspaceKey string
+	RouteIDs     []string
+}
+
+// RecoveryResolver supplies a config for each requested ID or returns an error.
+type RecoveryResolver func(context.Context, RecoveryRequest) (map[string]Config, error)
+
+// SetRecoveryResolver registers the config resolver for future activations.
+// Each activation captures its resolver and uses the activation context, not the caller's.
+func (w *Worker) SetRecoveryResolver(resolve RecoveryResolver) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.loadRecoveryConfig = fn
+	w.resolveRecoverySet = resolve
 }
 
 func (w *Worker) stateLocked(id string) *huddleState {
@@ -171,16 +180,6 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 		}
 	}
 	return &Subscription{Snapshot: initial, Updates: l.updates, Done: l.done, Cancel: cancel}, nil
-}
-
-// SubmitWithTone is PWK's atomic prompt admission and mode transition.
-func (w *Worker) SubmitWithTone(ctx context.Context, id string, config Config, requestID, content string, tone ToneTransition) (SubmissionReceipt, error) {
-	p, _, err := w.activate(ctx, id, config)
-	if err != nil {
-		return SubmissionReceipt{}, err
-	}
-	r, err := w.call(ctx, p, command{Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content, ToneTransition: &tone})
-	return SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, err
 }
 
 func (w *Worker) Continue(ctx context.Context, id string, config Config, requestID, failureID string) (string, error) {

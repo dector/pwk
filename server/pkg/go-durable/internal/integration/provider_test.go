@@ -113,14 +113,14 @@ export function shutdown() { hostClosed(); }
 		t.Fatalf("preview didn't use host-owned base: %+v, %v", config, err)
 	}
 	config.BaseURL = savedBase
-	w.LoadProjectRecoveryConfig(func(_ context.Context, _, id string) (durable.Config, error) {
+	w.SetRecoveryResolver(recoveryResolver(func(_ context.Context, _, id string) (durable.Config, error) {
 		if id != "recover" {
 			return durable.Config{}, fmt.Errorf("unexpected recovery ID: %q", id)
 		}
 		saved := config
 		saved.BaseURL = recoveryBase
 		return saved, nil
-	})
+	}))
 	sub, err := w.Subscribe(ctx, "saved", config)
 	if err != nil {
 		t.Fatal(err)

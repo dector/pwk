@@ -11,21 +11,21 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 )
 
 type queueStatusStub struct {
-	Engine
 	observe func(string, int)
 	read    func(context.Context, map[string][]string) (map[string]int, error)
 }
 
-func (s *queueStatusStub) ObserveQueueCounts(fn func(string, int)) func() {
+func (s *queueStatusStub) observeQueueCounts(fn func(string, int)) func() {
 	s.observe = fn
 	return func() {}
 }
 
-func (s *queueStatusStub) QueueCounts(ctx context.Context, projects map[string][]string) (map[string]int, error) {
-	return s.read(ctx, projects)
+func (s *queueStatusStub) operations() pwkpolicy.QueueStatusOperations {
+	return pwkpolicy.QueueStatusOperations{QueueCounts: s.read, ObserveQueueCounts: s.observeQueueCounts}
 }
 
 func TestQueueStatusWebSocket(t *testing.T) {
@@ -45,7 +45,7 @@ func TestQueueStatusWebSocket(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	}}
-	h := newQueueStatus(func(context.Context) (map[string][]string, error) { return nil, nil }, e)
+	h := newQueueStatus(func(context.Context) (map[string][]string, error) { return nil, nil }, e.operations())
 	server := httptest.NewServer(http.HandlerFunc(h.connect))
 	defer server.Close()
 	defer h.close()
@@ -125,7 +125,7 @@ func TestQueueStatusDropsSlowSubscriber(t *testing.T) {
 	e := &queueStatusStub{read: func(context.Context, map[string][]string) (map[string]int, error) {
 		return map[string]int{}, nil
 	}}
-	h := newQueueStatus(func(context.Context) (map[string][]string, error) { return nil, nil }, e)
+	h := newQueueStatus(func(context.Context) (map[string][]string, error) { return nil, nil }, e.operations())
 	defer h.close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

@@ -1,8 +1,8 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { defineDoc, type Conversation, type EntryRecord } from "@earendil-works/pi-durable";
+import { defineDoc, type Conversation, type EntryRecord, type Harness } from "@earendil-works/pi-durable";
 
 export type Tone = "raw" | "iterate" | "tell";
-export const ToneDoc = defineDoc<{ active: Tone }>({
+const ToneDoc = defineDoc<{ active: Tone }>({
   kind: "pwk.tone", version: 1, scope: "conversation", history: "rewindable", fork: "asOf",
   initial: () => ({ active: "raw" }), checkpointWhen: () => true,
 });
@@ -20,8 +20,14 @@ export function toneInput(entry: EntryRecord): { tone: Tone; text: string } | un
   }
 }
 
-export async function submitWithTone(conversation: Conversation, requestId: string, text: string, tone: Tone, instruction: string) {
-  return conversation.commit(async (tx) => {
+export async function readTone(harness: Pick<Harness, "snapshot">, id: Conversation["id"]): Promise<Tone> {
+  return (await harness.snapshot(ToneDoc, id, context))?.active ?? "raw";
+}
+
+export async function submitWithTone(
+  conversation: Pick<Conversation, "id" | "commit" | "admit">, requestId: string, text: string, tone: Tone, instruction: string,
+): Promise<{ submissionId: string; tone: Tone }> {
+  const result = await conversation.commit(async (tx) => {
     // Replays must not apply an old transition after a newer one. Keep the
     // durable tone and admission in one commit so a rejected send changes neither.
     const existing = await tx.submissionByRequest(conversation.id, requestId);
@@ -36,4 +42,5 @@ export async function submitWithTone(conversation: Conversation, requestId: stri
     if (changed) state.active = tone;
     return { id, tone };
   }, context);
+  return { submissionId: String(result.id), tone: result.tone };
 }

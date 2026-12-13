@@ -1,6 +1,6 @@
 package huddles
 
-import "github.com/dector/pwk/server/pkg/go-durable"
+import "github.com/dector/pwk/server/internal/pwkpolicy"
 
 const iterateToneInstruction = `The user switched this conversation to ITERATE mode. This replaces any previous chat mode workflow. Apply the following workflow to their message and subsequent turns until the user switches modes again. It does not grant tool permissions or approve previously discussed work. The next text part is the actual user request; check any “do” prefix against that part.
 
@@ -35,7 +35,7 @@ For any other change, explain that TELL is read-only and ask the user to switch 
 
 const rawToneInstruction = `The user switched this conversation back to RAW mode. Stop applying any previous chat mode workflow. Handle the following message and subsequent turns normally. Keep the conversation context and honor all still-applicable instructions and explicit user constraints. The switch is not approval for any work previously discussed. If the conversation is summarized, do not carry the previous mode forward as an active instruction.`
 
-func toneTransition(tone durable.Tone) *durable.ToneTransition {
+func toneTransition(tone pwkpolicy.Tone) *pwkpolicy.ToneTransition {
 	var instruction string
 	switch tone {
 	case "raw":
@@ -47,5 +47,5 @@ func toneTransition(tone durable.Tone) *durable.ToneTransition {
 	default:
 		return nil
 	}
-	return &durable.ToneTransition{Tone: tone, Instruction: instruction}
+	return &pwkpolicy.ToneTransition{Tone: tone, Instruction: instruction}
 }

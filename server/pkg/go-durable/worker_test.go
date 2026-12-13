@@ -9,7 +9,7 @@ func TestLiveRunStatusesUsesLiveState(t *testing.T) {
 	p := &process{active: map[string]*activation{"running": {}, "idle": {}, "failed": {}, "unreported": {}}}
 	w := &Worker{process: p, huddles: make(map[string]*huddleState)}
 	publish := func(id, status string) {
-		w.receive(p, reply{Event: "state", HuddleID: id, State: State{Status: status}})
+		w.receive(p, reply{Event: "state", HuddleID: id, State: wireState{State: State{Status: status}}})
 	}
 	publish("running", "running")
 	publish("idle", "idle")

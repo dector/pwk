@@ -83,6 +83,20 @@ if (phase === "seed") {
 }
 `
 
+func recoveryResolver(load func(context.Context, string, string) (durable.Config, error)) durable.RecoveryResolver {
+	return func(ctx context.Context, request durable.RecoveryRequest) (map[string]durable.Config, error) {
+		configs := make(map[string]durable.Config, len(request.RouteIDs))
+		for _, id := range request.RouteIDs {
+			config, err := load(ctx, request.WorkspaceKey, id)
+			if err != nil {
+				return nil, err
+			}
+			configs[id] = config
+		}
+		return configs, nil
+	}
+}
+
 func TestMoeWorkspaceRecovery(t *testing.T) {
 	bundle := os.Getenv("PWK_MOEJS_TEST_BUNDLE")
 	if bundle == "" {
@@ -182,14 +196,14 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	wrong := saved
 	wrong.ProjectUUID = ""
 	wrong.DirectoryKey = moeFixtureDirectory
-	w.LoadProjectRecoveryConfig(func(context.Context, string, string) (durable.Config, error) { return wrong, nil })
+	w.SetRecoveryResolver(recoveryResolver(func(context.Context, string, string) (durable.Config, error) { return wrong, nil }))
 	_, err = w.Subscribe(ctx, "trigger", config)
 	checkError(err, "Invalid workspace recovery route")
 	unchanged(0)
 
 	missingModel := saved
 	missingModel.Model = "missing-model"
-	w.LoadProjectRecoveryConfig(func(context.Context, string, string) (durable.Config, error) { return missingModel, nil })
+	w.SetRecoveryResolver(recoveryResolver(func(context.Context, string, string) (durable.Config, error) { return missingModel, nil }))
 	_, err = w.Subscribe(ctx, "trigger", config)
 	checkError(err, "Cannot recover huddle")
 	unchanged(1)
@@ -202,15 +216,15 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	}
 
 	var loaded []string
-	w.LoadProjectRecoveryConfig(func(_ context.Context, route, id string) (durable.Config, error) {
+	w.SetRecoveryResolver(recoveryResolver(func(_ context.Context, route, id string) (durable.Config, error) {
 		if route != config.ProjectUUID || (id != "admitted" && id != "cut-off") {
 			return durable.Config{}, fmt.Errorf("unexpected lookup: %s %s", route, id)
 		}
 		loaded = append(loaded, id)
 		return saved, nil
-	})
+	}))
 	queueEvents := make(chan int, 1)
-	defer w.ObserveQueueCounts(func(uid string, count int) {
+	defer w.PWKPolicy().QueueStatus.ObserveQueueCounts(func(uid string, count int) {
 		if uid == "cut-off" {
 			queueEvents <- count
 		}

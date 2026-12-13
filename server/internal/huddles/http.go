@@ -25,8 +25,8 @@ type handler struct {
 func Register(mux *http.ServeMux, store *Store, e Engine) func() {
 	h := &handler{store: store, engine: e}
 	closeStatus := func() {}
-	if engine, ok := e.(queueStatusEngine); ok {
-		h.status = newQueueStatus(store.queueProjects, engine)
+	if status := policyOperations(e).QueueStatus; status.QueueCounts != nil && status.ObserveQueueCounts != nil {
+		h.status = newQueueStatus(store.queueProjects, status)
 		mux.HandleFunc("GET /huddles/status", h.status.connect)
 		closeStatus = h.status.close
 	}
@@ -257,15 +257,13 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 			status.ChildCounts, status.ChildRunningCounts = &total, &running
 		}
 	}
-	if engine, ok := h.engine.(interface {
-		QueueCounts(context.Context, map[string][]string) (map[string]int, error)
-	}); ok && r.URL.Query().Get("queue") == "true" {
+	if read := policyOperations(h.engine).QueueStatus.QueueCounts; read != nil && r.URL.Query().Get("queue") == "true" {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		projects, err := h.store.queueProjects(ctx)
 		if err == nil {
 			var counts map[string]int
-			counts, err = engine.QueueCounts(ctx, projects)
+			counts, err = read(ctx, projects)
 			if err == nil && counts != nil {
 				status.QueueCounts = &counts
 			}

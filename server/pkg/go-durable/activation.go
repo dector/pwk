@@ -2,7 +2,6 @@ package durable
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 	"time"
 )
@@ -36,24 +35,28 @@ func (w *Worker) activate(ctx context.Context, id string, config Config) (*proce
 	}
 }
 
-func (w *Worker) activateWorker(ctx context.Context, p *process, id string, config Config, load func(context.Context, string, string) (Config, error)) (conversationIdentity, error) {
+func (w *Worker) activateWorker(ctx context.Context, p *process, id string, config Config, resolve RecoveryResolver) (conversationIdentity, error) {
 	c := command{Method: "activate", HuddleID: id, Config: &config}
 	r, err := w.call(ctx, p, c)
 	if err != nil {
 		return conversationIdentity{}, err
 	}
 	if len(r.RecoveryHuddles) != 0 {
-		if load == nil {
+		if resolve == nil {
 			return conversationIdentity{}, &Error{"configuration", "project recovery requires saved huddle configs"}
+		}
+		configs, err := resolve(ctx, RecoveryRequest{
+			WorkspaceKey: config.WorkspaceKey(),
+			RouteIDs:     slices.Clone(r.RecoveryHuddles),
+		})
+		if err != nil {
+			return conversationIdentity{}, err
 		}
 		c.RecoveryConfigs = make(map[string]Config, len(r.RecoveryHuddles))
 		for _, uid := range r.RecoveryHuddles {
-			loadCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			saved, err := load(loadCtx, config.WorkspaceKey(), uid)
-			cancel()
-			if err != nil {
-				slog.Error("load project recovery config", "uid", uid, "error", err)
-				return conversationIdentity{}, &Error{"configuration", "could not load saved configuration for project recovery"}
+			saved, ok := configs[uid]
+			if !ok {
+				return conversationIdentity{}, &Error{"configuration", "project recovery configuration is incomplete"}
 			}
 			c.RecoveryConfigs[uid] = saved
 		}
@@ -97,7 +100,7 @@ func (w *Worker) beginActivation(ctx context.Context, id string, config Config) 
 	if a == nil {
 		a = &activation{done: make(chan struct{}), config: config}
 		p.active[id] = a
-		load := w.loadRecoveryConfig
+		resolve := w.resolveRecoverySet
 		go func() {
 			activationCtx := w.ctx
 			if config.WorkspaceKey() == "" {
@@ -105,7 +108,7 @@ func (w *Worker) beginActivation(ctx context.Context, id string, config Config) 
 				activationCtx, cancel = context.WithTimeout(w.ctx, 60*time.Second)
 				defer cancel()
 			}
-			identity, err := w.activateWorker(activationCtx, p, id, config, load)
+			identity, err := w.activateWorker(activationCtx, p, id, config, resolve)
 			if err != nil && activationCtx.Err() != nil {
 				// The worker may finish opening the root after the call expires.
 				// Discard the process rather than forgetting a still-live huddle.

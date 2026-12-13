@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dector/pwk/server/internal/pwkhistory"
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable/internal/moe"
 )
 
@@ -18,7 +19,7 @@ type command struct {
 	Config     *Config     `json:"config,omitempty"`
 	Content    string      `json:"content,omitempty"`
 	InputDraft *InputDraft `json:"inputDraft,omitempty"`
-	*ToneTransition
+	*pwkpolicy.ToneTransition
 	conversationIdentity
 	RequestID       string              `json:"requestId,omitempty"`
 	FailureID       string              `json:"failureId,omitempty"`
@@ -41,34 +42,67 @@ type command struct {
 type reply struct {
 	OK bool `json:"ok"`
 	conversationIdentity
-	SubmissionID    string         `json:"submissionId"`
-	Tone            Tone           `json:"tone"`
-	Code            string         `json:"code"`
-	Error           string         `json:"error"`
-	FailureID       string         `json:"failureId"`
-	Event           string         `json:"event"`
-	HuddleID        string         `json:"huddleId"`
-	State           State          `json:"state"`
-	Config          *Config        `json:"config"`
-	ToolResult      *ToolResult    `json:"toolResult"`
-	EntryPage       *entryScanPage `json:"entryPage"`
-	Queue           *QueueSummary  `json:"queue"`
-	QueueCount      *int           `json:"queueCount"`
-	QueueCounts     map[string]int `json:"queueCounts"`
-	QueuePreviews   []QueuePreview `json:"queuePreviews"`
-	QueueItem       *QueueItem     `json:"queueItem"`
-	ShellResult     *string        `json:"shellResult"`
-	ForkDraft       *string        `json:"forkDraft"`
-	RecoveryHuddles []string       `json:"recoveryHuddles"`
-	WorkspaceKey    string         `json:"workspaceKey"`
-	InvocationID    string         `json:"invocationId"`
-	DelegationID    string         `json:"delegationId"`
-	Prompt          string         `json:"prompt"`
-	Title           string         `json:"title"`
+	SubmissionID    string                   `json:"submissionId"`
+	Tone            pwkpolicy.Tone           `json:"tone"`
+	Code            string                   `json:"code"`
+	Error           string                   `json:"error"`
+	FailureID       string                   `json:"failureId"`
+	Event           string                   `json:"event"`
+	HuddleID        string                   `json:"huddleId"`
+	State           wireState                `json:"state"`
+	Config          *Config                  `json:"config"`
+	ToolResult      *ToolResult              `json:"toolResult"`
+	EntryPage       *entryScanPage           `json:"entryPage"`
+	Queue           *pwkpolicy.QueueSummary  `json:"queue"`
+	QueueCount      *int                     `json:"queueCount"`
+	QueueCounts     map[string]int           `json:"queueCounts"`
+	QueuePreviews   []pwkpolicy.QueuePreview `json:"queuePreviews"`
+	QueueItem       *pwkpolicy.QueueItem     `json:"queueItem"`
+	ShellResult     *string                  `json:"shellResult"`
+	ForkDraft       *string                  `json:"forkDraft"`
+	RecoveryHuddles []string                 `json:"recoveryHuddles"`
+	WorkspaceKey    string                   `json:"workspaceKey"`
+	InvocationID    string                   `json:"invocationId"`
+	DelegationID    string                   `json:"delegationId"`
+	Prompt          string                   `json:"prompt"`
+	Title           string                   `json:"title"`
 
 	HistoryPreview *pwkhistory.Preview           `json:"historyPreview"`
 	Transcript     *[]pwkhistory.TranscriptEntry `json:"transcript"`
 }
+
+// The guest publishes the PWK view alongside conversation state so coalescing
+// cannot mix metadata with a different transcript revision.
+type wireState struct {
+	State
+	Queue    *pwkpolicy.QueueSummary `json:"queue"`
+	Tone     pwkpolicy.Tone          `json:"tone"`
+	Messages []wireMessage           `json:"messages"`
+}
+
+type wireMessage struct {
+	Message
+	ToneChange pwkpolicy.Tone `json:"toneChange"`
+}
+
+func (wire wireState) decode() State {
+	state := wire.State
+	state.pwk = pwkpolicy.LiveState{Queue: wire.Queue, Tone: wire.Tone}
+	if wire.Messages != nil {
+		state.Messages = make([]Message, len(wire.Messages))
+		for i, m := range wire.Messages {
+			state.Messages[i] = m.Message
+			if m.ToneChange != "" {
+				if state.pwk.MessageTones == nil {
+					state.pwk.MessageTones = make(map[int]pwkpolicy.Tone)
+				}
+				state.pwk.MessageTones[i] = m.ToneChange
+			}
+		}
+	}
+	return state
+}
+
 type commandFrame struct {
 	data          []byte
 	id            uint64   // Go-owned completion ID
@@ -217,7 +251,7 @@ func (w *Worker) receive(p *process, r reply) {
 				default:
 				}
 			}
-			w.publishLocked(s, r.State)
+			w.publishLocked(s, r.State.decode())
 		}
 	}
 }

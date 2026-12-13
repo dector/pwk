@@ -10,20 +10,21 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/dector/pwk/server/internal/pwkpolicy"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 type chatCommand struct {
-	FailureID    string     `json:"failureId,omitempty"`
-	ReplyID      uint64     `json:"replyId,omitempty"`
-	Type         string     `json:"type"`
-	RequestID    string     `json:"requestId"`
-	Content      string     `json:"content"`
-	Tone         durable.Tone `json:"tone,omitempty"`
-	Tool         string     `json:"tool,omitempty"`
-	Private      bool       `json:"private,omitempty"`
-	QueueItemID  string     `json:"queueItemId,omitempty"`
-	QueueVersion int        `json:"queueVersion,omitempty"`
+	FailureID    string         `json:"failureId,omitempty"`
+	ReplyID      uint64         `json:"replyId,omitempty"`
+	Type         string         `json:"type"`
+	RequestID    string         `json:"requestId"`
+	Content      string         `json:"content"`
+	Tone         pwkpolicy.Tone `json:"tone,omitempty"`
+	Tool         string         `json:"tool,omitempty"`
+	Private      bool           `json:"private,omitempty"`
+	QueueItemID  string         `json:"queueItemId,omitempty"`
+	QueueVersion int            `json:"queueVersion,omitempty"`
 }
 
 func validQueueItemID(id string) bool {
@@ -45,10 +46,10 @@ type shellResultFrame struct {
 	Timestamp int64  `json:"timestamp,omitempty"`
 }
 type ackFrame struct {
-	Type         string     `json:"type"`
-	RequestID    string     `json:"requestId"`
-	SubmissionID string     `json:"submissionId,omitempty"`
-	Tone         durable.Tone `json:"tone,omitempty"`
+	Type         string         `json:"type"`
+	RequestID    string         `json:"requestId"`
+	SubmissionID string         `json:"submissionId,omitempty"`
+	Tone         pwkpolicy.Tone `json:"tone,omitempty"`
 }
 type errorFrame struct {
 	Type      string `json:"type"`
@@ -300,9 +301,9 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		return
 	}
 	if cmd.queueMutation() {
-		queue, ok := h.engine.(promptQueueEngine)
+		queue := policyOperations(h.engine).Queue
 		workspaceKey := huddle.Config.WorkspaceKey()
-		if !ok || workspaceKey == "" {
+		if !queue.Available() || workspaceKey == "" {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Prompt queues require a V2 huddle"})
 			return
 		}
@@ -350,7 +351,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		send(frame)
 		return
 	}
-	var submission durable.SubmissionReceipt
+	var submission pwkpolicy.SubmissionReceipt
 	var inputID durable.SubmissionID
 	switch cmd.Type {
 	case "submit":
@@ -359,7 +360,11 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 				RequestID: cmd.RequestID, Content: handoffPrompt, WhenBusy: durable.RejectWhenBusy, Handoff: true,
 			})
 		} else if tone := toneTransition(cmd.Tone); tone != nil {
-			submission, err = h.engine.SubmitWithTone(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)
+			if submit := policyOperations(h.engine).SubmitWithTone; submit != nil {
+				submission, err = submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)
+			} else {
+				err = &durable.Error{Code: "invalid_command", Message: "This engine does not support tone transitions"}
+			}
 		} else {
 			inputID, err = h.submitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
 				RequestID: cmd.RequestID, Content: cmd.Content, WhenBusy: durable.RejectWhenBusy,
