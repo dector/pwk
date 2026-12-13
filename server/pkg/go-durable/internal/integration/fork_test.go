@@ -184,7 +184,7 @@ func testMoeFork(t *testing.T, bundle, bun, kind string) {
 	}
 	checkHistory := func(id string, want ...string) {
 		t.Helper()
-		entries, err := w.SharedTranscript(ctx, id, route)
+		entries, err := w.PWKHistory().SharedTranscript(ctx, id, route)
 		var got []string
 		for _, entry := range entries {
 			got = append(got, entry.Text)

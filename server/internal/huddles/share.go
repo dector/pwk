@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dector/pwk/server/internal/pwkhistory"
 	"github.com/dector/pwk/server/pkg/go-durable"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -24,15 +25,14 @@ import (
 
 const sharePath = "/share/"
 
-type sharedTranscriptReader interface {
-	SharedTranscript(context.Context, string, string) ([]durable.TranscriptEntry, error)
-}
+type sharedTranscriptReader func(context.Context, string, string) ([]pwkhistory.TranscriptEntry, error)
 
 // RegisterSharedPage exposes only the token-protected browser view, outside the
 // protocol-header middleware used by the management API.
-func RegisterSharedPage(mux *http.ServeMux, store *Store, reader sharedTranscriptReader) {
+func RegisterSharedPage(mux *http.ServeMux, store *Store, history pwkhistory.Provider) {
+	read := history.PWKHistory().SharedTranscript
 	mux.HandleFunc("GET "+sharePath+"{token}", func(w http.ResponseWriter, r *http.Request) {
-		serveSharedPage(w, r, store, reader)
+		serveSharedPage(w, r, store, read)
 	})
 }
 
@@ -105,7 +105,7 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 		page.Model, page.Instructions = h.Config.Model, h.Config.SystemPrompt
 	}
 	if h.Lifecycle == "started" && r.Method != http.MethodHead {
-		entries, err := reader.SharedTranscript(ctx, h.UID, workspaceKey)
+		entries, err := reader(ctx, h.UID, workspaceKey)
 		if err != nil {
 			var engineErr *durable.Error
 			if errors.As(err, &engineErr) && engineErr.Code == "transcript_too_large" {
@@ -140,13 +140,13 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 }
 
 type sharedPageEntry struct {
-	durable.TranscriptEntry
+	pwkhistory.TranscriptEntry
 	Number int // Only displayed user and assistant messages receive a number.
 }
 
 type sharedPageBlock struct {
 	Entry       sharedPageEntry
-	Tools       []durable.TranscriptEntry
+	Tools       []pwkhistory.TranscriptEntry
 	CallCount   int
 	ResultCount int
 }
@@ -158,7 +158,7 @@ type sharedPageData struct {
 	MessageCount               int
 }
 
-func (p *sharedPageData) setTranscript(entries []durable.TranscriptEntry) {
+func (p *sharedPageData) setTranscript(entries []pwkhistory.TranscriptEntry) {
 	for _, entry := range entries {
 		if entry.Role == "tool-call" || entry.Role == "tool-result" {
 			// Only wrap adjacent tool activity so the transcript keeps its original order.
@@ -226,7 +226,7 @@ var sharedPage = template.Must(template.New("share").Funcs(template.FuncMap{
 	"script":    func() template.JS { return template.JS(sharedPageScript) },
 	"timestamp": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05 UTC") },
 	"entryTime": func(ms int64) time.Time { return time.UnixMilli(ms) },
-	"label": func(entry durable.TranscriptEntry) string {
+	"label": func(entry pwkhistory.TranscriptEntry) string {
 		switch entry.Role {
 		case "user":
 			return "User"

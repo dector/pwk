@@ -12,8 +12,8 @@ import (
 )
 
 type listener struct {
-	frames chan Frame
-	done   chan struct{}
+	updates chan VersionedState
+	done    chan struct{}
 }
 type huddleState struct {
 	recordedReply uint64
@@ -102,18 +102,18 @@ func (w *Worker) publishLocked(s *huddleState, state State) {
 	}
 	s.state = state
 	s.revision++
-	f := Frame{Type: "update", Revision: s.revision, State: state}
+	update := VersionedState{Revision: s.revision, State: state}
 	for l := range s.listeners {
 		select {
-		case l.frames <- f:
+		case l.updates <- update:
 		default:
 			// These are full replacement states, not patches. Keep only the
 			// newest pending update instead of retaining many large transcripts.
 			select {
-			case <-l.frames:
+			case <-l.updates:
 			default:
 			}
-			l.frames <- f // The lock serializes publishers; only a reader can race.
+			l.updates <- update // The lock serializes publishers; only a reader can race.
 		}
 	}
 }
@@ -159,8 +159,8 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 		return nil, &Error{"worker_unavailable", "worker unavailable"}
 	}
 	s := w.stateLocked(id)
-	l := &listener{frames: make(chan Frame, 1), done: make(chan struct{})}
-	initial := Frame{Type: "snapshot", Revision: s.revision, State: s.state}
+	l := &listener{updates: make(chan VersionedState, 1), done: make(chan struct{})}
+	initial := VersionedState{Revision: s.revision, State: s.state}
 	s.listeners[l] = true
 	cancel := func() {
 		w.mu.Lock()
@@ -170,7 +170,7 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 			close(l.done)
 		}
 	}
-	return &Subscription{Snapshot: initial, Frames: l.frames, Done: l.done, Cancel: cancel}, nil
+	return &Subscription{Snapshot: initial, Updates: l.updates, Done: l.done, Cancel: cancel}, nil
 }
 
 // SubmitWithTone is PWK's atomic prompt admission and mode transition.
@@ -259,31 +259,6 @@ func (w *Worker) Fork(ctx context.Context, source, destination string, config Co
 		return "", &Error{"engine_error", "worker returned an invalid fork draft"}
 	}
 	return *r.ForkDraft, nil
-}
-
-// HistoryPreview reads committed history and a read-only live snapshot without
-// activating the huddle. The snapshot is zero if the huddle is not live.
-func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview, State, error) {
-	return w.HistoryPreviewForProject(ctx, id, "")
-}
-
-// HistoryPreviewForProject is HistoryPreview with a saved workspace route.
-func (w *Worker) HistoryPreviewForProject(ctx context.Context, id, workspaceKey string) (HistoryPreview, State, error) {
-	w.mu.Lock()
-	p, err := w.startLocked()
-	w.mu.Unlock()
-	if err != nil {
-		return HistoryPreview{}, State{}, err
-	}
-	r, err := w.call(ctx, p, command{Method: "history_preview", HuddleID: id, WorkspaceKey: workspaceKey})
-	if err != nil {
-		return HistoryPreview{}, State{}, err
-	}
-	if r.HistoryPreview == nil {
-		return HistoryPreview{}, State{}, &Error{"engine_error", "worker returned no history preview"}
-	}
-
-	return *r.HistoryPreview, w.LiveState(id), nil
 }
 
 // LiveState returns a read-only snapshot without starting the worker or

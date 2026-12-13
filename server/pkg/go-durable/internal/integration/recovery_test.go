@@ -168,11 +168,11 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 		}
 	}
 
-	entries, err := w.SharedTranscript(ctx, "cut-off", config.ProjectUUID)
+	entries, err := w.PWKHistory().SharedTranscript(ctx, "cut-off", config.ProjectUUID)
 	if err != nil || len(entries) != 1 || entries[0].Text != "cut-off prompt" {
 		t.Fatalf("cold transcript: %+v %v", entries, err)
 	}
-	if preview, _, err := w.HistoryPreviewForProject(ctx, "cut-off", config.ProjectUUID); err != nil || preview.First == nil {
+	if preview, err := w.PWKHistory().Preview(ctx, "cut-off", config.ProjectUUID); err != nil || preview.First == nil {
 		t.Fatalf("cold preview: %+v %v", preview, err)
 	}
 	_, err = w.Subscribe(ctx, "trigger", config)
@@ -255,7 +255,7 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 		state := sub.Snapshot.State
 		for !done(state) {
 			select {
-			case frame := <-sub.Frames:
+			case frame := <-sub.Updates:
 				state = frame.State
 			case <-sub.Done:
 				t.Fatal("subscription closed")

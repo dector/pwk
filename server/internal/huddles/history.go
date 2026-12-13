@@ -7,17 +7,35 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/dector/pwk/server/internal/pwkhistory"
 	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
-type liveHistoryPreview struct {
-	durable.HistoryPreview
-	Activity *historyActivity `json:"activity,omitempty"`
+const historyTextLimit = 640
+
+type historyPreview struct {
+	First       *historyExcerptView `json:"first,omitempty"`
+	Last        *historyExcerptView `json:"last,omitempty"`
+	HasMessages *bool               `json:"hasMessages,omitempty"`
+	Activity    *historyActivity    `json:"activity,omitempty"`
+}
+
+type historyExcerptView struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
 }
 
 type historyActivity struct {
-	Thinking string            `json:"thinking,omitempty"`
-	ToolCall *durable.ToolCall `json:"toolCall,omitempty"`
+	Thinking string           `json:"thinking,omitempty"`
+	ToolCall *historyToolCall `json:"toolCall,omitempty"`
+}
+
+type historyToolCall struct {
+	ID                 string          `json:"id"`
+	Name               string          `json:"name"`
+	Arguments          json.RawMessage `json:"arguments"`
+	ArgumentsTruncated bool            `json:"argumentsTruncated,omitempty"`
+	Status             string          `json:"status"`
 }
 
 type committedHistoryEngine interface {
@@ -25,7 +43,7 @@ type committedHistoryEngine interface {
 	LiveState(string) durable.State
 }
 
-func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey string) (liveHistoryPreview, error) {
+func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey string) (historyPreview, error) {
 	if history, ok := engine.(committedHistoryEngine); ok {
 		reader := history.CommittedHistory(id, workspaceKey)
 		preview, err := committedHistoryPreview(ctx, reader)
@@ -34,30 +52,40 @@ func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey str
 		}
 		var engineErr *durable.Error
 		if !errors.As(err, &engineErr) || engineErr.Code != "entry_page_too_large" {
-			return liveHistoryPreview{}, err
+			return historyPreview{}, err
 		}
 		// The guest can produce excerpts without sending oversized entries over the bridge.
 	}
 
-	var preview durable.HistoryPreview
-	var state durable.State
-	var err error
-	if workspaceKey == "" {
-		preview, state, err = engine.HistoryPreview(ctx, id)
-	} else if reader, ok := engine.(projectHistoryEngine); ok {
-		preview, state, err = reader.HistoryPreviewForProject(ctx, id, workspaceKey)
-	} else {
-		return liveHistoryPreview{}, &durable.Error{Code: "configuration", Message: "engine does not support project history"}
+	fallback, ok := engine.(interface {
+		pwkhistory.Provider
+		LiveState(string) durable.State
+	})
+	if !ok {
+		return historyPreview{}, &durable.Error{Code: "configuration", Message: "engine does not support project history"}
 	}
+	projected, err := fallback.PWKHistory().Preview(ctx, id, workspaceKey)
 	if err != nil {
-		return liveHistoryPreview{}, err
+		return historyPreview{}, err
 	}
-	return historyWithActivity(preview, state), nil
+	preview := historyPreview{
+		First:       projectedExcerpt(projected.First),
+		Last:        projectedExcerpt(projected.Last),
+		HasMessages: projected.HasMessages,
+	}
+	return historyWithActivity(preview, fallback.LiveState(id)), nil
 }
 
-func committedHistoryPreview(ctx context.Context, reader durable.EntryReader) (durable.HistoryPreview, error) {
+func projectedExcerpt(excerpt *pwkhistory.Excerpt) *historyExcerptView {
+	if excerpt == nil {
+		return nil
+	}
+	return &historyExcerptView{Role: excerpt.Role, Text: excerpt.Text}
+}
+
+func committedHistoryPreview(ctx context.Context, reader durable.EntryReader) (historyPreview, error) {
 	hasMessages := false
-	find := func(order string) (uint64, *durable.HistoryExcerpt, error) {
+	find := func(order string) (uint64, *historyExcerptView, error) {
 		var cursor durable.EntryCursor
 		for {
 			page, err := reader.Entries(ctx, durable.EntryQuery{Order: order}, 16, cursor)
@@ -79,19 +107,19 @@ func committedHistoryPreview(ctx context.Context, reader durable.EntryReader) (d
 	}
 	firstID, first, err := find("ascending")
 	if err != nil {
-		return durable.HistoryPreview{}, err
+		return historyPreview{}, err
 	}
 	lastID, last, err := find("descending")
 	if err != nil {
-		return durable.HistoryPreview{}, err
+		return historyPreview{}, err
 	}
 	if firstID == lastID {
 		last = nil
 	}
-	return durable.HistoryPreview{First: first, Last: last, HasMessages: &hasMessages}, nil
+	return historyPreview{First: first, Last: last, HasMessages: &hasMessages}, nil
 }
 
-func committedExcerpt(entry durable.EntryRecord, allowAssistant bool) (*durable.HistoryExcerpt, bool) {
+func committedExcerpt(entry durable.EntryRecord, allowAssistant bool) (*historyExcerptView, bool) {
 	var messages []struct {
 		Role    string
 		Content json.RawMessage
@@ -154,7 +182,7 @@ func committedMessageText(content json.RawMessage) string {
 	return strings.Join(lines, "\n")
 }
 
-func historyExcerpt(role, text string) *durable.HistoryExcerpt {
+func historyExcerpt(role, text string) *historyExcerptView {
 	var excerpt strings.Builder
 	length := 0
 	space := false
@@ -164,7 +192,7 @@ func historyExcerpt(role, text string) *durable.HistoryExcerpt {
 			space = length > 0
 			continue
 		}
-		if length == 640 || (space && length == 639) {
+		if length == historyTextLimit || (space && length == historyTextLimit-1) {
 			excerpt.WriteRune('…')
 			break
 		}
@@ -179,11 +207,10 @@ func historyExcerpt(role, text string) *durable.HistoryExcerpt {
 	if excerpt.Len() == 0 {
 		return nil
 	}
-	return &durable.HistoryExcerpt{Role: role, Text: excerpt.String()}
+	return &historyExcerptView{Role: role, Text: excerpt.String()}
 }
 
-func historyWithActivity(committed durable.HistoryPreview, state durable.State) liveHistoryPreview {
-	preview := liveHistoryPreview{HistoryPreview: committed}
+func historyWithActivity(preview historyPreview, state durable.State) historyPreview {
 	if state.Status != "running" {
 		return preview
 	}
@@ -206,7 +233,7 @@ func historyWithActivity(committed durable.HistoryPreview, state durable.State) 
 				continue
 			}
 			if text := strings.Join(strings.Fields(message.Content), " "); text != "" {
-				preview.Last = &durable.HistoryExcerpt{Role: "assistant", Text: limitHistoryText(text, 640)}
+				preview.Last = &historyExcerptView{Role: "assistant", Text: limitHistoryText(text, historyTextLimit)}
 				break
 			}
 		}
@@ -221,7 +248,7 @@ func latestHistoryActivity(message durable.Message) *historyActivity {
 			return nil
 		}
 		line := strings.TrimSpace(text[strings.LastIndexByte(text, '\n')+1:])
-		return &historyActivity{Thinking: limitHistoryText(line, 640)}
+		return &historyActivity{Thinking: limitHistoryText(line, historyTextLimit)}
 	}
 	if message.LatestActivity == "thinking" {
 		if activity := thinking(); activity != nil {
@@ -250,14 +277,17 @@ func latestHistoryActivity(message durable.Message) *historyActivity {
 	if key != "" {
 		var value string
 		if json.Unmarshal(args[key], &value) == nil {
-			summary[key] = limitHistoryText(value, 640)
+			summary[key] = limitHistoryText(value, historyTextLimit)
 		}
 	}
-	call.Arguments, _ = json.Marshal(summary)
-	call.ID = limitHistoryText(call.ID, 128)
-	call.Name = limitHistoryText(call.Name, 128)
-	call.ResultEntryID = ""
-	return &historyActivity{ToolCall: &call}
+	arguments, _ := json.Marshal(summary)
+	return &historyActivity{ToolCall: &historyToolCall{
+		ID:                 limitHistoryText(call.ID, 128),
+		Name:               limitHistoryText(call.Name, 128),
+		Arguments:          arguments,
+		ArgumentsTruncated: call.ArgumentsTruncated,
+		Status:             call.Status,
+	}}
 }
 
 func limitHistoryText(text string, runes int) string {

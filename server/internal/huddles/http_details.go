@@ -24,7 +24,7 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if huddle.Lifecycle == "created" {
-		writeJSON(w, http.StatusOK, durable.HistoryPreview{})
+		writeJSON(w, http.StatusOK, historyPreview{})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

@@ -297,11 +297,11 @@ func waitWorkerReply(ctx context.Context, sub *durable.Subscription) (string, er
 			return "", ctx.Err()
 		case <-sub.Done:
 			return "", errors.New("Lost the worker connection. Check the sub-huddle.")
-		case frame, ok := <-sub.Frames:
+		case update, ok := <-sub.Updates:
 			if !ok {
 				return "", errors.New("Lost the worker connection. Check the sub-huddle.")
 			}
-			state := frame.State
+			state := update.State
 			switch state.Status {
 			case "running":
 				ran = true

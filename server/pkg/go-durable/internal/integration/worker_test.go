@@ -96,7 +96,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 wait:
 	for {
 		select {
-		case frame := <-sub.Frames:
+		case frame := <-sub.Updates:
 			s := frame.State
 			if s.Status == "failed" {
 				t.Fatalf("turn failed: %+v", s)
@@ -131,7 +131,7 @@ wait:
 		t.Fatalf("expected closed WAL, got %v", err)
 	}
 	w = newWorker()
-	preview, _, err := w.HistoryPreviewForProject(ctx, "test", config.DirectoryKey)
+	preview, err := w.PWKHistory().Preview(ctx, "test", config.DirectoryKey)
 	if err != nil || preview.Last == nil || preview.Last.Text != "Paris." {
 		t.Fatalf("history: %+v %v", preview, err)
 	}
@@ -251,7 +251,7 @@ func TestMoeWorkerShell(t *testing.T) {
 		t.Helper()
 		for {
 			select {
-			case frame := <-sub.Frames:
+			case frame := <-sub.Updates:
 				if frame.State.Status == "failed" {
 					t.Fatalf("turn failed: %+v", frame.State)
 				}
@@ -390,7 +390,7 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 		last := sub.Snapshot.State
 		for {
 			select {
-			case frame := <-sub.Frames:
+			case frame := <-sub.Updates:
 				last = frame.State
 				if last.Status == "failed" {
 					t.Fatalf("%s: %s", label, last.Error)

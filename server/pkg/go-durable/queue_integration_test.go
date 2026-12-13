@@ -107,7 +107,7 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, Pr
 		t.Helper()
 		for {
 			select {
-			case frame := <-sub.Frames:
+			case frame := <-sub.Updates:
 				s := frame.State
 				if s.Status == "failed" {
 					t.Fatalf("mock turn failed: %s", s.Error)

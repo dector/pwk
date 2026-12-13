@@ -138,7 +138,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 				t.Fatalf("committed content %s: %+v %v", id, messages, err)
 			}
 		}
-		entries, err := w.SharedTranscript(ctx, id, route)
+		entries, err := w.PWKHistory().SharedTranscript(ctx, id, route)
 		if err != nil || (text == "" && len(entries) != 0) || (text != "" && (len(entries) == 0 || entries[0].Text != text)) {
 			t.Fatalf("transcript %s: %+v %v", id, entries, err)
 		}
@@ -158,7 +158,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	freshDirectory := "dir-" + strings.Repeat("b", 64)
 	checkHistory("missing", freshDirectory, "")
 	checkHistory("pending", moeFixtureDirectory, "pending history")
-	_, err = w.SharedTranscript(ctx, "conflict", moeFixtureProject)
+	_, err = w.PWKHistory().SharedTranscript(ctx, "conflict", moeFixtureProject)
 	checkError(err, "both legacy and workspace")
 	if requests.Load() != 0 {
 		t.Fatal("dormant reads called the provider")
@@ -204,7 +204,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	}
 	checkHistory("alpha", moeFixtureProject, "alpha history")
 	checkHistory("beta", moeFixtureProject, "beta history")
-	_, err = w.SharedTranscript(ctx, "alpha", moeFixtureDirectory)
+	_, err = w.PWKHistory().SharedTranscript(ctx, "alpha", moeFixtureDirectory)
 	checkError(err, "differs from active route")
 
 	sub, err := w.Subscribe(ctx, "fresh", config)
@@ -225,7 +225,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 wait:
 	for {
 		select {
-		case frame := <-sub.Frames:
+		case frame := <-sub.Updates:
 			state := frame.State
 			if state.Status == "failed" {
 				t.Fatalf("mock turn failed: %+v", state)

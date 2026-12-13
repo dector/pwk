@@ -127,11 +127,6 @@ func (h *Chat) markReplySeen(ctx context.Context, uid string, id uint64) error {
 	return err
 }
 
-type queueFrame struct {
-	Type string `json:"type"`
-	durable.QueueSummary
-}
-
 type activityFrame struct {
 	Type     string `json:"type"`
 	Activity string `json:"activity"`
@@ -314,7 +309,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	var lastQueue *durable.QueueSummary
 	sendQueue := func(summary *durable.QueueSummary) {
 		if summary != nil && (lastQueue == nil || *lastQueue != *summary) {
-			send(queueFrame{Type: "queue", QueueSummary: *summary})
+			send(projectQueue(*summary))
 			lastQueue = summary
 		}
 	}
@@ -334,10 +329,10 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		huddle, err := h.configuredHuddle(callCtx, uid)
-		var snapshot *durable.Frame
+		var snapshot *durable.VersionedState
 		if err == nil && huddle.Lifecycle == "created" {
 			// Report the default tone so clients can select a mode before the first send.
-			snapshot = &durable.Frame{Type: "snapshot", State: durable.State{Messages: []durable.Message{}, Status: "created", Tone: "raw"}}
+			snapshot = &durable.VersionedState{State: durable.State{Status: "created", Tone: "raw"}}
 		} else if err == nil && sub == nil {
 			// Resume may initialize a worker; publish while holding admission.
 			func() {
@@ -345,9 +340,9 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 				sub, err = h.engine.Subscribe(callCtx, uid, *huddle.Config)
 			}()
 			if err == nil {
-				frame := sub.Snapshot
-				snapshot = &frame
-				sub.Snapshot = durable.Frame{}
+				initial := sub.Snapshot
+				snapshot = &initial
+				sub.Snapshot = durable.VersionedState{}
 			}
 		}
 		unlock()
@@ -366,9 +361,9 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		send(frame)
 		if snapshot != nil {
 			sendQueue(snapshot.State.Queue)
-			snapshot.State.Queue = nil
+			frame := projectChatState("snapshot", *snapshot)
 			if id := snapshot.State.FinishedReplyID; !peek && id != 0 {
-				if err := sendSync(*snapshot); err != nil {
+				if err := sendSync(frame); err != nil {
 					return err
 				}
 				// The snapshot was sent even if the viewer disconnects immediately.
@@ -376,7 +371,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 				defer cancel()
 				return h.markReplySeen(seenCtx, uid, id)
 			}
-			send(*snapshot)
+			send(frame)
 		}
 		return nil
 	}
@@ -403,10 +398,10 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	for {
-		var frames <-chan durable.Frame
+		var updates <-chan durable.VersionedState
 		var done <-chan struct{}
 		if sub != nil {
-			frames, done = sub.Frames, sub.Done
+			updates, done = sub.Updates, sub.Done
 		}
 		select {
 		case <-ctx.Done():
@@ -419,10 +414,9 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		case <-done:
 			_ = conn.Close(websocket.StatusPolicyViolation, "subscription closed or client too slow")
 			return
-		case frame := <-frames:
-			sendQueue(frame.State.Queue)
-			frame.State.Queue = nil
-			send(frame)
+		case update := <-updates:
+			sendQueue(update.State.Queue)
+			send(projectChatState("update", update))
 		}
 	}
 }

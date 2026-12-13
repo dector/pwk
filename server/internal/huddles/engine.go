@@ -18,7 +18,6 @@ type Engine interface {
 	RunShell(context.Context, string, durable.Config, string, bool) (string, error)
 	Interrupt(context.Context, string, durable.Config, string) error
 	ToolResult(context.Context, string, durable.Config, string) (durable.ToolResult, error)
-	HistoryPreview(context.Context, string) (durable.HistoryPreview, durable.State, error)
 	LiveRunStatuses() map[string]string
 	Close() error
 }
@@ -33,9 +32,4 @@ type promptQueueEngine interface {
 	QueuePreviews(context.Context, string, string, int) ([]durable.QueuePreview, error)
 	QueueItem(context.Context, string, string, string) (durable.QueueItem, error)
 	ChangeQueueItem(context.Context, string, string, string, int, string, bool) (durable.QueueSummary, string, error)
-}
-
-// Project previews need only the saved route, not a model or runtime config.
-type projectHistoryEngine interface {
-	HistoryPreviewForProject(context.Context, string, string) (durable.HistoryPreview, durable.State, error)
 }

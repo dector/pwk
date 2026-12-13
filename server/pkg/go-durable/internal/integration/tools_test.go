@@ -194,7 +194,7 @@ func TestMoeBasicTools(t *testing.T) {
 		last := sub.Snapshot.State
 		for {
 			select {
-			case frame := <-sub.Frames:
+			case frame := <-sub.Updates:
 				last = frame.State
 				if last.Status == "failed" {
 					t.Fatalf("%s: %s", label, last.Error)
@@ -282,7 +282,7 @@ func TestMoeBasicTools(t *testing.T) {
 			t.Fatalf("persisted %s result text: got %q, want %q", tool.name, text.String(), tool.result)
 		}
 	}
-	entries, err := w.SharedTranscript(ctx, huddle, cfg.DirectoryKey)
+	entries, err := w.PWKHistory().SharedTranscript(ctx, huddle, cfg.DirectoryKey)
 	if err != nil {
 		t.Fatal(err)
 	}

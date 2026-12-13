@@ -188,7 +188,7 @@ func TestMoeSavedProviderURLWithGuest(t *testing.T) {
 	}
 	for {
 		select {
-		case frame := <-sub.Frames:
+		case frame := <-sub.Updates:
 			if frame.State.Error != "" {
 				t.Fatal(frame.State.Error)
 			}

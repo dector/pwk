@@ -1,26 +1,33 @@
 package durable
 
-import "context"
+import (
+	"context"
 
-// TranscriptEntry contains only the display fields allowed on a shared page.
-type TranscriptEntry struct {
-	Role      string `json:"role"`
-	Timestamp int64  `json:"timestamp"`
-	Text      string `json:"text"`
-	Tool      string `json:"tool"`
-	CallID    string `json:"callId"`
-	IsError   bool   `json:"isError"`
+	"github.com/dector/pwk/server/internal/pwkhistory"
+)
+
+// PWKHistory supplies legacy read projections to PWK.
+// These are not general-purpose conversation reads; use Entries for those.
+func (w *Worker) PWKHistory() pwkhistory.Projections {
+	return pwkhistory.Projections{
+		Preview:          w.legacyHistoryPreview,
+		SharedTranscript: w.sharedTranscript,
+	}
 }
 
-// SharedTranscript reads committed history without activating the huddle.
-func (w *Worker) SharedTranscript(ctx context.Context, id, workspaceKey string) ([]TranscriptEntry, error) {
-	w.mu.Lock()
-	p, err := w.startLocked()
-	w.mu.Unlock()
+func (w *Worker) legacyHistoryPreview(ctx context.Context, id, workspaceKey string) (pwkhistory.Preview, error) {
+	r, err := w.readHistoryProjection(ctx, command{Method: "history_preview", HuddleID: id, WorkspaceKey: workspaceKey})
 	if err != nil {
-		return nil, err
+		return pwkhistory.Preview{}, err
 	}
-	r, err := w.call(ctx, p, command{Method: "shared_transcript", HuddleID: id, WorkspaceKey: workspaceKey})
+	if r.HistoryPreview == nil {
+		return pwkhistory.Preview{}, &Error{"engine_error", "worker returned no history preview"}
+	}
+	return *r.HistoryPreview, nil
+}
+
+func (w *Worker) sharedTranscript(ctx context.Context, id, workspaceKey string) ([]pwkhistory.TranscriptEntry, error) {
+	r, err := w.readHistoryProjection(ctx, command{Method: "shared_transcript", HuddleID: id, WorkspaceKey: workspaceKey})
 	if err != nil {
 		return nil, err
 	}
@@ -28,4 +35,14 @@ func (w *Worker) SharedTranscript(ctx context.Context, id, workspaceKey string) 
 		return nil, &Error{"engine_error", "worker returned no shared transcript"}
 	}
 	return *r.Transcript, nil
+}
+
+func (w *Worker) readHistoryProjection(ctx context.Context, c command) (reply, error) {
+	w.mu.Lock()
+	p, err := w.startLocked()
+	w.mu.Unlock()
+	if err != nil {
+		return reply{}, err
+	}
+	return w.call(ctx, p, c)
 }

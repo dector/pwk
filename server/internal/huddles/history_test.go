@@ -58,7 +58,7 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := get(huddle.UID)
-	var preview durable.HistoryPreview
+	var preview historyPreview
 	if w.Code != http.StatusOK || e.requested != huddle.UID || w.Header().Get("Cache-Control") != "no-store" ||
 		json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.First == nil || preview.First.Text != "First prompt" {
 		t.Fatalf("started huddle: got %d %q, engine called for %q", w.Code, w.Body, e.requested)
@@ -82,7 +82,7 @@ func TestWorkingHuddlesEndpoint(t *testing.T) {
 }
 
 func TestHistoryPreviewShowsLatestActivityOnlyWhileWorking(t *testing.T) {
-	preview := durable.HistoryPreview{Last: &durable.HistoryExcerpt{Role: "user", Text: "Current prompt"}}
+	preview := historyPreview{Last: &historyExcerptView{Role: "user", Text: "Current prompt"}}
 	state := durable.State{Status: "running", Messages: []durable.Message{
 		{Role: "assistant", Thinking: "Previous turn"},
 		{Role: "user", Content: "Current prompt"},

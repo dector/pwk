@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dector/pwk/server/internal/pwkhistory"
 	"github.com/dector/pwk/server/pkg/go-durable/internal/moe"
 )
 
@@ -40,33 +41,33 @@ type command struct {
 type reply struct {
 	OK bool `json:"ok"`
 	conversationIdentity
-	SubmissionID    string          `json:"submissionId"`
-	Tone            Tone            `json:"tone"`
-	Code            string          `json:"code"`
-	Error           string          `json:"error"`
-	FailureID       string          `json:"failureId"`
-	Event           string          `json:"event"`
-	HuddleID        string          `json:"huddleId"`
-	State           State           `json:"state"`
-	Config          *Config         `json:"config"`
-	ToolResult      *ToolResult     `json:"toolResult"`
-	EntryPage       *entryScanPage  `json:"entryPage"`
-	HistoryPreview  *HistoryPreview `json:"historyPreview"`
-	Queue           *QueueSummary   `json:"queue"`
-	QueueCount      *int            `json:"queueCount"`
-	QueueCounts     map[string]int  `json:"queueCounts"`
-	QueuePreviews   []QueuePreview  `json:"queuePreviews"`
-	QueueItem       *QueueItem      `json:"queueItem"`
-	ShellResult     *string         `json:"shellResult"`
-	ForkDraft       *string         `json:"forkDraft"`
-	RecoveryHuddles []string        `json:"recoveryHuddles"`
-	WorkspaceKey    string          `json:"workspaceKey"`
-	InvocationID    string          `json:"invocationId"`
-	DelegationID    string          `json:"delegationId"`
-	Prompt          string          `json:"prompt"`
-	Title           string          `json:"title"`
+	SubmissionID    string         `json:"submissionId"`
+	Tone            Tone           `json:"tone"`
+	Code            string         `json:"code"`
+	Error           string         `json:"error"`
+	FailureID       string         `json:"failureId"`
+	Event           string         `json:"event"`
+	HuddleID        string         `json:"huddleId"`
+	State           State          `json:"state"`
+	Config          *Config        `json:"config"`
+	ToolResult      *ToolResult    `json:"toolResult"`
+	EntryPage       *entryScanPage `json:"entryPage"`
+	Queue           *QueueSummary  `json:"queue"`
+	QueueCount      *int           `json:"queueCount"`
+	QueueCounts     map[string]int `json:"queueCounts"`
+	QueuePreviews   []QueuePreview `json:"queuePreviews"`
+	QueueItem       *QueueItem     `json:"queueItem"`
+	ShellResult     *string        `json:"shellResult"`
+	ForkDraft       *string        `json:"forkDraft"`
+	RecoveryHuddles []string       `json:"recoveryHuddles"`
+	WorkspaceKey    string         `json:"workspaceKey"`
+	InvocationID    string         `json:"invocationId"`
+	DelegationID    string         `json:"delegationId"`
+	Prompt          string         `json:"prompt"`
+	Title           string         `json:"title"`
 
-	Transcript *[]TranscriptEntry `json:"transcript"`
+	HistoryPreview *pwkhistory.Preview           `json:"historyPreview"`
+	Transcript     *[]pwkhistory.TranscriptEntry `json:"transcript"`
 }
 type commandFrame struct {
 	data          []byte

@@ -41,17 +41,6 @@ func ValidEntryID(id string) bool {
 	return err == nil && n > 0 && strconv.FormatUint(n, 10) == id
 }
 
-type HistoryExcerpt struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
-}
-
-type HistoryPreview struct {
-	First       *HistoryExcerpt `json:"first,omitempty"`
-	Last        *HistoryExcerpt `json:"last,omitempty"`
-	HasMessages *bool           `json:"hasMessages,omitempty"`
-}
-
 type ContextUsage struct {
 	Tokens        int64 `json:"tokens"`
 	ContextWindow int64 `json:"contextWindow"`
@@ -117,18 +106,18 @@ type State struct {
 	ThinkingLevels        *ModelThinkingLevels `json:"thinkingLevels,omitempty"`
 }
 
-type Frame struct {
-	Type     string `json:"type"`
-	Revision uint64 `json:"revision"`
-	State    State  `json:"state"`
+// VersionedState holds a read-only conversation state and its revision.
+type VersionedState struct {
+	Revision uint64
+	State    State
 }
 
-// Subscription atomically captures the initial snapshot and subsequent state.
-// Frames coalesces full replacement updates to the latest state. Done signals
-// engine shutdown; Cancel only unsubscribes.
+// Subscription atomically captures the initial snapshot and registers for updates.
+// Updates coalesces full replacement states to the latest state. Done closes on
+// engine shutdown or Cancel. Cancel only unsubscribes.
 type Subscription struct {
-	Snapshot Frame
-	Frames   <-chan Frame
+	Snapshot VersionedState
+	Updates  <-chan VersionedState
 	Done     <-chan struct{}
 	Cancel   func()
 }

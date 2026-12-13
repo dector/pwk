@@ -144,7 +144,7 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 		var last durable.State
 		for {
 			select {
-			case frame := <-sub.Frames:
+			case frame := <-sub.Updates:
 				last = frame.State
 				if last.Status == "failed" {
 					t.Fatalf("turn failed: %+v", last)
