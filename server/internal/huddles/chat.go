@@ -436,6 +436,15 @@ func writeFrame(ctx context.Context, conn *websocket.Conn, frame any) error {
 	return conn.Write(writeCtx, websocket.MessageText, data)
 }
 
+func (h *Chat) submitInput(ctx context.Context, uid string, config durable.Config, draft durable.InputDraft) (durable.SubmissionID, error) {
+	conversation, err := h.engine.OpenConversation(ctx, uid, config)
+	if err != nil {
+		return "", err
+	}
+	submission, err := conversation.Submit(ctx, draft)
+	return submission.ID(), err
+}
+
 // The caller holds admission for uid and owns the returned subscription.
 func (h *Chat) startHuddle(ctx context.Context, uid string, config durable.Config) (*durable.Subscription, error) {
 	if err := h.engine.Prepare(ctx, uid, config); err != nil {

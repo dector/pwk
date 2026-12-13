@@ -352,12 +352,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		if tone := toneTransition(cmd.Tone); tone != nil {
 			submission, err = h.engine.SubmitWithTone(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)
 		} else {
-			inputID, err = h.engine.SubmitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
+			inputID, err = h.submitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
 				RequestID: cmd.RequestID, Content: cmd.Content, WhenBusy: durable.RejectWhenBusy,
 			})
 		}
 	case "steer":
-		inputID, err = h.engine.SubmitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
+		inputID, err = h.submitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
 			RequestID: cmd.RequestID, Content: cmd.Content, WhenBusy: durable.SteerWhenBusy, WhenIdle: durable.RejectWhenIdle,
 		})
 	case "continue":

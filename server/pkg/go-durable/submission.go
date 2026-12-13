@@ -28,17 +28,20 @@ type InputDraft struct {
 	WhenIdle  InputWhenIdle `json:"-"`
 }
 
-// SubmissionID is an opaque identifier returned by SubmitInput.
+// SubmissionID is an opaque identifier for an admitted submission.
 type SubmissionID string
 
-// SubmitInput activates the routed conversation if needed, then admits the
-// input and returns its submission ID. It does not wait for the run to settle.
-func (w *Worker) SubmitInput(ctx context.Context, id string, config Config, draft InputDraft) (SubmissionID, error) {
-	p, err := w.activate(ctx, id, config)
-	if err != nil {
-		return "", err
-	}
-	cmd := command{HuddleID: id, Config: &config}
+// Submission is an admission receipt, not a run result.
+type Submission struct {
+	id SubmissionID
+}
+
+// ID returns the admitted submission's ID.
+func (s Submission) ID() SubmissionID { return s.id }
+
+// Submit admits input without waiting for the run to settle.
+func (c *Conversation) Submit(ctx context.Context, draft InputDraft) (Submission, error) {
+	cmd := command{HuddleID: c.routeID, Config: &c.config, conversationIdentity: c.identity}
 	switch {
 	case draft.WhenIdle == "" && (draft.WhenBusy == "" || draft.WhenBusy == RejectWhenBusy):
 		cmd.Method, cmd.InputDraft = "submit_input", &draft
@@ -46,8 +49,19 @@ func (w *Worker) SubmitInput(ctx context.Context, id string, config Config, draf
 		// Unlike submit_input, steer leaves PWK's autoSendInterrupted unchanged.
 		cmd.Method, cmd.RequestID, cmd.Content = "steer", draft.RequestID, draft.Content
 	default:
-		return "", &Error{Code: "invalid_request", Message: "Invalid input submission draft"}
+		return Submission{}, &Error{Code: "invalid_request", Message: "Invalid input submission draft"}
 	}
-	r, err := w.call(ctx, p, cmd)
-	return SubmissionID(r.SubmissionID), err
+	r, err := c.worker.call(ctx, c.process, cmd)
+	return Submission{id: SubmissionID(r.SubmissionID)}, err
+}
+
+// SubmitInput activates the routed conversation if needed, then admits the
+// input and returns its submission ID. It does not wait for the run to settle.
+func (w *Worker) SubmitInput(ctx context.Context, id string, config Config, draft InputDraft) (SubmissionID, error) {
+	c, err := w.OpenConversation(ctx, id, config)
+	if err != nil {
+		return "", err
+	}
+	s, err := c.Submit(ctx, draft)
+	return s.ID(), err
 }

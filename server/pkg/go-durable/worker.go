@@ -148,7 +148,7 @@ func (w *Worker) Prepare(ctx context.Context, id string, config Config) error {
 }
 
 func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subscription, error) {
-	p, err := w.activate(ctx, id, config)
+	p, _, err := w.activate(ctx, id, config)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 
 // SubmitWithTone is PWK's atomic prompt admission and mode transition.
 func (w *Worker) SubmitWithTone(ctx context.Context, id string, config Config, requestID, content string, tone ToneTransition) (SubmissionReceipt, error) {
-	p, err := w.activate(ctx, id, config)
+	p, _, err := w.activate(ctx, id, config)
 	if err != nil {
 		return SubmissionReceipt{}, err
 	}
@@ -183,7 +183,7 @@ func (w *Worker) SubmitWithTone(ctx context.Context, id string, config Config, r
 }
 
 func (w *Worker) Continue(ctx context.Context, id string, config Config, requestID, failureID string) (string, error) {
-	p, err := w.activate(ctx, id, config)
+	p, _, err := w.activate(ctx, id, config)
 	if err != nil {
 		return "", err
 	}
@@ -192,7 +192,7 @@ func (w *Worker) Continue(ctx context.Context, id string, config Config, request
 }
 
 func (w *Worker) RunShell(ctx context.Context, id string, config Config, script string, private bool) (string, error) {
-	p, err := w.activate(ctx, id, config)
+	p, _, err := w.activate(ctx, id, config)
 	if err != nil {
 		return "", err
 	}
@@ -207,7 +207,7 @@ func (w *Worker) RunShell(ctx context.Context, id string, config Config, script 
 }
 
 func (w *Worker) Interrupt(ctx context.Context, id string, config Config, requestID string) error {
-	p, err := w.activate(ctx, id, config)
+	p, _, err := w.activate(ctx, id, config)
 	if err != nil {
 		return err
 	}

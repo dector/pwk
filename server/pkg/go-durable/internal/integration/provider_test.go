@@ -93,7 +93,7 @@ async function run(c) {
     return { recoveryHuddles: ["recover"] };
   }
   await allowed(c.recoveryConfigs.recover.base_url);
-  return {};
+  return { conversationId: 1, activationGeneration: 1 };
 }
 export function call(c, complete) {
   run(c).then(result => complete({ ok: true, ...result }),

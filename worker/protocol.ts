@@ -26,6 +26,8 @@ export type Command = {
   method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "submit_input" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "scan_entries" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
   private?: boolean;
   huddleId: string;
+  conversationId?: number;
+  activationGeneration?: number;
   cwd?: string;
   config?: Config;
   content?: string;
@@ -134,6 +136,14 @@ export function parse(input: unknown): Command {
   if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "submit_input" && value.method !== "steer" && value.method !== "continue" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "scan_entries" && value.method !== "shared_transcript" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
+  }
+  if (value.conversationId !== undefined && (typeof value.conversationId !== "number" || !Number.isSafeInteger(value.conversationId) || value.conversationId < 1)) {
+    throw new CommandError("invalid_request", "Invalid conversationId");
+  }
+  const generation = value.activationGeneration;
+  if ((generation === undefined) !== (value.conversationId === undefined) ||
+      (generation !== undefined && (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 1))) {
+    throw new CommandError("invalid_request", "Invalid conversation activation identity");
   }
   if (typeof value.cwd === "string" && (!isAbsolute(value.cwd) || value.cwd.includes("\0"))) throw new CommandError("invalid_request", "cwd must be an absolute path");
   if (value.method === "preview") {

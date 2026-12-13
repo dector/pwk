@@ -18,6 +18,7 @@ type command struct {
 	Content    string      `json:"content,omitempty"`
 	InputDraft *InputDraft `json:"inputDraft,omitempty"`
 	*ToneTransition
+	conversationIdentity
 	RequestID       string              `json:"requestId,omitempty"`
 	FailureID       string              `json:"failureId,omitempty"`
 	EntryID         string              `json:"entryId,omitempty"`
@@ -37,7 +38,8 @@ type command struct {
 	Delegation      *DelegationResult   `json:"delegation,omitempty"`
 }
 type reply struct {
-	OK              bool            `json:"ok"`
+	OK bool `json:"ok"`
+	conversationIdentity
 	SubmissionID    string          `json:"submissionId"`
 	Tone            Tone            `json:"tone"`
 	Code            string          `json:"code"`
@@ -270,15 +272,20 @@ func (w *Worker) fail(p *process, err error) {
 }
 func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error) {
 	w.mu.Lock()
-	if w.process != p {
-		w.mu.Unlock()
-		return reply{}, &Error{"worker_unavailable", "worker unavailable"}
+	available := false
+	if p != nil && w.process == p {
+		select {
+		case <-p.done:
+		default:
+			available = true
+		}
 	}
-	select {
-	case <-p.done:
+	if !available {
 		w.mu.Unlock()
+		if c.ActivationGeneration != 0 {
+			return reply{}, &Error{"stale_conversation", "Conversation activation is no longer active"}
+		}
 		return reply{}, &Error{"worker_unavailable", "worker unavailable"}
-	default:
 	}
 	w.next++
 	id := w.next

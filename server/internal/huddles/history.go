@@ -20,16 +20,17 @@ type historyActivity struct {
 	ToolCall *durable.ToolCall `json:"toolCall,omitempty"`
 }
 
-type committedHistoryReader interface {
-	ScanEntries(context.Context, string, string, durable.EntryQuery, int, durable.EntryCursor) (durable.EntryPage, error)
+type committedHistoryEngine interface {
+	CommittedHistory(string, string) durable.EntryReader
 	LiveState(string) durable.State
 }
 
 func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey string) (liveHistoryPreview, error) {
-	if reader, ok := engine.(committedHistoryReader); ok {
-		preview, err := committedHistoryPreview(ctx, reader, id, workspaceKey)
+	if history, ok := engine.(committedHistoryEngine); ok {
+		reader := history.CommittedHistory(id, workspaceKey)
+		preview, err := committedHistoryPreview(ctx, reader)
 		if err == nil {
-			return historyWithActivity(preview, reader.LiveState(id)), nil
+			return historyWithActivity(preview, history.LiveState(id)), nil
 		}
 		var engineErr *durable.Error
 		if !errors.As(err, &engineErr) || engineErr.Code != "entry_page_too_large" {
@@ -54,12 +55,12 @@ func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey str
 	return historyWithActivity(preview, state), nil
 }
 
-func committedHistoryPreview(ctx context.Context, reader committedHistoryReader, id, workspaceKey string) (durable.HistoryPreview, error) {
+func committedHistoryPreview(ctx context.Context, reader durable.EntryReader) (durable.HistoryPreview, error) {
 	hasMessages := false
 	find := func(order string) (uint64, *durable.HistoryExcerpt, error) {
 		var cursor durable.EntryCursor
 		for {
-			page, err := reader.ScanEntries(ctx, id, workspaceKey, durable.EntryQuery{Order: order}, 16, cursor)
+			page, err := reader.Entries(ctx, durable.EntryQuery{Order: order}, 16, cursor)
 			if err != nil {
 				return 0, nil, err
 			}

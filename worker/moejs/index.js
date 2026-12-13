@@ -34,6 +34,8 @@ const Bindings = defineDoc({
 const bindingKey = id => `huddle:${id}`;
 let closing = false;
 let pending = 0;
+// Go pins handles to one guest process, so generations only need to be unique here.
+let nextActivationGeneration = 0;
 const emit = frame => hostEmit(JSON.stringify(frame));
 const delegation = new DelegationBridge(async frame => emit(frame));
 function validate(config) {
@@ -176,6 +178,12 @@ function requireConfig(huddle, config) {
     throw new CommandError("configuration", "Huddle config differs from active config");
   }
 }
+function staleConversation() {
+  return new CommandError("stale_conversation", "Conversation activation is no longer active");
+}
+function conversationIdentity(huddle) {
+  return { conversationId: huddle.root.id, activationGeneration: huddle.activationGeneration };
+}
 async function readBindings(storage) {
   const record = await storage.findDocument({ kind: Bindings.definition.kind, scope: { kind: "session" } }, "current", context);
   if (!record) return {};
@@ -284,7 +292,8 @@ async function stageHuddle(workspace, id, stage, sharedRoute) {
   const watch = await root.watch(context, { min: 200, max: 200 });
   workspace.huddleIds.set(root.id, id);
   models.setProvider(provider);
-  return { config, workspace, models, storage, harness, root, conversation: root, watch, levels, provider: providerId, sharedRoute };
+  return { config, workspace, models, storage, harness, root, conversation: root, watch, levels, provider: providerId, sharedRoute,
+    activationGeneration: ++nextActivationGeneration };
 }
 async function activate({ huddleId: id, config, recoveryConfigs }) {
   const route = workspaceKey(config);
@@ -292,7 +301,7 @@ async function activate({ huddleId: id, config, recoveryConfigs }) {
   if (active) {
     requireConfig(active, config);
     await publish(id, active);
-    return [];
+    return conversationIdentity(active);
   }
   validate(config);
   const legacy = databaseExists(id);
@@ -308,7 +317,7 @@ async function activate({ huddleId: id, config, recoveryConfigs }) {
   });
   affected.delete(id);
   const missing = [...affected.keys()].filter(other => !Object.hasOwn(recoveryConfigs ?? {}, other));
-  if (missing.length) return missing;
+  if (missing.length) return { recoveryHuddles: missing };
 
   const stages = new Map();
   for (const [other, conversationId] of affected) {
@@ -352,7 +361,7 @@ async function activate({ huddleId: id, config, recoveryConfigs }) {
       harness.resume();
       if (sharedRoute) workspaces.set(sharedRoute, workspace);
     }
-    return [];
+    return conversationIdentity(stages.get(id).huddle);
   } catch (error) {
     for (const [uid, { huddle }] of stages) {
       if (!huddle) continue;
@@ -541,24 +550,31 @@ async function execute(command) {
   if (method === "preview") return { config: parseConfig({ ...defaultModelConfig(), cwd: command.cwd,
     tools: [], skills: [], system_prompt: "", thinking_level: "off", mode: "mini" }) };
   if (method === "prepare") { await discover(id, config); return {}; }
-  if (method === "activate") {
-    const recoveryHuddles = await activate(command);
-    return recoveryHuddles.length ? { recoveryHuddles } : {};
-  }
+  if (method === "activate") return activate(command);
   if (method === "queue_counts") return { queueCounts: await queueCounts(command.queueProjects) };
   if (method === "history_preview") return { historyPreview: await read(id, command.workspaceKey, historyPreviewWithMessagePresence, { hasMessages: false }) };
+  const huddle = huddles.get(id);
+  // Check under the command lane, before reading or admitting work. A durable
+  // ID can be reused after release, and a scoped read must not fall back.
+  const scoped = command.activationGeneration !== undefined;
+  if (scoped && (!huddle || huddle.activationGeneration !== command.activationGeneration ||
+      huddle.root.id !== command.conversationId || !workspaceReady(huddle))) {
+    throw staleConversation();
+  }
   if (method === "scan_entries") {
     const { query, limit, cursor } = command.entryScan;
-    const entryPage = await read(id, command.workspaceKey, async (storage, conversationId) =>
-      await storage.conversation(conversationId, context)
-        ? storage.scanEntries({ ...query, conversationId }, limit, cursor, context)
-        : { items: [] }, { items: [] });
-    return { entryPage };
+    const entryPage = await read(id, command.workspaceKey, async (storage, conversationId) => {
+      if (await storage.conversation(conversationId, context)) {
+        return storage.scanEntries({ ...query, conversationId }, limit, cursor, context);
+      }
+      if (scoped) throw staleConversation();
+      return { items: [] };
+    });
+    return { entryPage: entryPage ?? { items: [] } };
   }
   if (method === "shared_transcript") return { transcript: await read(id, command.workspaceKey, sharedTranscript, []) };
   if (method === "tool_result") return { toolResult: await readToolResult(command) };
   if (method === "fork") return { forkDraft: await createFork(command) };
-  const huddle = huddles.get(id);
   // Do not admit work (which implicitly resumes Durable) during staging.
   if (huddle && !workspaceReady(huddle)) {
     throw new CommandError("not_active", "Activate the huddle first");

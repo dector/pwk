@@ -15,8 +15,12 @@ type historyTestEngine struct {
 	requested string
 }
 
-func (e *historyTestEngine) ScanEntries(_ context.Context, uid, _ string, _ durable.EntryQuery, _ int, _ durable.EntryCursor) (durable.EntryPage, error) {
+func (e *historyTestEngine) CommittedHistory(uid, _ string) durable.EntryReader {
 	e.requested = uid
+	return e
+}
+
+func (*historyTestEngine) Entries(context.Context, durable.EntryQuery, int, durable.EntryCursor) (durable.EntryPage, error) {
 	return durable.EntryPage{Items: []durable.EntryRecord{{ID: 1, Kind: "pi.user",
 		Model: json.RawMessage(`[{"role":"user","content":" First\n prompt "}]`),
 	}}}, nil

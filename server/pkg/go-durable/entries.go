@@ -51,18 +51,49 @@ type entryScanPage struct {
 	Next  json.RawMessage `json:"next,omitempty"`
 }
 
-// ScanEntries reads committed entries in the saved huddle route without
-// activating the huddle. A missing conversation has no entries. A page that
-// cannot cross the worker bridge returns an entry_page_too_large error.
-func (w *Worker) ScanEntries(ctx context.Context, id, workspaceKey string, query EntryQuery, limit int, cursor EntryCursor) (EntryPage, error) {
+// EntryReader reads pages of committed entries.
+type EntryReader interface {
+	Entries(ctx context.Context, query EntryQuery, limit int, cursor EntryCursor) (EntryPage, error)
+}
+
+// Entries reads committed entries for this conversation without reactivating it.
+func (c *Conversation) Entries(ctx context.Context, query EntryQuery, limit int, cursor EntryCursor) (EntryPage, error) {
+	return c.worker.scanEntries(ctx, c.process, c.routeID, c.config.WorkspaceKey(), c.identity, query, limit, cursor)
+}
+
+type committedHistory struct {
+	worker       *Worker
+	routeID      string
+	workspaceKey string
+}
+
+// CommittedHistory reads the saved route without activating it. A genuinely
+// missing conversation has no entries.
+func (w *Worker) CommittedHistory(routeID, workspaceKey string) EntryReader {
+	return committedHistory{worker: w, routeID: routeID, workspaceKey: workspaceKey}
+}
+
+func (h committedHistory) Entries(ctx context.Context, query EntryQuery, limit int, cursor EntryCursor) (EntryPage, error) {
+	w := h.worker
 	w.mu.Lock()
 	p, err := w.startLocked()
 	w.mu.Unlock()
 	if err != nil {
 		return EntryPage{}, err
 	}
+	return w.scanEntries(ctx, p, h.routeID, h.workspaceKey, conversationIdentity{}, query, limit, cursor)
+}
+
+// ScanEntries reads committed entries in the saved huddle route without
+// activating the huddle. A missing conversation has no entries. A page that
+// cannot cross the worker bridge returns an entry_page_too_large error.
+func (w *Worker) ScanEntries(ctx context.Context, id, workspaceKey string, query EntryQuery, limit int, cursor EntryCursor) (EntryPage, error) {
+	return w.CommittedHistory(id, workspaceKey).Entries(ctx, query, limit, cursor)
+}
+
+func (w *Worker) scanEntries(ctx context.Context, p *process, routeID, workspaceKey string, expected conversationIdentity, query EntryQuery, limit int, cursor EntryCursor) (EntryPage, error) {
 	r, err := w.call(ctx, p, command{
-		Method: "scan_entries", HuddleID: id, WorkspaceKey: workspaceKey,
+		Method: "scan_entries", HuddleID: routeID, WorkspaceKey: workspaceKey, conversationIdentity: expected,
 		EntryScan: &entryScan{Query: query, Limit: limit, Cursor: json.RawMessage(cursor.token)},
 	})
 	if err != nil {
