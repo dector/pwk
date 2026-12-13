@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 // Notice is a durable system message, independent of engine conversation history.

@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/dector/pwk/server/pkg/go-durable"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/renderer"

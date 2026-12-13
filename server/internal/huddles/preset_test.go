@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 type presetTestEngine struct {

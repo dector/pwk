@@ -6,7 +6,7 @@ import (
 	"context"
 	_ "embed"
 
-	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 //go:embed moejs-bin/guest.js

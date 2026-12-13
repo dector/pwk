@@ -3,7 +3,7 @@ package huddles
 import (
 	"context"
 
-	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 // Engine is the worker API used by the huddle handlers.

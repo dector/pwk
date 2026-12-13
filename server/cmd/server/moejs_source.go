@@ -7,7 +7,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 func newServerMoeWorker(ctx context.Context, dataDir string) (*pidur.Worker, error) {

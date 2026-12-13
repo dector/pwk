@@ -1,6 +1,6 @@
 package huddles
 
-import "github.com/dector/pwk/server/pkg/pidur"
+import "github.com/dector/pwk/server/pkg/go-durable"
 
 const iterateToneInstruction = `The user switched this conversation to ITERATE mode. This replaces any previous chat mode workflow. Apply the following workflow to their message and subsequent turns until the user switches modes again. It does not grant tool permissions or approve previously discussed work. The next text part is the actual user request; check any “do” prefix against that part.
 

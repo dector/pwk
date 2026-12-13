@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/dector/pwk/server/pkg/go-durable"
 	gonanoid "github.com/matoous/go-nanoid/v2"
 )
 
