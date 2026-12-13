@@ -47,6 +47,7 @@ func Register(mux *http.ServeMux, store *Store, e Engine) func() {
 	mux.HandleFunc("GET /huddles/{uid}/git-stats", h.gitStats)
 	mux.HandleFunc("GET /huddles/{uid}/tool-results/{entryId}", h.toolResult)
 	mux.HandleFunc("PATCH /huddles/{uid}", h.rename)
+	mux.HandleFunc("PUT /huddles/{uid}/headless", h.setHeadless)
 	mux.HandleFunc("DELETE /huddles/{uid}", h.delete)
 	mux.HandleFunc("POST /huddles/{uid}/fork", h.fork)
 	mux.HandleFunc("POST /huddles/{uid}/archive", h.archive)
@@ -321,6 +322,33 @@ func (h *handler) rename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, huddle)
+}
+
+func (h *handler) setHeadless(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Headless *bool `json:"headless"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || input.Headless == nil {
+		writeError(w, http.StatusBadRequest, "body must be a JSON object with a headless boolean")
+		return
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "body must contain exactly one JSON object")
+		return
+	}
+	err := h.store.setHeadless(r.Context(), r.PathValue("uid"), *input.Headless)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "non-archived top-level huddle not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *handler) archive(w http.ResponseWriter, r *http.Request) {

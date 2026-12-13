@@ -327,6 +327,8 @@ func (m model) historyView() tea.View {
 		s.line(s.muted("vd drafts only · vD toggle draft-only · vh headless only · vH mixed · va attention · vr repo · vc completed · vA archived"))
 	} else if m.gitloom != nil && m.gitloom.child == nil {
 		s.line(s.muted("Checking Git Loom… · Esc cancel"))
+	} else if m.historyNotice != "" {
+		s.line(s.muted(plain(m.historyNotice)))
 	} else if m.gitloomNotice != "" {
 		s.line(s.muted(plain(m.gitloomNotice)))
 	} else if m.noRepoNotice {

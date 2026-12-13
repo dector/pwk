@@ -58,6 +58,7 @@ type model struct {
 	viewPrefix          bool
 	historyDirty        bool
 	historyMotto        string
+	historyNotice       string
 	loading             bool
 	err                 error
 	terminalSize        tea.WindowSizeMsg
@@ -95,6 +96,7 @@ type model struct {
 	menuLevel           historyMenuLevel
 	menuIndex           int
 	archiving           bool
+	settingHeadless     bool
 	preview             historySelection
 	git                 gitStatsSelection
 	workingHuddles      map[string]bool

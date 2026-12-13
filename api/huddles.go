@@ -92,6 +92,14 @@ func (c *Client) RenameHuddle(ctx context.Context, uid, title string) (Huddle, e
 	return huddle, err
 }
 
+func (c *Client) SetHuddleHeadless(ctx context.Context, uid string, headless bool) error {
+	input := struct {
+		Headless bool `json:"headless"`
+	}{Headless: headless}
+	_, err := c.request(ctx, http.MethodPut, huddlePath(uid)+"/headless", input, nil, 0, http.StatusNoContent)
+	return err
+}
+
 // ForkHuddle does not retry. When retrying an unconfirmed fork, reuse the
 // original request ID so the server can recognize it.
 func (c *Client) ForkHuddle(ctx context.Context, uid string, input ForkRequest) (Huddle, error) {

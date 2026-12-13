@@ -494,6 +494,25 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		c.disconnect()
 		m.chat = nil
 		return m.refreshHistory()
+	case huddleHeadlessSet:
+		m.settingHeadless = false
+		m.closeHuddleMenu()
+		if msg.err != nil {
+			m.historyNotice = "Could not save Headless setting: " + msg.err.Error()
+			return m, nil
+		}
+		if draft := m.drafts[msg.uid]; draft != nil {
+			draft.huddle.Headless = msg.headless
+		}
+		m.historyNotice = "Headless off"
+		if msg.headless {
+			m.historyNotice = "Headless on"
+		}
+		if m.inCurrentHistory() && (m.headlessOnly && !msg.headless || !m.headlessOnly && !m.showHeadless && msg.headless) {
+			m.historyNotice += " · vH to see both types"
+		}
+		m.selectUID = msg.uid
+		return m.refreshHistory()
 	case huddleArchived:
 		m.archiving = false
 		m.closeHuddleMenu()

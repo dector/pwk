@@ -133,7 +133,7 @@ func (m model) visibleHistoryHuddles() []huddle {
 func (m *model) applyHistoryFilter() bool {
 	uid := m.selectedHuddleUID()
 	m.setHistoryList(m.visibleHistoryHuddles(), uid)
-	if m.menuUID != "" && !m.archiving && m.selectedHuddleUID() != m.menuUID {
+	if m.menuUID != "" && !m.archiving && !m.settingHeadless && m.selectedHuddleUID() != m.menuUID {
 		m.closeHuddleMenu()
 	}
 	return m.selectedHuddleUID() != uid

@@ -299,6 +299,14 @@ func (s *Store) EnsureConfig(ctx context.Context, uid string, config durable.Con
 		RETURNING `+huddleColumns, string(configJSON), uid))
 }
 
+// setHeadless changes classification without changing activity or list order.
+func (s *Store) setHeadless(ctx context.Context, uid string, headless bool) error {
+	return s.db.QueryRowContext(ctx, `
+		UPDATE huddles SET headless = ?
+		WHERE uid = ? AND deleted_at IS NULL AND archived = 0 AND parent_uid IS NULL
+		RETURNING uid`, headless, uid).Scan(&uid)
+}
+
 // SetArchived changes visibility without changing lifecycle or conversation history.
 func (s *Store) SetArchived(ctx context.Context, uid string, archived bool) (Huddle, error) {
 	now := time.Now().UTC().Format(timestampLayout)

@@ -21,6 +21,19 @@ func (m model) postArchive(uid string) huddleArchived {
 	return huddleArchived{uid: uid, err: m.client.ArchiveHuddle(context.Background(), uid)}
 }
 
+type huddleHeadlessSet struct {
+	uid      string
+	headless bool
+	err      error
+}
+
+func (m model) setHuddleHeadless(h huddle) tea.Cmd {
+	return func() tea.Msg {
+		headless := !h.Headless
+		return huddleHeadlessSet{uid: h.UID, headless: headless, err: m.client.SetHuddleHeadless(context.Background(), h.UID, headless)}
+	}
+}
+
 type historyMenuLevel int
 
 const (
@@ -43,6 +56,7 @@ const (
 	openGitloomAction
 	openViewAction
 	toggleFocusViewAction
+	toggleHeadlessAction
 )
 
 type huddleMenuItem struct {
@@ -79,10 +93,17 @@ func (m model) historyHuddleActions() []huddleMenuItem {
 	if (m.subHuddleParent() == "" && !m.showArchived) || (m.subHuddleParent() != "" && !h.Archived) {
 		items = append(items, huddleMenuItem{"Rename", "r", renameAction}, huddleMenuItem{"Archive", "a", confirmArchiveAction})
 	}
+	if m.canToggleHeadless(h) {
+		items = append(items, huddleMenuItem{"Headless", "H", toggleHeadlessAction})
+	}
 	if h.ChildCount > 0 {
 		items = append(items, huddleMenuItem{"Sub-huddles", "s", openSubHuddlesAction})
 	}
 	return items
+}
+
+func (m model) canToggleHeadless(h huddle) bool {
+	return !m.showArchived && !m.draftRecovery && m.subHuddleParent() == "" && h.ParentUID == "" && !h.Archived
 }
 
 func (m model) huddleMenuOpen() bool {
@@ -99,6 +120,8 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case pressed == "ctrl+c" || pressed == "ctrl+q":
 		return m, tea.Quit
+	case m.settingHeadless:
+		return m, nil
 	case isMenuKey(key):
 		m.closeHuddleMenu()
 		return m, nil
@@ -175,6 +198,11 @@ func (m model) selectHuddleMenuItem(action huddleMenuAction) (tea.Model, tea.Cmd
 		m.closeHuddleMenu()
 		cmd := toggleBlackout(&m)
 		return m, cmd
+	case toggleHeadlessAction:
+		if h, ok := m.menuHuddle(); ok && m.canToggleHeadless(h) {
+			m.settingHeadless = true
+			return m, m.setHuddleHeadless(h)
+		}
 	case confirmArchiveAction:
 		m.menuIndex, m.menuLevel = 0, historyMenuArchive
 	case renameAction:
@@ -196,6 +224,10 @@ func (m model) renderHuddleMenu(s *screen, history string) string {
 	}
 	if m.archiving {
 		v.status = "Archiving…"
+		return v.render(s, m.height, history)
+	}
+	if m.settingHeadless {
+		v.status = "Saving Headless setting…"
 		return v.render(s, m.height, history)
 	}
 	switch m.menuLevel {

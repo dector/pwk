@@ -156,7 +156,7 @@ func (m model) updateHistoryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		key = menuKey
 	}
 	viewPrefix := m.viewPrefix
-	m.viewPrefix, m.noRepoNotice, m.gitloomNotice = false, false, ""
+	m.viewPrefix, m.noRepoNotice, m.gitloomNotice, m.historyNotice = false, false, "", ""
 	if m.subHuddleParent() != "" {
 		switch key {
 		case "esc":
