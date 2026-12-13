@@ -12,6 +12,6 @@ import (
 //go:embed moejs-bin/guest.js
 var embeddedMoeJS string
 
-func newServerMoeWorker(ctx context.Context, dataDir string) (*durable.Worker, error) {
-	return durable.NewEmbeddedMoeWorker(ctx, embeddedMoeJS, dataDir)
+func newServerMoeWorker(ctx context.Context, dataDir string, provider durable.ProviderConfig) (*durable.Worker, error) {
+	return durable.NewEmbeddedMoeWorker(ctx, embeddedMoeJS, dataDir, provider)
 }

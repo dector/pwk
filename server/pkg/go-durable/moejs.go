@@ -72,9 +72,16 @@ globalThis.crypto = {
 };
 `
 
+// ProviderConfig configures the worker's default model provider. BaseURL is required.
+type ProviderConfig struct {
+	BaseURL string
+	Model   string
+	APIKey  string
+}
+
 // NewMoeWorker loads a browser-target PWK guest bundle. The data directory can
 // reuse Bun storage after the old server has been stopped.
-func NewMoeWorker(ctx context.Context, bundlePath, dataDir string) (*Worker, error) {
+func NewMoeWorker(ctx context.Context, bundlePath, dataDir string, provider ProviderConfig) (*Worker, error) {
 	if bundlePath == "" {
 		return nil, errors.New("moejs bundle path is required")
 	}
@@ -82,21 +89,18 @@ func NewMoeWorker(ctx context.Context, bundlePath, dataDir string) (*Worker, err
 	if err != nil {
 		return nil, fmt.Errorf("read moejs bundle: %w", err)
 	}
-	return NewEmbeddedMoeWorker(ctx, string(source), dataDir)
+	return NewEmbeddedMoeWorker(ctx, string(source), dataDir, provider)
 }
 
 // NewEmbeddedMoeWorker loads a browser-target PWK guest bundle from memory.
-func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string) (*Worker, error) {
+func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string, provider ProviderConfig) (*Worker, error) {
 	if strings.TrimSpace(source) == "" {
 		return nil, errors.New("moejs bundle is empty")
 	}
 	if dataDir == "" {
 		dataDir = ".pwk/moejs/engine"
 	}
-	baseURL := strings.TrimSpace(os.Getenv("PWK_PROVIDER_BASE_URL"))
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:23162/v1"
-	}
+	baseURL := strings.TrimSpace(provider.BaseURL)
 	base, err := parseMoeBase(baseURL)
 	if err != nil {
 		return nil, err
@@ -121,7 +125,7 @@ func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string) (*Worker,
 	}
 	return newWorker(ctx, dataDir, &moeBackend{
 		mod: mod, base: base, defaultBase: strings.TrimRight(baseURL, "/"),
-		model: os.Getenv("PWK_MODEL"), apiKey: os.Getenv("PWK_PROVIDER_API_KEY"),
+		model: provider.Model, apiKey: provider.APIKey,
 	})
 }
 

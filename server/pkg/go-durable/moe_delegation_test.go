@@ -86,10 +86,8 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 		}
 	}))
 	defer provider.Close()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "fixture")
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir())
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -75,7 +75,7 @@ func TestMoeProviderURLsFromSavedCommands(t *testing.T) {
 	recoveryBase := saved.URL + "/recovery"
 	redirectBase := current.URL + "/redirect"
 	otherBase := other.URL + "/v1"
-	t.Setenv("PWK_PROVIDER_BASE_URL", defaultBase)
+	providerConfig := ProviderConfig{BaseURL: defaultBase}
 	otherJSON, _ := json.Marshal(otherBase)
 	source := fmt.Sprintf(`
 const other = %s;
@@ -127,7 +127,7 @@ export function shutdown() { hostClosed(); }
 `, otherJSON)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	w, err := NewEmbeddedMoeWorker(ctx, source, t.TempDir())
+	w, err := NewEmbeddedMoeWorker(ctx, source, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,12 +188,10 @@ func TestMoeSavedProviderURLWithGuest(t *testing.T) {
 		}
 	}))
 	defer old.Close()
-	t.Setenv("PWK_PROVIDER_BASE_URL", current.URL+"/v1")
-	t.Setenv("PWK_MODEL", "fixture")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
+	providerConfig := ProviderConfig{BaseURL: current.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir())
+	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -138,10 +138,8 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "launch-model")
-	w, err := NewMoeWorker(ctx, bundle, dir)
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "launch-model", APIKey: "fake-only"}
+	w, err := NewMoeWorker(ctx, bundle, dir, providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

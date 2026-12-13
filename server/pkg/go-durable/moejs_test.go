@@ -86,12 +86,10 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 		}
 	}))
 	defer provider.Close()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "fixture")
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	dir := t.TempDir()
 	newWorker := func() *Worker {
-		w, err := NewMoeWorker(ctx, bundle, dir)
+		w, err := NewMoeWorker(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,12 +243,10 @@ func TestMoeWorkerShell(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "fixture")
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	t.Setenv("BASH_ENV", "")
 
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir())
+	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,10 +388,8 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 		cancel() // Unblock gated handlers on failure before closing the server.
 		provider.Close()
 	}()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "fixture")
-	w, err := NewMoeWorker(ctx, bundle, t.TempDir())
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
+	w, err := NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

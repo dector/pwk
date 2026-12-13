@@ -18,12 +18,12 @@ func TestMoeWorkerPromptQueue(t *testing.T) {
 	if bundle == "" {
 		t.Skip("set PWK_MOEJS_TEST_BUNDLE to run the embedded guest integration test")
 	}
-	testWorkerPromptQueue(t, func(ctx context.Context, dir string) (*Worker, error) {
-		return NewMoeWorker(ctx, bundle, dir)
+	testWorkerPromptQueue(t, func(ctx context.Context, dir string, providerConfig ProviderConfig) (*Worker, error) {
+		return NewMoeWorker(ctx, bundle, dir, providerConfig)
 	})
 }
 
-func testWorkerPromptQueue(t *testing.T, create func(context.Context, string) (*Worker, error)) {
+func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, ProviderConfig) (*Worker, error)) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	finishFirst := make(chan struct{})
@@ -51,13 +51,11 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string) (*
 		}
 	}))
 	defer func() { cancel(); provider.Close() }()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "fixture")
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	dir := t.TempDir()
 	newWorker := func() *Worker {
 		t.Helper()
-		w, err := create(ctx, dir)
+		w, err := create(ctx, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}

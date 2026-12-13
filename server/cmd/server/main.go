@@ -10,10 +10,12 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/dector/pwk/server/internal/huddles"
+	"github.com/dector/pwk/server/pkg/go-durable"
 	"github.com/joho/godotenv"
 )
 
@@ -58,7 +60,7 @@ func run() error {
 	if dataDir == "" {
 		dataDir = ".pwk/engine"
 	}
-	worker, err := newServerMoeWorker(ctx, dataDir)
+	worker, err := newServerMoeWorker(ctx, dataDir, moeProviderConfigFromEnv())
 	if err != nil {
 		return err
 	}
@@ -157,6 +159,18 @@ func run() error {
 	chat.Close()
 	closeWorker()
 	return <-shutdownErr
+}
+
+func moeProviderConfigFromEnv() durable.ProviderConfig {
+	baseURL := strings.TrimSpace(os.Getenv("PWK_PROVIDER_BASE_URL"))
+	if baseURL == "" {
+		baseURL = "http://127.0.0.1:23162/v1"
+	}
+	return durable.ProviderConfig{
+		BaseURL: baseURL,
+		Model:   os.Getenv("PWK_MODEL"),
+		APIKey:  os.Getenv("PWK_PROVIDER_API_KEY"),
+	}
 }
 
 // Import only provider settings. Explicit environment variables take precedence.

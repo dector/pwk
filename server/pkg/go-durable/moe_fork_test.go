@@ -124,12 +124,10 @@ func testMoeFork(t *testing.T, bundle, bun, kind string) {
 		fmt.Fprint(w, `{"data":[{"id":"fixture","ext-ruta":{"supported_endpoints":["/v1/chat/completions"]}}]}`)
 	}))
 	defer provider.Close()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "fixture")
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	newWorker := func() *Worker {
 		t.Helper()
-		w, err := NewMoeWorker(ctx, bundle, dir)
+		w, err := NewMoeWorker(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}

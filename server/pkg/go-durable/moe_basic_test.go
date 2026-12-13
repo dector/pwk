@@ -156,16 +156,14 @@ func TestMoeBasicTools(t *testing.T) {
 		}
 	}))
 	defer provider.Close()
-	t.Setenv("PWK_PROVIDER_BASE_URL", provider.URL+"/v1")
-	t.Setenv("PWK_PROVIDER_API_KEY", "fake-only")
-	t.Setenv("PWK_MODEL", "sol")
+	providerConfig := ProviderConfig{BaseURL: provider.URL + "/v1", Model: "sol", APIKey: "fake-only"}
 	t.Setenv("BASH_ENV", "")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	dataDir, cwd := t.TempDir(), t.TempDir()
 	newWorker := func() *Worker {
 		t.Helper()
-		w, err := NewMoeWorker(ctx, bundle, dataDir)
+		w, err := NewMoeWorker(ctx, bundle, dataDir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
