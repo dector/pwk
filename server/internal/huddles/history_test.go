@@ -15,9 +15,9 @@ type historyTestEngine struct {
 	requested string
 }
 
-func (e *historyTestEngine) HistoryPreview(_ context.Context, uid string) (durable.HistoryPreview, error) {
+func (e *historyTestEngine) HistoryPreview(_ context.Context, uid string) (durable.HistoryPreview, durable.State, error) {
 	e.requested = uid
-	return durable.HistoryPreview{First: &durable.HistoryExcerpt{Role: "user", Text: "First prompt"}}, nil
+	return durable.HistoryPreview{First: &durable.HistoryExcerpt{Role: "user", Text: "First prompt"}}, durable.State{}, nil
 }
 
 func TestHistoryPreviewEndpoint(t *testing.T) {
@@ -68,5 +68,39 @@ func TestWorkingHuddlesEndpoint(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/huddles/working", nil))
 	if w.Code != http.StatusOK || w.Body.String() != "[\"running\"]\n" || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("expected an uncached list of working IDs, got %d %q %v", w.Code, w.Body.String(), w.Header())
+	}
+}
+
+func TestHistoryPreviewShowsLatestActivityOnlyWhileWorking(t *testing.T) {
+	preview := durable.HistoryPreview{Last: &durable.HistoryExcerpt{Role: "user", Text: "Current prompt"}}
+	state := durable.State{Status: "running", Messages: []durable.Message{
+		{Role: "assistant", Thinking: "Previous turn"},
+		{Role: "user", Content: "Current prompt"},
+		{Role: "assistant", Content: "Latest\nreply", Thinking: "Earlier idea\n**Latest idea**\n\n", LatestActivity: "thinking", ToolCalls: []durable.ToolCall{
+			{Name: "write"},
+			{Name: "read", Status: "running", Arguments: json.RawMessage(`{"path":"file","timeout":2,"other":"omitted"}`)},
+		}},
+	}}
+	got := historyWithActivity(preview, state)
+	if got.Activity == nil || got.Activity.Thinking != "**Latest idea**" || got.Activity.ToolCall != nil || got.Last.Text != "Latest reply" || got.Last.Role != "assistant" {
+		t.Fatalf("expected the last thinking line under the latest reply, got %+v", got)
+	}
+	state.Messages[2].LatestActivity = "tool"
+	got = historyWithActivity(preview, state)
+	if got.Activity == nil || got.Activity.ToolCall == nil || got.Activity.Thinking != "" {
+		t.Fatalf("expected one tool call, got %+v", got.Activity)
+	}
+	call := got.Activity.ToolCall
+	if call.Name != "read" || call.Status != "running" || string(call.Arguments) != `{"path":"file","timeout":2}` {
+		t.Fatalf("expected only the latest tool's compact summary, got %+v", call)
+	}
+	state.Status = "idle"
+	if got := historyWithActivity(preview, state); got.Activity != nil || got.Last != preview.Last {
+		t.Fatal("idle preview must preserve the durable excerpts with no activity")
+	}
+	state.Status = "running"
+	state.Messages = state.Messages[:2]
+	if got := historyWithActivity(preview, state); got.Activity != nil {
+		t.Fatal("must not show activity from before the latest user prompt")
 	}
 }

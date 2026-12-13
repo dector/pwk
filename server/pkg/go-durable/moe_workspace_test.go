@@ -166,7 +166,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	w := newWorker()
 	checkHistory := func(id, route, text string) {
 		t.Helper()
-		preview, err := w.HistoryPreviewForProject(ctx, id, route)
+		preview, _, err := w.HistoryPreviewForProject(ctx, id, route)
 		if err != nil || preview.HasMessages == nil || *preview.HasMessages != (text != "") || (text != "" && (preview.First == nil || preview.First.Text != text)) {
 			t.Fatalf("preview %s: %+v %v", id, preview, err)
 		}

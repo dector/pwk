@@ -157,7 +157,7 @@ wait:
 		t.Fatalf("expected closed WAL, got %v", err)
 	}
 	w = newWorker()
-	preview, err := w.HistoryPreviewForProject(ctx, "test", config.DirectoryKey)
+	preview, _, err := w.HistoryPreviewForProject(ctx, "test", config.DirectoryKey)
 	if err != nil || preview.Last == nil || preview.Last.Text != "Paris." {
 		t.Fatalf("history: %+v %v", preview, err)
 	}

@@ -46,16 +46,10 @@ type HistoryExcerpt struct {
 	Text string `json:"text"`
 }
 
-type HistoryActivity struct {
-	Thinking string    `json:"thinking,omitempty"`
-	ToolCall *ToolCall `json:"toolCall,omitempty"`
-}
-
 type HistoryPreview struct {
-	First       *HistoryExcerpt  `json:"first,omitempty"`
-	Last        *HistoryExcerpt  `json:"last,omitempty"`
-	Activity    *HistoryActivity `json:"activity,omitempty"`
-	HasMessages *bool            `json:"hasMessages,omitempty"`
+	First       *HistoryExcerpt `json:"first,omitempty"`
+	Last        *HistoryExcerpt `json:"last,omitempty"`
+	HasMessages *bool           `json:"hasMessages,omitempty"`
 }
 
 type ContextUsage struct {

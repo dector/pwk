@@ -272,26 +272,36 @@ func (w *Worker) Fork(ctx context.Context, source, destination string, config Co
 	return *r.ForkDraft, nil
 }
 
-// HistoryPreview does not activate a huddle: browsing must not resume work.
-func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview, error) {
+// HistoryPreview reads committed history and a read-only live snapshot without
+// activating the huddle. The snapshot is zero if the huddle is not live.
+func (w *Worker) HistoryPreview(ctx context.Context, id string) (HistoryPreview, State, error) {
 	return w.HistoryPreviewForProject(ctx, id, "")
 }
 
-func (w *Worker) HistoryPreviewForProject(ctx context.Context, id, workspaceKey string) (HistoryPreview, error) {
+// HistoryPreviewForProject is HistoryPreview with a saved workspace route.
+func (w *Worker) HistoryPreviewForProject(ctx context.Context, id, workspaceKey string) (HistoryPreview, State, error) {
 	w.mu.Lock()
 	p, err := w.startLocked()
 	w.mu.Unlock()
 	if err != nil {
-		return HistoryPreview{}, err
+		return HistoryPreview{}, State{}, err
 	}
 	r, err := w.call(ctx, p, command{Method: "history_preview", HuddleID: id, WorkspaceKey: workspaceKey})
 	if err != nil {
-		return HistoryPreview{}, err
+		return HistoryPreview{}, State{}, err
 	}
 	if r.HistoryPreview == nil {
-		return HistoryPreview{}, &Error{"engine_error", "worker returned no history preview"}
+		return HistoryPreview{}, State{}, &Error{"engine_error", "worker returned no history preview"}
 	}
-	return w.historyWithLiveActivity(id, *r.HistoryPreview), nil
+
+	// Published states are replaced, not edited in place.
+	w.mu.Lock()
+	var state State
+	if p, s := w.process, w.huddles[id]; p != nil && (p.live[id] || p.active[id] != nil) && s != nil {
+		state = s.state
+	}
+	w.mu.Unlock()
+	return *r.HistoryPreview, state, nil
 }
 
 func (w *Worker) WorkingHuddles() []string {

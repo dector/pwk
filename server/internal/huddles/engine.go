@@ -19,7 +19,7 @@ type Engine interface {
 	RunShell(context.Context, string, durable.Config, string, bool) (string, error)
 	Interrupt(context.Context, string, durable.Config, string) error
 	ToolResult(context.Context, string, durable.Config, string) (durable.ToolResult, error)
-	HistoryPreview(context.Context, string) (durable.HistoryPreview, error)
+	HistoryPreview(context.Context, string) (durable.HistoryPreview, durable.State, error)
 	WorkingHuddles() []string
 	HuddleActivity() durable.HuddleActivity
 	Close() error
@@ -39,5 +39,5 @@ type promptQueueEngine interface {
 
 // Project previews need only the saved route, not a model or runtime config.
 type projectHistoryEngine interface {
-	HistoryPreviewForProject(context.Context, string, string) (durable.HistoryPreview, error)
+	HistoryPreviewForProject(context.Context, string, string) (durable.HistoryPreview, durable.State, error)
 }
