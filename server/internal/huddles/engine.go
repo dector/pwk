@@ -15,7 +15,6 @@ type Engine interface {
 	Subscribe(context.Context, string, durable.Config) (*durable.Subscription, error)
 	SubmitInput(context.Context, string, durable.Config, durable.InputDraft) (string, error)
 	SubmitWithTone(context.Context, string, durable.Config, string, string, durable.ToneTransition) (durable.SubmissionReceipt, error)
-	Steer(context.Context, string, durable.Config, string, string) (string, error)
 	RunShell(context.Context, string, durable.Config, string, bool) (string, error)
 	Interrupt(context.Context, string, durable.Config, string) error
 	ToolResult(context.Context, string, durable.Config, string) (durable.ToolResult, error)

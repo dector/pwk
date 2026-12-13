@@ -356,7 +356,9 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			})
 		}
 	case "steer":
-		submission.ID, err = h.engine.Steer(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content)
+		submission.ID, err = h.engine.SubmitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
+			RequestID: cmd.RequestID, Content: cmd.Content, WhenBusy: durable.SteerWhenBusy, WhenIdle: durable.RejectWhenIdle,
+		})
 	case "continue":
 		if engine, ok := h.engine.(continueEngine); ok {
 			submission.ID, err = engine.Continue(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.FailureID)

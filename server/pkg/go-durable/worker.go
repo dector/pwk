@@ -172,22 +172,14 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 
 // SubmitWithTone is PWK's atomic prompt admission and mode transition.
 func (w *Worker) SubmitWithTone(ctx context.Context, id string, config Config, requestID, content string, tone ToneTransition) (SubmissionReceipt, error) {
-	return w.submit(ctx, id, config, requestID, content, "submit", &tone)
-}
-
-func (w *Worker) Steer(ctx context.Context, id string, config Config, requestID, content string) (string, error) {
-	r, err := w.submit(ctx, id, config, requestID, content, "steer", nil)
-	return r.ID, err
-}
-
-func (w *Worker) submit(ctx context.Context, id string, config Config, requestID, content, method string, tone *ToneTransition) (SubmissionReceipt, error) {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {
 		return SubmissionReceipt{}, err
 	}
-	r, err := w.call(ctx, p, command{Method: method, HuddleID: id, Config: &config, RequestID: requestID, Content: content, ToneTransition: tone})
+	r, err := w.call(ctx, p, command{Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content, ToneTransition: &tone})
 	return SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, err
 }
+
 func (w *Worker) Continue(ctx context.Context, id string, config Config, requestID, failureID string) (string, error) {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {

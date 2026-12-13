@@ -5,15 +5,27 @@ import "context"
 // InputWhenBusy controls how a busy conversation handles input.
 type InputWhenBusy string
 
-// RejectWhenBusy refuses admission if the conversation is busy.
-const RejectWhenBusy InputWhenBusy = "reject"
+const (
+	// RejectWhenBusy refuses admission if the conversation is busy.
+	RejectWhenBusy InputWhenBusy = "reject"
+	// SteerWhenBusy steers an active run.
+	SteerWhenBusy InputWhenBusy = "steer"
+)
+
+// InputWhenIdle controls how an idle conversation handles input.
+type InputWhenIdle string
+
+// RejectWhenIdle refuses admission if the conversation is idle.
+const RejectWhenIdle InputWhenIdle = "reject"
 
 // InputDraft is the text-only subset of Pi Durable's input submission draft.
-// A zero WhenBusy leaves the behavior to Pi Durable (queue a follow-up).
+// With a zero WhenIdle, WhenBusy may be zero (queue a follow-up) or
+// RejectWhenBusy. Steering requires SteerWhenBusy and RejectWhenIdle together.
 type InputDraft struct {
 	Content   string        `json:"content"`
 	RequestID string        `json:"requestId,omitempty"`
 	WhenBusy  InputWhenBusy `json:"whenBusy,omitempty"`
+	WhenIdle  InputWhenIdle `json:"-"`
 }
 
 // SubmitInput activates the routed conversation if needed, then admits the
@@ -23,6 +35,16 @@ func (w *Worker) SubmitInput(ctx context.Context, id string, config Config, draf
 	if err != nil {
 		return "", err
 	}
-	r, err := w.call(ctx, p, command{Method: "submit_input", HuddleID: id, Config: &config, InputDraft: &draft})
+	cmd := command{HuddleID: id, Config: &config}
+	switch {
+	case draft.WhenIdle == "" && (draft.WhenBusy == "" || draft.WhenBusy == RejectWhenBusy):
+		cmd.Method, cmd.InputDraft = "submit_input", &draft
+	case draft.WhenBusy == SteerWhenBusy && draft.WhenIdle == RejectWhenIdle:
+		// Unlike submit_input, steer leaves PWK's autoSendInterrupted unchanged.
+		cmd.Method, cmd.RequestID, cmd.Content = "steer", draft.RequestID, draft.Content
+	default:
+		return "", &Error{Code: "invalid_request", Message: "Invalid input submission draft"}
+	}
+	r, err := w.call(ctx, p, cmd)
 	return r.SubmissionID, err
 }
