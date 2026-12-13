@@ -346,17 +346,18 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		return
 	}
 	var submission durable.SubmissionReceipt
+	var inputID durable.SubmissionID
 	switch cmd.Type {
 	case "submit":
 		if tone := toneTransition(cmd.Tone); tone != nil {
 			submission, err = h.engine.SubmitWithTone(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)
 		} else {
-			submission.ID, err = h.engine.SubmitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
+			inputID, err = h.engine.SubmitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
 				RequestID: cmd.RequestID, Content: cmd.Content, WhenBusy: durable.RejectWhenBusy,
 			})
 		}
 	case "steer":
-		submission.ID, err = h.engine.SubmitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
+		inputID, err = h.engine.SubmitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
 			RequestID: cmd.RequestID, Content: cmd.Content, WhenBusy: durable.SteerWhenBusy, WhenIdle: durable.RejectWhenIdle,
 		})
 	case "continue":
@@ -379,5 +380,9 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		}
 		h.notifyChanged(uid)
 	}
-	send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submission.ID, Tone: submission.Tone})
+	ack := ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submission.ID, Tone: submission.Tone}
+	if inputID != "" {
+		ack.SubmissionID = string(inputID)
+	}
+	send(ack)
 }

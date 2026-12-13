@@ -28,9 +28,12 @@ type InputDraft struct {
 	WhenIdle  InputWhenIdle `json:"-"`
 }
 
+// SubmissionID is an opaque identifier returned by SubmitInput.
+type SubmissionID string
+
 // SubmitInput activates the routed conversation if needed, then admits the
 // input and returns its submission ID. It does not wait for the run to settle.
-func (w *Worker) SubmitInput(ctx context.Context, id string, config Config, draft InputDraft) (string, error) {
+func (w *Worker) SubmitInput(ctx context.Context, id string, config Config, draft InputDraft) (SubmissionID, error) {
 	p, err := w.activate(ctx, id, config)
 	if err != nil {
 		return "", err
@@ -46,5 +49,5 @@ func (w *Worker) SubmitInput(ctx context.Context, id string, config Config, draf
 		return "", &Error{Code: "invalid_request", Message: "Invalid input submission draft"}
 	}
 	r, err := w.call(ctx, p, cmd)
-	return r.SubmissionID, err
+	return SubmissionID(r.SubmissionID), err
 }
