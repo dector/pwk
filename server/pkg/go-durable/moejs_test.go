@@ -297,7 +297,7 @@ func TestMoeWorkerShell(t *testing.T) {
 	if posts.Load() != 0 {
 		t.Fatal("direct shell started a model turn")
 	}
-	if _, err := w.Submit(ctx, "shell", config, "req-1", "Run the fixture command."); err != nil {
+	if _, err := w.SubmitInput(ctx, "shell", config, InputDraft{RequestID: "req-1", Content: "Run the fixture command.", WhenBusy: RejectWhenBusy}); err != nil {
 		t.Fatal(err)
 	}
 	wait(func(s State) bool {
@@ -406,7 +406,7 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 			t.Fatalf("subscribe %s: %v", id, err)
 		}
 		t.Cleanup(sub.Cancel)
-		if receipt, err := w.Submit(ctx, id, config, "req-1", id+" prompt"); err != nil || receipt == "" {
+		if receipt, err := w.SubmitInput(ctx, id, config, InputDraft{RequestID: "req-1", Content: id + " prompt", WhenBusy: RejectWhenBusy}); err != nil || receipt == "" {
 			t.Fatalf("submit %s: %+v %v", id, receipt, err)
 		}
 		return sub

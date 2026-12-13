@@ -23,12 +23,13 @@ export type Config = {
   thinking_level: ModelThinkingLevel;
 };
 export type Command = {
-  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "scan_entries" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
+  method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "submit_input" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "scan_entries" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
   private?: boolean;
   huddleId: string;
   cwd?: string;
   config?: Config;
   content?: string;
+  inputDraft?: { content: string; requestId?: string; whenBusy?: "reject" };
   tone?: Tone;
   toneInstruction?: string;
   requestId?: string;
@@ -130,7 +131,7 @@ export function parse(input: unknown): Command {
         (result.childUid !== undefined && !validHuddleId(result.childUid))) throw new CommandError("invalid_request", "Invalid delegation result");
     return value as Command;
   }
-  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "steer" && value.method !== "continue" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "scan_entries" && value.method !== "shared_transcript" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
+  if (value.method !== "preview" && value.method !== "prepare" && value.method !== "activate" && value.method !== "release" && value.method !== "configure" && value.method !== "submit" && value.method !== "submit_input" && value.method !== "steer" && value.method !== "continue" && value.method !== "interrupt" && value.method !== "tool_result" && value.method !== "history_preview" && value.method !== "scan_entries" && value.method !== "shared_transcript" && value.method !== "shell" && value.method !== "fork" && value.method !== "prompt_queue") throw new CommandError("method_not_found", "Unknown worker method");
   for (const key of ["cwd", "content", "requestId", "entryId"]) {
     if (value[key] !== undefined && typeof value[key] !== "string") throw new CommandError("invalid_request", `${key} must be a string`);
   }
@@ -151,6 +152,18 @@ export function parse(input: unknown): Command {
         [scan.query.minEntryId, scan.query.maxEntryId].some(id => id !== undefined && (!Number.isSafeInteger(id) || id < 1)) ||
         (scan.cursor !== undefined && (!scan.cursor || typeof scan.cursor !== "object" || Array.isArray(scan.cursor)))) {
       throw new CommandError("invalid_request", "Invalid committed entry scan");
+    }
+  }
+  if (value.method === "submit_input") {
+    const draft = value.inputDraft as Command["inputDraft"];
+    if (!draft || typeof draft !== "object" || Array.isArray(draft) ||
+        Object.keys(draft).some(key => key !== "content" && key !== "requestId" && key !== "whenBusy") ||
+        (draft.whenBusy !== undefined && draft.whenBusy !== "reject")) {
+      throw new CommandError("invalid_request", "Invalid input submission draft");
+    }
+    if (typeof draft.content !== "string" || !draft.content.trim()) throw new CommandError("invalid_request", "Nonempty content is required");
+    if (draft.requestId !== undefined && (typeof draft.requestId !== "string" || !draft.requestId || draft.requestId.length > 1024)) {
+      throw new CommandError("invalid_request", "Invalid requestId");
     }
   }
   if (value.method === "continue" && (typeof value.failureId !== "string" || !value.failureId || value.failureId.length > 256 ||

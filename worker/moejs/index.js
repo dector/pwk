@@ -634,10 +634,12 @@ async function execute(command) {
     huddle.autoSendInterrupted = false;
     return { submissionId: String(result.id), tone: result.tone };
   }
-  const submission = await huddle.root.submit({ type: "input", content, requestId,
+  const draft = method === "submit_input" ? command.inputDraft : {
+    content, requestId,
     ...(method === "steer" ? { whenBusy: "steer", whenIdle: "reject" } : { whenBusy: "reject" }),
-  }, context);
-  if (method === "submit") huddle.autoSendInterrupted = false;
+  };
+  const submission = await huddle.root.submit({ type: "input", ...draft }, context);
+  if (method === "submit_input" || method === "submit") huddle.autoSendInterrupted = false;
   return { submissionId: String(submission.id) };
 }
 

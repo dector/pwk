@@ -170,12 +170,6 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 	return &Subscription{Snapshot: initial, Frames: l.frames, Done: l.done, Cancel: cancel}, nil
 }
 
-// Submit admits a prompt and returns its submission ID.
-func (w *Worker) Submit(ctx context.Context, conversationID string, config Config, requestID, content string) (string, error) {
-	r, err := w.submit(ctx, conversationID, config, requestID, content, "submit", nil)
-	return r.ID, err
-}
-
 // SubmitWithTone is PWK's atomic prompt admission and mode transition.
 func (w *Worker) SubmitWithTone(ctx context.Context, id string, config Config, requestID, content string, tone ToneTransition) (SubmissionReceipt, error) {
 	return w.submit(ctx, id, config, requestID, content, "submit", &tone)

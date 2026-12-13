@@ -207,7 +207,7 @@ func TestMoeSavedProviderURLWithGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sub.Cancel()
-	if _, err := w.Submit(ctx, "saved", config, "saved-request", "hello"); err != nil {
+	if _, err := w.SubmitInput(ctx, "saved", config, InputDraft{RequestID: "saved-request", Content: "hello", WhenBusy: RejectWhenBusy}); err != nil {
 		t.Fatal(err)
 	}
 	for {

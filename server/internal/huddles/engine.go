@@ -13,7 +13,7 @@ type Engine interface {
 	Release(context.Context, string, durable.Config) error
 	Configure(context.Context, string, durable.Config, durable.Config) error
 	Subscribe(context.Context, string, durable.Config) (*durable.Subscription, error)
-	Submit(context.Context, string, durable.Config, string, string) (string, error)
+	SubmitInput(context.Context, string, durable.Config, durable.InputDraft) (string, error)
 	SubmitWithTone(context.Context, string, durable.Config, string, string, durable.ToneTransition) (durable.SubmissionReceipt, error)
 	Steer(context.Context, string, durable.Config, string, string) (string, error)
 	RunShell(context.Context, string, durable.Config, string, bool) (string, error)
