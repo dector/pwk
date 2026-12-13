@@ -61,5 +61,3 @@ func (c *chatScreen) toneBadge() string {
 	}
 	return "(" + toneLabel(tone) + ")"
 }
-
-func toneWaveCells(tone chatTone) int { return len(toneLabel(tone)) + 2 }

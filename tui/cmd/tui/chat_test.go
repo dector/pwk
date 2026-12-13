@@ -102,7 +102,8 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	}
 	tick := composerAnimationTick{generation: c.generation}
 	frames := []string{
-		"·▓█▓·", "▓█▓█▓", "█▓░▓█", "▓█▓█▓",
+		"···▓█▓···", "·░▓█▓█▓░·", "░▓█▓░▓█▓░", "▓█▓░·░▓█▓",
+		"█▓░···░▓█", "▓█▓░·░▓█▓", "░▓█▓░▓█▓░", "·░▓█▓█▓░·",
 	}
 	firstWave := badgeStyle.Styled(" " + frames[0] + " ")
 	running := m.View().Content
@@ -162,7 +163,7 @@ func TestChatComposerAnimationFollowsAgentStatus(t *testing.T) {
 	if c.animationPending {
 		t.Fatal("NO_COLOR should disable the animation")
 	}
-	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, "·▓█▓·  ╼") {
+	if blurred, _ := m.Update(tea.BlurMsg{}); !strings.Contains(blurred.View().Content, frames[0]+"  ╼") {
 		t.Fatal("NO_COLOR should show a static wave")
 	}
 }

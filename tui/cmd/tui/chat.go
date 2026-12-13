@@ -159,7 +159,7 @@ func (m model) updateComposerAnimation(msg composerAnimationTick) (tea.Model, te
 	}
 	c.animationPending = false
 	if m.composerAnimating() {
-		c.animationFrame = (c.animationFrame + 1) % composerWavePeriod(toneWaveCells(c.selectedTone()))
+		c.animationFrame = (c.animationFrame + 1) % composerWavePeriod
 	}
 	return m, m.syncComposerAnimation()
 }

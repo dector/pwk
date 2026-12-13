@@ -149,7 +149,7 @@ func (m model) chatBodyView() tea.View {
 		toneBadge := c.toneBadge()
 		composer.toneLoading = c.composerBusy()
 		if composer.toneLoading {
-			toneBadge = composerWave(c.animationFrame, len(toneBadge))
+			toneBadge = composerWave(c.animationFrame)
 		}
 		composer.toneBadge = " " + toneBadge + " "
 		var usageLabel string

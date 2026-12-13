@@ -53,16 +53,19 @@ func composerToneColors(tone chatTone) (accent, muted ansi.RGBColor) {
 	return accent, mutedComposerColor(accent)
 }
 
-func composerWavePeriod(width int) int { return 2 * (width / 2) }
+const (
+	composerWaveCells  = 9
+	composerWaveRadius = composerWaveCells / 2
+	composerWavePeriod = 2 * composerWaveRadius
+)
 
-func composerWave(frame, width int) string {
+func composerWave(frame int) string {
 	shades := [...]rune{'█', '▓', '░'}
-	radius, period := width/2, composerWavePeriod(width)
-	frame %= period
-	head := min(frame, period-frame)
-	cells := make([]rune, width)
+	frame %= composerWavePeriod
+	head := min(frame, composerWavePeriod-frame)
+	cells := make([]rune, composerWaveCells)
 	for x := range cells {
-		distance := max(x-radius, radius-x)
+		distance := max(x-composerWaveRadius, composerWaveRadius-x)
 		shade := max(distance-head, head-distance)
 		cells[x] = '·'
 		if shade < len(shades) && (head != 0 || distance <= 1) {
