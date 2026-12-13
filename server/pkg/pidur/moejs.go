@@ -21,6 +21,8 @@ import (
 	"github.com/MoeForge/moejs/eventloop"
 	"github.com/MoeForge/moejs/node"
 	"github.com/MoeForge/moejs/webapi"
+
+	"github.com/dector/pwk/server/internal/jsbridge"
 )
 
 // moeBackend uses the shared Go transport to call the trusted local guest in-process.
@@ -308,7 +310,7 @@ func (w *Worker) startMoeLocked() (*process, error) {
 			u, err := parseMoeBase(a[0])
 			return rt.FromGo(err == nil && b.hasProvider(u.String()))
 		}),
-		"hostEmit":   moeEventHandler(func(data string) error { return w.receiveMoeEvent(p, data) }, fatal),
+		"hostEmit":   jsbridge.EventHandler(func(data string) error { return w.receiveMoeEvent(p, data) }, fatal),
 		"hostFatal":  moeStrings(1, func(_ []string) (moejs.Value, error) { fatal(); return moejs.Undefined(), nil }),
 		"hostClosed": moeStrings(0, func(_ []string) (moejs.Value, error) { loop.StopNoWait(); return moejs.Undefined(), nil }),
 		"hostRandomHex": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {

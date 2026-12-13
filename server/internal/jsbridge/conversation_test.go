@@ -1,4 +1,4 @@
-package pidur
+package jsbridge_test
 
 import (
 	"context"
@@ -14,6 +14,8 @@ import (
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/eventloop"
 	"github.com/MoeForge/moejs/webapi"
+
+	"github.com/dector/pwk/server/internal/jsbridge"
 )
 
 // Run the same bridge as PWK, but with no PWK worker, provider, or SQLite.
@@ -61,7 +63,7 @@ func TestMoeBridgePiDurableConversation(t *testing.T) {
 	loopResult := make(chan error, 1)
 	events := make(chan string, 1)
 	invalid := func() { loop.Interrupt("invalid test guest event") }
-	if err := rt.SetGlobal("hostEmit", moeEventHandler(func(data string) error {
+	if err := rt.SetGlobal("hostEmit", jsbridge.EventHandler(func(data string) error {
 		select {
 		case events <- data:
 			return nil
@@ -92,7 +94,6 @@ func TestMoeBridgePiDurableConversation(t *testing.T) {
 	if !ok || !call.IsObject() || !call.AsObject().IsCallable() {
 		t.Fatal("guest has no callable call export")
 	}
-	m := moeProcess{loop: loop, call: call}
 	go func() {
 		loopResult <- loop.Run(func(*moejs.Runtime) error { _ = loop.Hold(); return nil })
 		close(done)
@@ -112,7 +113,7 @@ func TestMoeBridgePiDurableConversation(t *testing.T) {
 		}
 		results := make(chan result, 1)
 		invalid := make(chan error, 1)
-		err = m.invoke(data, ctx.Done(), func(rt *moejs.Runtime, value moejs.Value) error {
+		err = jsbridge.Invoke(loop, call, data, ctx.Done(), func(rt *moejs.Runtime, value moejs.Value) error {
 			var r result
 			if err := rt.UnmarshalWith(value, &r, moejs.DecodeOptions{MaxBytes: 1024}); err != nil {
 				return err

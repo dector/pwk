@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
+
+	"github.com/dector/pwk/server/internal/jsbridge"
 )
 
 type command struct {
@@ -114,7 +116,7 @@ func (w *Worker) writeLoop(p *process) {
 }
 
 func (w *Worker) sendMoe(p *process, frame commandFrame) error {
-	return p.moe.invoke(frame.data, p.done, func(rt *moejs.Runtime, value moejs.Value) error {
+	return jsbridge.Invoke(p.moe.loop, p.moe.call, frame.data, p.done, func(rt *moejs.Runtime, value moejs.Value) error {
 		ok, err := rt.Get(value, "ok")
 		if err != nil || !ok.IsBool() {
 			return errors.New("embedded reply must have a boolean ok field")
