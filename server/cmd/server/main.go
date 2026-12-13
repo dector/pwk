@@ -75,6 +75,7 @@ func run() error {
 	defer closeStatus()
 	chat := huddles.RegisterChat(api, store, worker)
 	api.HandleFunc("POST /capabilities/check", chat.CheckCapabilities)
+	api.HandleFunc("GET /models", modelsHandler(worker.ListModels))
 	worker.ObserveFinishedReplies(chat.RecordFinishedReply)
 	worker.ObserveRunErrors(store.RecordRunError)
 	worker.HandleDelegation(chat.Delegate)

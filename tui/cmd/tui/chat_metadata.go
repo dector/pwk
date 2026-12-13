@@ -45,9 +45,10 @@ func (c *chatScreen) configLines() []string {
 	} else if prompt == "" {
 		prompt = "none (no custom prompt)"
 	}
+	_, model, _ := composerModelParts(config)
 	return append(lines,
 		"Mode: "+agentMode,
-		"Model: "+config.Provider+"/"+config.Model,
+		"Model: "+model,
 		"Endpoint: "+config.BaseURL,
 		"Working directory: "+config.CWD,
 		"Tools: "+names(config.Tools),

@@ -73,10 +73,7 @@ func (m model) startupLines(s *screen, width int) []string {
 			tools = coloredNames(config.Tools)
 		}
 		if config.Model != "" {
-			model = plain(config.Model)
-			if config.Provider != "" {
-				model = plain(config.Provider) + "/" + model
-			}
+			_, model, _ = composerModelParts(config)
 			if config.ThinkingLevel != "" {
 				model += quiet(" · ") + paint(plain(config.ThinkingLevel), reasonColor)
 			}

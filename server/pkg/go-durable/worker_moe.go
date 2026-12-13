@@ -41,3 +41,8 @@ func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string, provider 
 	}
 	return newWorker(ctx, dataDir, backend)
 }
+
+// ListModels returns the model IDs advertised by the default provider.
+func (w *Worker) ListModels(ctx context.Context) ([]string, error) {
+	return w.moe.ListModels(ctx)
+}

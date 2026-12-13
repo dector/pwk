@@ -11,7 +11,6 @@ type chatAction struct {
 	label, hotkey, group string
 	italic               bool
 	submenu              *chatPaletteLevel
-	buildSubmenu         func(userConfig) *chatPaletteLevel
 	run                  func(*model) tea.Cmd
 	available            func(*chatScreen) bool // When set, the action requires an open chat.
 	disabled             func(*chatScreen) bool // Keep the action visible but inactive.
@@ -36,7 +35,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Save draft", hotkey: "s", run: stashDraft},
 		{label: "Restore draft", hotkey: "r", run: restoreDraft},
 	}}},
-	{label: "Models", hotkey: "m", group: "INPUT", buildSubmenu: modelsPalette},
+	{label: "Models", hotkey: "m", group: "INPUT", submenu: &chatModelsActions},
 	{label: "Attach", hotkey: "a", group: "INPUT", available: func(c *chatScreen) bool {
 		return !c.timeline && c.queueView == nil
 	}, submenu: &chatPaletteLevel{section: "Attach", items: []chatAction{
@@ -82,28 +81,6 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 	}}},
 }}
 
-func modelsPalette(config userConfig) *chatPaletteLevel {
-	items := []chatAction{
-		{label: "Thinking", hotkey: "t", available: func(c *chatScreen) bool {
-			return len(c.advertisedThinkingLevels()) > 0
-		}, submenu: &chatPaletteLevel{section: "Thinking", itemsForChat: thinkingPaletteItems}},
-		{label: "Default", hotkey: "0", italic: true, run: applyChatSetting("/set default")},
-	}
-	nextHotkey := '1'
-	for _, name := range config.Models {
-		name = strings.TrimSpace(name)
-		if plain(name) == name && len(strings.Fields(name)) == 1 {
-			item := chatAction{label: name, run: applyChatSetting("/set model " + name)}
-			if nextHotkey <= '9' {
-				item.hotkey = string(nextHotkey)
-				nextHotkey++
-			}
-			items = append(items, item)
-		}
-	}
-	return &chatPaletteLevel{section: "Models", items: items}
-}
-
 func (c *chatScreen) advertisedThinkingLevels() []string {
 	if c == nil || !c.ready || c.huddle.Config == nil {
 		return nil
@@ -138,6 +115,8 @@ type chatPalette struct {
 	query     string
 	archiving bool
 	share     *chatShareMenu
+	models    *chatModelCatalog
+	custom    *customModelDialog
 }
 
 func (p *chatPalette) level() *chatPaletteLevel {
@@ -150,6 +129,8 @@ func (p *chatPalette) items() []chatAction {
 	items := level.items
 	if level == &chatExportActions {
 		items = p.share.items()
+	} else if level == &chatModelsActions {
+		items = p.models.items()
 	} else if level.itemsForChat != nil {
 		items = level.itemsForChat(p.chat)
 	}
@@ -184,6 +165,9 @@ func (m *model) updateChatPalette(key tea.KeyPressMsg) tea.Cmd {
 	if c.palette == nil && isMenuKey(key) {
 		c.openChatPalette()
 		return nil
+	}
+	if c.palette != nil && c.palette.custom != nil {
+		return m.updateCustomModel(key)
 	}
 	return m.updatePalette(key, &c.palette)
 }
@@ -286,12 +270,12 @@ func (m *model) selectPaletteAction(palette **chatPalette, item chatAction) tea.
 		return nil
 	}
 	submenu := item.submenu
-	if item.buildSubmenu != nil {
-		submenu = item.buildSubmenu(m.config)
-	}
 	if submenu != nil {
 		p.levels = append(p.levels, submenu)
 		p.resetSelection()
+		if submenu == &chatModelsActions {
+			return m.loadChatModels(p)
+		}
 		if submenu == &chatExportActions {
 			return m.fetchChatShare(p)
 		}
@@ -393,7 +377,7 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	for _, item := range p.items() {
 		v.items = append(v.items, menuItem{
 			label: item.label, hotkey: item.hotkey, group: item.group, italic: item.italic,
-			opensMenu: item.submenu != nil || item.buildSubmenu != nil,
+			opensMenu: item.submenu != nil,
 			disabled:  item.isDisabled(p.chat),
 		})
 	}

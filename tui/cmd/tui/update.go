@@ -411,6 +411,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.openHuddle(msg.huddle)
 		}
+	case chatModelsLoaded:
+		m.updateChatModels(msg)
 	case tea.PasteMsg:
 		if m.rename != nil {
 			if !m.rename.saving {
@@ -427,7 +429,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					q.edit.input.insert(msg.Content)
 				}
 			} else if p := m.chat.palette; p != nil {
-				if p.searching {
+				if p.custom != nil {
+					p.custom.insert(msg.Content)
+				} else if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
 			} else if !m.chat.timeline && !m.chat.vimNormalMode && m.chat.queueView == nil && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
@@ -525,7 +529,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		if m.chat != nil {
 			m.chat.cancelAttentionJump()
-			if m.chat.recentDialog != nil {
+			if m.chat.recentDialog != nil || m.chat.palette != nil && m.chat.palette.custom != nil {
 				return m, nil
 			}
 		}

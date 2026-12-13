@@ -179,6 +179,9 @@ func (m model) finishChatView(s *screen, view tea.View, cursor *tea.Cursor) tea.
 	if m.rename != nil {
 		return m.renderRenameDialog(s, view)
 	}
+	if c.palette != nil && c.palette.custom != nil {
+		return c.palette.custom.render(s, m.height, view)
+	}
 	if q := c.queueView; q != nil && q.edit != nil && q.edit.discard {
 		view.Content = m.renderQueueDiscard(s, view.Content)
 	} else if c.timelineAction != nil {

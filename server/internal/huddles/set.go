@@ -29,7 +29,7 @@ type noticeFrame struct {
 	Persistent bool   `json:"persistent"`
 }
 
-const setUsage = "Usage: /set model <model>; /set default; /set reason <off|minimal|low|medium|high|xhigh|max>; /set mod <model> <reason>"
+const setUsage = "Usage: /set model <model>; /set model-id <exact-id>; /set default; /set reason <off|minimal|low|medium|high|xhigh|max>; /set mod <model> <reason>"
 
 const invalidSettingsModel = "model must be 1–512 bytes without control characters"
 
@@ -70,6 +70,8 @@ func parseSettings(content string, old durable.Config) (durable.Config, bool, er
 	switch {
 	case len(fields) == 3 && fields[1] == "model":
 		next.Model = normalizeModelID(fields[2])
+	case len(fields) == 3 && fields[1] == "model-id":
+		next.Model = fields[2]
 	case len(fields) == 3 && fields[1] == "reason":
 		next.ThinkingLevel = fields[2]
 	case len(fields) == 4 && fields[1] == "mod":
@@ -80,7 +82,7 @@ func parseSettings(content string, old durable.Config) (durable.Config, bool, er
 	if !validSettingsModel(next.Model) {
 		return old, false, &durable.Error{Code: "configuration", Message: invalidSettingsModel}
 	}
-	if fields[1] != "model" && !validThinkingLevel(next.ThinkingLevel) {
+	if (fields[1] == "reason" || fields[1] == "mod") && !validThinkingLevel(next.ThinkingLevel) {
 		return invalid()
 	}
 	return next, false, nil
