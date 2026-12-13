@@ -36,38 +36,21 @@ jobs:
           GOOS: linux
           GOARCH: amd64
         run: |
-          bash server/build-release.sh
+          bash server/build-release.sh --moejs
+          bash server/build-release.sh --bun
           go -C tui build -trimpath -tags feat.gitloom -o ../dist/pwk-linux-amd64 ./cmd/tui
 
-      - name: Smoke-test standalone server
-        shell: bash
+      - name: Test server parity with the release guest and test TUI
+        env:
+          CGO_ENABLED: '0'
+          PWK_MOEJS_TEST_TOOLS: '1'
         run: |
-          scratch=$(mktemp -d)
-          cleanup() {
-            if [[ -n ${pid:-} ]]; then
-              kill "$pid" 2>/dev/null || true
-              wait "$pid" || true
-            fi
-            cat "$scratch/server.log"
-            rm -rf "$scratch"
-          }
-          trap cleanup EXIT
-          cp dist/pwkd-linux-amd64 "$scratch/pwkd"
-          cd "$scratch"
-          mkdir runtime
-          port=21079
-          env -i HOME="$scratch" PATH=/nonexistent PORT="$port" \
-            PWK_WORKER_RUNTIME_DIR="$scratch/runtime" ./pwkd >server.log 2>&1 &
-          pid=$!
-          url="http://127.0.0.1:$port"
-          curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 --max-time 2 "$url/health"
-          # Creating a huddle starts the worker; /health alone does not.
-          jq -n --arg cwd "$scratch" '{cwd: $cwd}' | curl --silent --show-error --fail-with-body --max-time 15 \
-            -H 'PWK-Protocol-Version: 1' -H 'Content-Type: application/json' --data-binary @- "$url/huddles"
-          kill -TERM "$pid"
-          wait "$pid"
-          unset pid
-          rmdir runtime
+          export PWK_MOEJS_TEST_BUNDLE="$PWD/server/cmd/server/moejs-bin/guest.js"
+          go -C server test -count=1 -tags 'embedded_moejs purego' ./...
+          go -C tui test -count=1 -tags feat.gitloom ./...
+
+      - name: Smoke-test standalone servers and offline rollback
+        run: bun --no-env-file scripts/smoke-rollback.ts
 
       - name: Publish latest prerelease
         shell: bash
@@ -75,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
-          assets=(pwk-linux-amd64 pwkd-linux-amd64)
+          assets=(pwk-linux-amd64 pwkd-linux-amd64 pwkd-bun-linux-amd64)
 
           # A queued or rerun workflow may no longer be building the tip.
           trunk_tip=$(gh api "$repo/git/ref/heads/trunk" --jq .object.sha)

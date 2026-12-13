@@ -70,15 +70,25 @@ type reply struct {
 
 	Transcript *[]TranscriptEntry `json:"transcript"`
 }
+type commandFrame struct {
+	data          []byte
+	providerBases []string // authorized by the Go caller, never read from guest frames
+}
+
 type process struct {
 	cmd         *exec.Cmd
+	moe         *moeProcess
 	input       io.WriteCloser
-	writes      chan []byte
+	writes      chan commandFrame
 	done        chan struct{}
 	pending     map[string]chan reply
 	active      map[string]*activation
 	delegations map[string]context.CancelFunc
 	live        map[string]bool // Includes huddles recovered by project-wide scheduling.
+}
+
+func newProcess() *process {
+	return &process{writes: make(chan commandFrame, 128), done: make(chan struct{}), pending: make(map[string]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
 }
 
 // Called with mu held; preparing and starting the child uses only local resources.
@@ -93,6 +103,9 @@ func (w *Worker) startLocked() (*process, error) {
 		default:
 			return w.process, nil
 		}
+	}
+	if w.moe != nil {
+		return w.startMoeLocked()
 	}
 	cmd, err := w.workerCommandLocked()
 	if err != nil {
@@ -120,7 +133,8 @@ func (w *Worker) startLocked() (*process, error) {
 		}
 		return nil, fmt.Errorf("start worker: %w", err)
 	}
-	p := &process{cmd: cmd, input: input, writes: make(chan []byte, 128), done: make(chan struct{}), pending: make(map[string]chan reply), delegations: make(map[string]context.CancelFunc), active: make(map[string]*activation), live: make(map[string]bool)}
+	p := newProcess()
+	p.cmd, p.input = cmd, input
 	w.process = p
 	go w.writeLoop(p)
 	go func() {
@@ -183,8 +197,15 @@ func (w *Worker) writeLoop(p *process) {
 		select {
 		case <-p.done:
 			return
-		case data := <-p.writes:
-			if _, err := p.input.Write(data); err != nil {
+		case frame := <-p.writes:
+			var err error
+			if p.moe != nil {
+				w.moe.registerProviders(frame.providerBases)
+				err = p.moe.send(p.done, frame.data)
+			} else {
+				_, err = p.input.Write(frame.data)
+			}
+			if err != nil {
 				w.fail(p, err)
 				return
 			}
@@ -293,8 +314,12 @@ func (w *Worker) fail(p *process, err error) {
 		w.publishLocked(s, state)
 	}
 	w.mu.Unlock()
-	_ = p.input.Close()
-	_ = p.cmd.Process.Kill()
+	if p.moe != nil {
+		p.moe.stopNow()
+	} else {
+		_ = p.input.Close()
+		_ = p.cmd.Process.Kill()
+	}
 }
 func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error) {
 	w.mu.Lock()
@@ -321,9 +346,32 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 	if len(data) > 8<<20 {
 		return reply{}, &Error{"configuration", "worker command exceeds the 8 MiB protocol limit"}
 	}
-	data = append(data, '\n')
+	frame := commandFrame{data: append(data, '\n')}
+	if p.moe != nil {
+		// The server supplies configs from its own defaults or huddle store;
+		// neither HTTP nor WebSocket clients can set base_url. Recovery IDs
+		// from the guest are resolved against that store by Go.
+		addBase := func(config Config) error {
+			base, err := parseMoeBase(config.BaseURL)
+			if err != nil {
+				return &Error{"configuration", err.Error()}
+			}
+			frame.providerBases = append(frame.providerBases, base.String())
+			return nil
+		}
+		if c.Config != nil {
+			if err := addBase(*c.Config); err != nil {
+				return reply{}, err
+			}
+		}
+		for _, config := range c.RecoveryConfigs {
+			if err := addBase(config); err != nil {
+				return reply{}, err
+			}
+		}
+	}
 	select {
-	case p.writes <- data:
+	case p.writes <- frame:
 	case <-p.done:
 		return reply{}, &Error{"worker_unavailable", "worker unavailable"}
 	case <-ctx.Done():
@@ -338,6 +386,11 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 			}
 			return r, &Error{code, r.Error}
 		}
+		if p.moe != nil && c.Method == "preview" && r.Config != nil {
+			// Preview configs may be persisted and sent back to Go as trusted
+			// inputs. Do not let a guest reply choose a new endpoint that way.
+			r.Config.BaseURL = w.moe.defaultBase
+		}
 		return r, nil
 	case <-ctx.Done():
 		return reply{}, ctx.Err()
@@ -349,7 +402,11 @@ func (w *Worker) Kill() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if p := w.process; p != nil {
-		_ = p.cmd.Process.Kill()
+		if p.moe != nil {
+			p.moe.stopNow()
+		} else {
+			_ = p.cmd.Process.Kill()
+		}
 	}
 }
 
@@ -370,9 +427,15 @@ func (w *Worker) Close() error {
 	w.mu.Unlock()
 	// EOF lets the worker dispose huddles before the context kills it.
 	if p != nil {
-		_ = p.input.Close()
+		done := p.done
+		if p.moe != nil {
+			p.moe.closeGuest()
+			done = p.moe.stopped
+		} else {
+			_ = p.input.Close()
+		}
 		select {
-		case <-p.done:
+		case <-done:
 		case <-time.After(2 * time.Second):
 			w.fail(p, errors.New("engine shutdown"))
 		}

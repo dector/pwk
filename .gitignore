@@ -8,3 +8,4 @@ node_modules/
 /bin/
 /dist/
 /server/cmd/server/worker-bin/
+/server/cmd/server/moejs-bin/guest.js

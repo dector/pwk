@@ -6,7 +6,8 @@ import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createReadTool, createBashTool, createEditTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { autoSendQueuedPrompt, executePromptQueue } from "./prompt-queue-command.ts";
-import { readQueueCounts, type QueueSummary } from "./prompt-queue.ts";
+import { readBunQueueCounts } from "./prompt-queue-bun.ts";
+import type { QueueSummary } from "./prompt-queue.ts";
 import { discoverWorkerProvider, defaultModelConfig, ProviderConfigurationError, type ProviderObservers } from "./provider.ts";
 import { historyPreviewWithMessagePresence, sharedTranscript } from "./history.ts";
 import { submitWithTone, ToneDoc } from "./tone.ts";
@@ -258,7 +259,7 @@ async function execute(command: Command): Promise<void> {
       const queueCounts: Record<string, number> = Object.create(null);
       for (const [key, ids] of Object.entries(command.queueProjects!)) {
         const path = join(workspaceDirectory("", key), "agent.sqlite");
-        for (const { uid, count } of await readQueueCounts(path, ids)) queueCounts[uid] = count;
+        for (const { uid, count } of await readBunQueueCounts(path, ids)) queueCounts[uid] = count;
       }
       await emit({ id: command.id, ok: true, queueCounts });
       return;

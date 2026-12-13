@@ -1,14 +1,22 @@
 import type { Context } from "@earendil-works/chord/context";
-import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
-import type { PromptQueue } from "./prompt-queue.ts";
-import { CommandError, workspaceKey, type Command } from "./protocol.ts";
-import type { Huddle } from "./workspace.ts";
+import { ConversationBusy, LiveDoc, type Conversation } from "@earendil-works/pi-durable";
+import type { PromptQueue, QueueSummary } from "./prompt-queue.ts";
+import { CommandError, workspaceKey, type Command, type Config } from "./protocol.ts";
 
-type QueueReply = (payload:
-  | { queue: Awaited<ReturnType<PromptQueue["summary"]>>; submissionId?: string }
+// Both workers keep this state on the huddle, not on the shared workspace.
+export type PromptQueueHuddle = {
+  config: Config;
+  workspace: { promptQueue?: PromptQueue };
+  conversation: Pick<Conversation, "id" | "submit" | "commit" | "admit">;
+  autoSendInterrupted?: boolean;
+};
+
+export type PromptQueueReply =
+  | { queue: QueueSummary; submissionId?: string }
   | { queuePreviews: Awaited<ReturnType<PromptQueue["previews"]>> }
-  | { queueItem: { content: string; version: number } }
-) => Promise<void>;
+  | { queueItem: { content: string; version: number } };
+
+type QueueReply = (payload: PromptQueueReply) => Promise<void>;
 
 function queueItemError(code: "not_found" | "queue_conflict" | "busy"): CommandError {
   return new CommandError(code, {
@@ -18,7 +26,7 @@ function queueItemError(code: "not_found" | "queue_conflict" | "busy"): CommandE
   }[code]);
 }
 
-async function useQueueItem(command: Command, huddle: Huddle, queue: PromptQueue, id: string, context: Context, reply: QueueReply): Promise<void> {
+async function useQueueItem(command: Command, huddle: PromptQueueHuddle, queue: PromptQueue, id: string, context: Context, reply: QueueReply): Promise<void> {
   const uid = command.huddleId;
   if (command.queueRecall) {
     const result = await queue.recall(uid, id, command.queueVersion!, command.requestId!);
@@ -40,7 +48,7 @@ async function useQueueItem(command: Command, huddle: Huddle, queue: PromptQueue
   }
 }
 
-export async function executePromptQueue(command: Command, huddle: Huddle | undefined, context: Context, reply: QueueReply): Promise<void> {
+export async function executePromptQueue(command: Command, huddle: PromptQueueHuddle | undefined, context: Context, reply: QueueReply): Promise<void> {
   const queue = huddle?.workspace.promptQueue;
   if (!queue || workspaceKey(huddle.config) !== command.workspaceKey) {
     throw new CommandError("not_active", "Activate the project huddle first");
@@ -67,7 +75,7 @@ export async function executePromptQueue(command: Command, huddle: Huddle | unde
 }
 
 async function submitQueuedPrompt(
-  huddle: Huddle, queue: PromptQueue, uid: string, id: string,
+  huddle: PromptQueueHuddle, queue: PromptQueue, uid: string, id: string,
   item: { content: string; submissionId: string | null }, context: Context,
   mode: "manual" | "auto" | "new-auto" = "manual",
 ): Promise<string | undefined> {
@@ -99,7 +107,7 @@ async function submitQueuedPrompt(
 
 // Called on the huddle's command lane, so sends, edits, recalls and interrupts
 // cannot race the selection and admission of the next eligible item.
-export async function autoSendQueuedPrompt(uid: string, huddle: Huddle, context: Context, newlyQueued = false) {
+export async function autoSendQueuedPrompt(uid: string, huddle: PromptQueueHuddle, context: Context, newlyQueued = false) {
   const queue = huddle.workspace.promptQueue;
   if (!queue || (!newlyQueued && huddle.autoSendInterrupted)) return;
   const next = await queue.nextAutoSend(uid);

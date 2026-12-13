@@ -21,7 +21,7 @@ type huddleState struct {
 	listeners     map[*listener]bool
 }
 
-// Worker owns one lazy, multiplexed Bun child.
+// Worker owns one lazy engine and multiplexes its huddles.
 type Worker struct {
 	mu                 sync.Mutex
 	ctx                context.Context
@@ -31,6 +31,7 @@ type Worker struct {
 	runtimeRoot        string
 	runtimeDir         string
 	process            *process
+	moe                *moeBackend
 	huddles            map[string]*huddleState
 	next               uint64
 	closed             bool

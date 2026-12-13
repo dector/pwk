@@ -309,6 +309,13 @@ func loadClientConfig() (string, userConfig, *pwkapi.Client, error) {
 	if err != nil {
 		return "", userConfig{}, nil, err
 	}
+	switch preset := os.Getenv("PWK_DEFAULT_PRESET"); preset {
+	case "":
+	case "bare", "basic":
+		config.DefaultPreset = preset
+	default:
+		return "", userConfig{}, nil, fmt.Errorf("PWK_DEFAULT_PRESET must be bare or basic")
+	}
 	return serverURL, config, client, nil
 }
 

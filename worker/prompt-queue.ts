@@ -1,32 +1,21 @@
-import { Database } from "bun:sqlite";
-import { stat } from "node:fs/promises";
 import type { SqliteDatabase, SqliteExecutor } from "@earendil-works/pi-durable/storage/sqlite";
 
 export type QueueSummary = { count: number; autoAdvance: boolean; autoSendCount: number };
 
 type QueueItem = { content: string; version: number; sending: number; submissionId: string | null; recallRequestId: string | null };
 
-// Browse inactive projects without opening a harness or migrating their queue table.
-export async function readQueueCounts(path: string, huddleIds: string[]) {
-  try { await stat(path); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-  const db = new Database(path, { readonly: true });
-  try {
-    const columns = db.query<{ name: string }, []>("PRAGMA table_info(pwk_queued_prompts)").all();
-    if (!columns.length) return [];
-    const pending = ["submission_id", "recall_request_id"]
-      .filter((name) => columns.some((column) => column.name === name))
-      .map((name) => ` AND ${name} IS NULL`).join("");
-    return db.query<{ uid: string; count: number }, [string]>(`
-      SELECT huddle_id AS uid, count(*) AS count FROM pwk_queued_prompts
-      WHERE huddle_id IN (SELECT value FROM json_each(?))${pending} GROUP BY huddle_id
-    `).all(JSON.stringify(huddleIds));
-  } finally {
-    db.close();
-  }
+// No initialization or migrations. The caller owns the connection and should
+// open it read-only when browsing an inactive workspace.
+export async function readQueueCounts(db: Pick<SqliteExecutor, "all">, huddleIds: readonly string[]) {
+  const columns = await db.all<{ name: string }>("PRAGMA table_info(pwk_queued_prompts)");
+  if (!columns.length) return [];
+  const pending = ["submission_id", "recall_request_id"]
+    .filter((name) => columns.some((column) => column.name === name))
+    .map((name) => ` AND ${name} IS NULL`).join("");
+  return db.all<{ uid: string; count: number }>(`
+    SELECT huddle_id AS uid, count(*) AS count FROM pwk_queued_prompts
+    WHERE huddle_id IN (SELECT value FROM json_each(?))${pending} GROUP BY huddle_id
+  `, JSON.stringify(huddleIds));
 }
 
 export class PromptQueue {

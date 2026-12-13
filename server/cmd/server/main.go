@@ -14,7 +14,12 @@ import (
 	"time"
 
 	"github.com/dector/pwk/server/internal/huddles"
+	"github.com/dector/pwk/server/pkg/pidur"
+	"github.com/joho/godotenv"
 )
+
+// The explicit Bun rollback build overrides this with -ldflags -X.
+var defaultServerEngine = "moejs"
 
 func main() {
 	if err := run(); err != nil {
@@ -40,6 +45,16 @@ func run() error {
 	defer close(finished)
 	ctx := context.Background()
 
+	backend := os.Getenv("PWK_ENGINE")
+	if backend == "" {
+		backend = defaultServerEngine
+	}
+	if backend != "bun" && backend != "moejs" {
+		return fmt.Errorf("unknown PWK_ENGINE %q (expected bun or moejs)", backend)
+	}
+	if backend == "bun" && embedsMoeJS {
+		return errors.New("this pwkd embeds moejs only; use pwkd-bun-linux-amd64 for Bun rollback")
+	}
 	databasePath := os.Getenv("DATABASE_PATH")
 	if databasePath == "" {
 		databasePath = "pwk.db"
@@ -50,7 +65,20 @@ func run() error {
 	}
 	defer store.Close()
 
-	worker, err := newServerWorker(ctx)
+	var worker *pidur.Worker
+	switch backend {
+	case "moejs":
+		if err := loadMoeProviderEnv(os.Getenv("PWK_MOEJS_ENV_FILE")); err != nil {
+			return err
+		}
+		dataDir := os.Getenv("ENGINE_DATA_DIR")
+		if dataDir == "" {
+			dataDir = ".pwk/engine"
+		}
+		worker, err = newServerMoeWorker(ctx, dataDir)
+	case "bun":
+		worker, err = newServerWorker(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -91,7 +119,7 @@ func run() error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.Info("starting server", "addr", server.Addr)
+		slog.Info("starting server", "addr", server.Addr, "engine", backend)
 		serveErr <- server.ListenAndServe()
 	}()
 
@@ -147,4 +175,30 @@ func run() error {
 	chat.Close()
 	closeWorker()
 	return <-shutdownErr
+}
+
+// Import only provider settings. Explicit environment variables take precedence.
+func loadMoeProviderEnv(path string) error {
+	if path == "" {
+		return nil
+	}
+	values, err := godotenv.Read(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	// A dotenv parse error can contain a line with a secret.
+	if err != nil {
+		return errors.New("could not read provider settings from PWK_MOEJS_ENV_FILE")
+	}
+	for _, key := range []string{"PWK_MODEL", "PWK_PROVIDER_BASE_URL", "PWK_PROVIDER_API_KEY"} {
+		if _, ok := os.LookupEnv(key); ok {
+			continue
+		}
+		if value, ok := values[key]; ok {
+			if err := os.Setenv(key, value); err != nil {
+				return fmt.Errorf("invalid %s in PWK_MOEJS_ENV_FILE", key)
+			}
+		}
+	}
+	return nil
 }

@@ -108,7 +108,7 @@ export function retryModelStream(
           await sleep(delay, signal).catch((error) => {
             if (!signal.aborted) throw error;
           });
-        } else await Bun.sleep(delay);
+        } else await new Promise<void>((resolve) => setTimeout(resolve, delay));
         if (signal?.aborted) {
           const { errorMessage: _, ...aborted } = result;
           output.push({ type: "error", reason: "aborted", error: { ...aborted, stopReason: "aborted" } });

@@ -3,13 +3,23 @@ vars {
 }
 
 task server {
-    description "Run the server"
-    cmd "cd server && go run ./cmd/server"
+    description "Bundle the moejs guest and run the server with standard storage"
+    cmd "if [ \"${PWK_ENGINE:-moejs}\" = moejs ]; then bash server/bundle-moejs.sh .pwk/moejs-source/guest.js || exit; fi; cd server && PWK_MOEJS_ENV_FILE=\"${PWK_MOEJS_ENV_FILE-../worker/.env}\" PWK_MOEJS_BUNDLE=../.pwk/moejs-source/guest.js go run -tags purego ./cmd/server"
+}
+
+task server:bun {
+    description "Run the Bun fallback with standard storage"
+    cmd "cd server && PWK_ENGINE=bun go run ./cmd/server"
 }
 
 task ui {
     description "Run the terminal UI with all features"
     cmd "cd tui && go run -tags %%feature-tags%% ./cmd/tui"
+}
+
+task ui:2 {
+    description "Run the terminal UI against the experimental moejs server on port 10790"
+    cmd "cd tui && SERVER_URL=http://127.0.0.1:10790 PWK_DEFAULT_PRESET=bare go run -tags %%feature-tags%% ./cmd/tui"
 }
 
 task build {
@@ -25,4 +35,14 @@ task build:ext {
 task ui:install {
     description "Install the terminal UI with all features"
     cmd "cd tui && mkdir -p ~/.local/bin && go build -tags %%feature-tags%% -o ~/.local/bin/pwk ./cmd/tui"
+}
+
+task server:2 {
+    description "Run the experimental moejs server on port 10790 (isolated data; bare chat)"
+    cmd "mkdir -p .pwk/moejs && cd worker && bun --no-env-file build moejs/index.js --target=browser --outfile=../.pwk/moejs/guest.js --external 'node:*' && cd ../server && PWK_ENGINE=moejs PWK_MOEJS_ENV_FILE=../worker/.env PWK_MOEJS_BUNDLE=../.pwk/moejs/guest.js ENGINE_DATA_DIR=../.pwk/moejs/engine DATABASE_PATH=../.pwk/moejs/pwk.db HOST=127.0.0.1 PORT=10790 go run -tags purego ./cmd/server"
+}
+
+task next {
+    description "Start server:2 and run ui:2 when the server is ready"
+    cmd "python3 scripts/next.py"
 }
