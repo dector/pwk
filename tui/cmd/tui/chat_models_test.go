@@ -29,7 +29,7 @@ func TestChatModelCatalog(t *testing.T) {
 	pressChatKeys(t, m, tea.KeyPressMsg{Code: tea.KeyUp}) // Custom model, before the catalog arrives.
 	m.Update(load())
 	items := c.palette.items()
-	want := []string{"Default", "pwk/favorite", "pwk/sol-6.2+auto", "other", "Custom model…"}
+	want := []string{"Default", "favorite", "sol-6.2+auto", "other", "Custom model…"}
 	if len(items) != len(want) || c.palette.index != len(want)-1 {
 		t.Fatalf("unexpected items or selection after discovery: %+v, index %d", items, c.palette.index)
 	}

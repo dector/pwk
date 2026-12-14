@@ -80,14 +80,18 @@ func (catalog *chatModelCatalog) items() []chatAction {
 	}
 	seen := make(map[string]bool)
 	nextHotkey := '1'
-	add := func(label, id string, exact bool) {
-		if !validModelName(label) || seen[id] {
+	add := func(name, id string, exact bool) {
+		if !validModelName(name) || seen[id] {
 			return
 		}
 		seen[id] = true
-		command := "/set model " + label
+		command := "/set model " + name
 		if exact {
 			command = exactModelCommand(id)
+		}
+		label := strings.TrimPrefix(name, "pwk/")
+		if label == "" {
+			label = name
 		}
 		item := chatAction{label: label, run: applyChatSetting(command)}
 		if nextHotkey <= '9' {
