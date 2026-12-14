@@ -75,7 +75,7 @@ still works before start.
 ## Read-only discovery tools
 
 Use `/t +grep`, `/t +find`, or `/t +ls` to opt in.
-The Basic preset is unchanged. `grep` searches file contents and
+These tools are not in Basic. `grep` searches file contents and
 returns paths and line numbers. `find` matches file globs, includes dotfiles,
 and reads `.gitignore`, `.ignore`, and `.rgignore` rules in the search tree and
 its ancestors. It does not read Git's global excludes or `.git/info/exclude`.
@@ -104,11 +104,11 @@ hidden from the model. If permissions change, toggle the tool off and back on
 to refresh discovery. Ruta checks access again on every call. Only public web
 content is supported; PWK sends the query or URL to Ruta, not to the target site.
 
-## Codemode (opt-in)
+## Codemode
 
-Use `/t +codemode` to opt in and `/t -codemode` to turn it off. Enable the
-tools you want scripts to call separately, for example `/t +read`. Bare and Basic
-are unchanged. To try it, ask: “Use Codemode to read a file in this directory
+Basic includes Codemode; Bare does not. Use `/t +codemode` to enable it
+manually or `/t -codemode` to turn it off. Scripts can only call enabled
+tools, so enable any additional tools separately. To try it, ask: “Use Codemode to read a file in this directory
 and return only its first line.”
 
 Scripts run in a separate JavaScript runtime with time and memory limits and
@@ -156,8 +156,8 @@ keep their existing behavior.
 
 New TUI huddles start in **Bare**: the default model, reasoning off, no tools,
 and no `AGENTS.md` discovery. While in preview, press **Ctrl+P** to switch to
-**Basic**: `read`, `bash`, `edit`, and `write` tools, normal mode, model `sol`,
-and medium reasoning. Press it again to return to Bare. The preview shows the
+**Basic**: `read`, `bash`, `edit`, `write`, and `codemode` tools, normal mode,
+model `sol`, and medium reasoning. Press it again to return to Bare. The preview shows the
 confirmed preset and its settings; switching doesn't send a chat message or
 start the huddle.
 

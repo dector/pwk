@@ -420,7 +420,7 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 	} else if c.pending.Type == "add_tool" {
 		c.notice = "Tool enabled: " + c.pending.Tool
 	} else if c.pending.Type == "add_basic" {
-		c.notice = "Basic tools enabled: read, bash, edit, write"
+		c.notice = "Basic tools enabled: read, bash, edit, write, codemode"
 	} else if c.pending.Type == "toggle_preset" {
 		c.notice = ""
 	}

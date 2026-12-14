@@ -65,7 +65,7 @@ func TestTogglePreviewPreset(t *testing.T) {
 	}
 	basic := bare
 	basic.Mode, basic.Model, basic.ThinkingLevel = "normal", "sol-6.2+auto", "medium"
-	basic.Tools = []string{"read", "bash", "edit", "write"}
+	basic.Tools = []string{"read", "bash", "edit", "write", "codemode"}
 	assertPreset := func(saved Huddle, label string, config durable.Config) {
 		t.Helper()
 		if !reflect.DeepEqual(*saved.Config, config) || previewPreset(saved) != label || saved.Lifecycle != "created" {

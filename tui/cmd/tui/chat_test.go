@@ -514,10 +514,10 @@ func TestPreviewPresetShortcut(t *testing.T) {
 	m.updateSocket(writeResult{})
 	m.updateSocket(socketEvent{event: serverEvent{Type: "ack", RequestID: c.pending.RequestID}})
 	next := c.huddle
-	next.Config = &huddleConfig{Mode: "normal", Model: "sol", Tools: []string{"read", "bash", "edit", "write"}, ThinkingLevel: "medium"}
+	next.Config = &huddleConfig{Mode: "normal", Model: "sol", Tools: []string{"read", "bash", "edit", "write", "codemode"}, ThinkingLevel: "medium"}
 	m.updateSocket(socketEvent{event: serverEvent{Type: "huddle", Huddle: next.wireHuddle}})
 	view := m.chatView().Content
-	for _, want := range []string{"Model:      sol · medium", "Tools:      read, bash, edit, write"} {
+	for _, want := range []string{"Model:      sol · medium", "Tools:      read, bash, edit, write, codemode"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("preview missing %q", want)
 		}

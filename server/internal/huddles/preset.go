@@ -12,7 +12,7 @@ const (
 	basicReasoning = "medium"
 )
 
-var basicTools = []string{"read", "bash", "edit", "write"}
+var basicTools = []string{"read", "bash", "edit", "write", "codemode"}
 
 func isBasic(config durable.Config) bool {
 	if config.Mode != "normal" || config.Model != basicModel || config.ThinkingLevel != basicReasoning || len(config.Tools) != len(basicTools) {
