@@ -140,7 +140,7 @@ func (s *screen) numberMessage(lines []string, number, width int, numberStyle an
 		return lines
 	}
 	if s.styled {
-		prefix = numberStyle.Styled(prefix)
+		prefix = numberStyle.Styled(strings.TrimSuffix(prefix, " ")) + " "
 	}
 	// Glamour pads some lines. Don't wrap that padding onto a new row.
 	first := prefix + lines[0]
@@ -207,9 +207,9 @@ func (s *screen) userMessageLines(text string, number, width int, numberStyle an
 			}
 			wrapped = ansi.Truncate(wrapped, inner, "…")
 			if i == 0 && j == 0 && s.styled && numberPrefix != "" {
-				// Restore only the foreground so the block keeps its background.
-				wrapped = numberStyle.String() + numberPrefix +
-					ansi.NewStyle().ForegroundColor(userMessageForeground).String() + strings.TrimPrefix(wrapped, numberPrefix)
+				// Restore the block style after the label, which can have its own background.
+				wrapped = numberStyle.String() + strings.TrimSuffix(numberPrefix, " ") +
+					userMessageStyle.String() + " " + strings.TrimPrefix(wrapped, numberPrefix)
 			}
 			appendRow(wrapped)
 		}

@@ -10,6 +10,10 @@ import (
 )
 
 var timelineNumberStyle = ansi.NewStyle().ForegroundColor(composerGold)
+var timelineMarkBackground = ansi.RGBColor{R: 47, G: 62, B: 92}
+var timelineMarkedStyle = ansi.NewStyle().BackgroundColor(timelineMarkBackground).
+	ForegroundColor(ansi.RGBColor{R: 215, G: 225, B: 245})
+var timelineFocusedMarkedStyle = ansi.NewStyle().BackgroundColor(timelineMarkBackground).ForegroundColor(composerGold)
 
 const timelineCopyNoticeDuration = 2 * time.Second
 
@@ -21,6 +25,7 @@ func openTimeline(m *model) tea.Cmd {
 	c.closeQueue()
 	if !c.timeline {
 		c.timeline, c.timelineSelection, c.timelineScroll = true, 0, 0
+		c.timelineMarked = nil
 	}
 	return nil
 }
@@ -34,13 +39,15 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 			case "esc":
 				c.timelineAction = nil
 			case "y":
-				text := c.timelineAction.Content
-				c.timelineAction = nil
-				deadline := time.Now().Add(timelineCopyNoticeDuration)
-				c.timelineCopiedUntil = deadline
-				return tea.Batch(tea.SetClipboard(text), tea.Tick(time.Until(deadline), func(time.Time) tea.Msg {
-					return timelineCopyExpired{deadline}
-				}))
+				return c.copyTimelineText(c.timelineAction.Content)
+			case "Y", "shift+y", "shift+Y":
+				var texts []string
+				for message := range c.timelineMarkedMessages {
+					texts = append(texts, message.Content)
+				}
+				if len(texts) > 1 {
+					return c.copyTimelineText(strings.Join(texts, "\n\n"))
+				}
 			case "f":
 				return m.startFork()
 			}
@@ -52,10 +59,11 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		if !key.IsRepeat {
 			c.timeline = false
+			c.timelineMarked = nil
 		}
 		return nil
-	case "enter":
-		if key.IsRepeat || c.forking != nil {
+	case "enter", "space":
+		if key.IsRepeat || (pressed == "enter" && c.forking != nil) {
 			return nil
 		}
 	case "up":
@@ -85,7 +93,7 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	}
 	c.markdown.prepare(width, terminalStylesEnabled(), len(c.state.Messages))
 	count := c.timelineMessageCount()
-	if pressed == "enter" {
+	if pressed == "enter" || pressed == "space" {
 		selected := c.timelineSelected(count)
 		for i, message := range c.state.Messages {
 			if !c.timelineMessage(i, message) {
@@ -93,7 +101,16 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 			}
 			selected--
 			if selected == 0 {
-				c.timelineAction = &message
+				if pressed == "enter" {
+					c.timelineAction = &message
+				} else if c.timelineIsMarked(i, message) {
+					delete(c.timelineMarked, i)
+				} else {
+					if c.timelineMarked == nil {
+						c.timelineMarked = make(map[int]followAnchor)
+					}
+					c.timelineMarked[i] = followAnchor{message.ID, message.Timestamp}
+				}
 				break
 			}
 		}
@@ -107,6 +124,36 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 		c.timelineSelection, c.timelineScroll = selected, 0
 	}
 	return nil
+}
+
+func (c *chatScreen) copyTimelineText(text string) tea.Cmd {
+	c.timelineAction = nil
+	deadline := time.Now().Add(timelineCopyNoticeDuration)
+	c.timelineCopiedUntil = deadline
+	return tea.Batch(tea.SetClipboard(text), tea.Tick(time.Until(deadline), func(time.Time) tea.Msg {
+		return timelineCopyExpired{deadline}
+	}))
+}
+
+func (c *chatScreen) timelineIsMarked(index int, message chatMessage) bool {
+	mark, ok := c.timelineMarked[index]
+	if !ok || mark.timestamp != message.Timestamp {
+		return false
+	}
+	// A streaming reply keeps its timestamp when its temporary ID is replaced.
+	return mark.id == message.ID || mark.timestamp != 0 && message.Role == "assistant" &&
+		strings.HasPrefix(mark.id, "stream:") && !strings.HasPrefix(message.ID, "stream:")
+}
+
+func (c *chatScreen) timelineMarkedMessages(yield func(chatMessage) bool) {
+	if len(c.timelineMarked) == 0 {
+		return
+	}
+	for i, message := range c.state.Messages {
+		if c.timelineIsMarked(i, message) && c.timelineMessage(i, message) && !yield(message) {
+			return
+		}
+	}
 }
 
 func (c *chatScreen) timelineSelected(count int) int {
@@ -158,7 +205,18 @@ func (m model) renderTimelineDialog(s *screen, background string) string {
 		rows = append(rows, text)
 	}
 	canFork := m.chat.canForkTimelineMessage()
+	marked := 0
+	for range m.chat.timelineMarkedMessages {
+		marked++
+		if marked == 2 {
+			break
+		}
+	}
+	canCopyAll := marked > 1
 	actions := 1
+	if canCopyAll {
+		actions++
+	}
 	if canFork {
 		actions++
 	}
@@ -166,7 +224,12 @@ func (m model) renderTimelineDialog(s *screen, background string) string {
 		row(s.bold("Message actions"), "")
 	}
 	row("Copy", "y")
-	if canFork && capacity >= 2 {
+	nextAction := 2
+	if canCopyAll && capacity >= nextAction {
+		row("Copy All", "Y")
+		nextAction++
+	}
+	if canFork && capacity >= nextAction {
 		if m.chat.forking != nil {
 			row("Forking…", "")
 		} else {

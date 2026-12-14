@@ -47,8 +47,9 @@ type chatScreen struct {
 	jumpToLatest      bool
 	jumpToEntry       string // Durable entry ID to reveal after opening a fork's parent.
 	timeline          bool
-	timelineSelection int // One-based message number; zero follows the latest.
-	timelineScroll    int // Line offset from the selected message’s default view.
+	timelineSelection int                  // One-based message number; zero follows the latest.
+	timelineScroll    int                  // Line offset from the selected message’s default view.
+	timelineMarked    map[int]followAnchor // Marks by transcript index, independent of the focused number.
 	timelineAction    *chatMessage
 	forking           *forkRequest
 	forkRetries       map[string]string

@@ -41,9 +41,9 @@ type transcriptMessageRows struct {
 }
 
 type transcriptMessageKey struct {
-	role, content string
-	number        int
-	selected      bool
+	role, content   string
+	number          int
+	focused, marked bool
 }
 
 type transcriptToolKey struct {
@@ -284,11 +284,19 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 		case message.Role == "user" || len(reply) > 0:
 			flushTimelineTools()
 			messageNumber++
-			key := transcriptMessageKey{message.Role, message.Content, messageNumber, messageNumber == selected}
+			key := transcriptMessageKey{
+				role: message.Role, content: message.Content, number: messageNumber,
+				focused: messageNumber == selected, marked: c.timeline && c.timelineIsMarked(index, message),
+			}
 			rows := cached.body.render(key, func() []string {
 				style := messageNumberStyle
-				if key.selected {
+				switch {
+				case key.focused && key.marked:
+					style = timelineFocusedMarkedStyle
+				case key.focused:
 					style = timelineNumberStyle
+				case key.marked:
+					style = timelineMarkedStyle
 				}
 				if message.Role == "user" {
 					return s.userMessageLines(message.Content, messageNumber, mainWidth, style)
