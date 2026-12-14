@@ -47,7 +47,7 @@ func sessionFilterURL(view, headless string) string {
 		query.Set("headless", headless)
 	}
 	if len(query) == 0 {
-		return "/"
+		return "/app"
 	}
-	return "/?" + query.Encode()
+	return "/app?" + query.Encode()
 }

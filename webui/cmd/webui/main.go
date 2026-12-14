@@ -41,6 +41,12 @@ func main() {
 	mux.Handle("GET /assets/", http.FileServer(http.FS(assets)))
 	mux.HandleFunc("GET /h/{uid}/preview", huddlePreview(client))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		target := *r.URL
+		target.Path = "/app"
+		target.RawPath = ""
+		http.Redirect(w, r, target.RequestURI(), http.StatusTemporaryRedirect)
+	})
+	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		filters := pages.ParseSessionFilters(r.URL.Query())
 		huddles, err := listClient.ListHuddles(r.Context(), apiv2.ListHuddlesOptions{})
