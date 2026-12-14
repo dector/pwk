@@ -53,6 +53,7 @@ func main() {
 	})
 	mux.HandleFunc("GET /h/{uid}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		fragment := r.URL.Query().Get("fragment") == "transcript"
 		transcript, err := client.Transcript(r.Context(), r.PathValue("uid"))
 		if err != nil {
 			status, problem := http.StatusBadGateway, "Could not load the transcript from the PWK server."
@@ -66,7 +67,15 @@ func main() {
 				}
 			}
 			log.Printf("load transcript: %v", err)
+			if fragment {
+				http.Error(w, problem, status)
+				return
+			}
 			templ.Handler(pages.Transcript(transcript, problem), templ.WithStatus(status)).ServeHTTP(w, r)
+			return
+		}
+		if fragment {
+			templ.Handler(pages.TranscriptMessages(transcript, "")).ServeHTTP(w, r)
 			return
 		}
 		templ.Handler(pages.Transcript(transcript, "")).ServeHTTP(w, r)

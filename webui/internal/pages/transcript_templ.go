@@ -31,7 +31,7 @@ func Transcript(transcript pwkapi.Transcript, problem string) templ.Component {
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Transcript · PWK Web UI</title><link rel=\"stylesheet\" href=\"/assets/base.css\"><script type=\"module\" src=\"/assets/transcript.js\"></script><style>\n\t\t\t\tmain { max-width: 52rem; }\n\t\t\t\t.transcript-header {\n\t\t\t\t\tposition: sticky;\n\t\t\t\t\ttop: 0;\n\t\t\t\t\tz-index: 1;\n\t\t\t\t\tdisplay: flex;\n\t\t\t\t\tjustify-content: space-between;\n\t\t\t\t\talign-items: flex-start;\n\t\t\t\t\tgap: 0.75rem;\n\t\t\t\t\tpadding-block: 0.75rem;\n\t\t\t\t\tbackground: var(--background);\n\t\t\t\t}\n\t\t\t\t.transcript-heading { min-width: 0; }\n\t\t\t\th1 { margin: 0.5rem 0 0; }\n\t\t\t\t[data-transcript-view] { flex: none; }\n\t\t\t\t[data-transcript-view] button {\n\t\t\t\t\tpadding: 0.3rem 0.55rem;\n\t\t\t\t\tborder: 1px solid var(--line);\n\t\t\t\t\tborder-radius: 0.3rem;\n\t\t\t\t\tbackground: var(--background);\n\t\t\t\t\tcolor: var(--text);\n\t\t\t\t\tfont: inherit;\n\t\t\t\t\tfont-size: 0.875rem;\n\t\t\t\t\tcursor: pointer;\n\t\t\t\t}\n\t\t\t\t[data-transcript-view] button:hover { background: var(--hover); }\n\t\t\t\t[data-transcript-view] button[aria-pressed=\"true\"] { background: var(--selected); border-color: var(--accent); }\n\t\t\t\th2 { margin: 0 0 0.4rem; font-size: 0.875rem; }\n\t\t\t\th2, summary { color: var(--muted); }\n\t\t\t\tarticle, details { border-block-start: 1px solid var(--line); }\n\t\t\t\tarticle { padding-block: 0.9rem; }\n\t\t\t\tsummary { padding-block: 0.6rem; cursor: pointer; overflow-wrap: anywhere; }\n\t\t\t\tsummary:hover { background: var(--hover); }\n\t\t\t\t[data-raw], [data-markdown] { color: #b1b5bf; }\n\t\t\t\t[data-raw], details pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n\t\t\t\tdetails pre { padding: 0.35rem 0.75rem 0.75rem; font-size: 0.875rem; }\n\t\t\t\t[data-markdown] { overflow-wrap: anywhere; overflow-x: auto; }\n\t\t\t\t[data-markdown] > :first-child { margin-block-start: 0; }\n\t\t\t\t[data-markdown] > :last-child { margin-block-end: 0; }\n\t\t\t\t[data-markdown] h2 { font-size: 1.25rem; color: inherit; }\n\t\t\t\t[data-markdown] pre { overflow-x: auto; padding: 0.75rem; background: var(--hover); }\n\t\t\t\t[data-markdown] img { max-width: 100%; }\n\t\t\t</style></head><body><main><header class=\"transcript-header\"><div class=\"transcript-heading\"><a href=\"/\">All sessions</a><h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Transcript · PWK Web UI</title><link rel=\"stylesheet\" href=\"/assets/base.css\"><script type=\"module\" src=\"/assets/transcript.js\"></script><style>\n\t\t\t\tmain { max-width: 52rem; overflow-anchor: none; }\n\t\t\t\t.transcript-header {\n\t\t\t\t\tposition: sticky;\n\t\t\t\t\ttop: 0;\n\t\t\t\t\tz-index: 1;\n\t\t\t\t\tdisplay: flex;\n\t\t\t\t\tjustify-content: space-between;\n\t\t\t\t\talign-items: flex-start;\n\t\t\t\t\tgap: 0.75rem;\n\t\t\t\t\tpadding-block: 0.75rem;\n\t\t\t\t\tbackground: var(--background);\n\t\t\t\t}\n\t\t\t\t.transcript-heading { min-width: 0; }\n\t\t\t\th1 { margin: 0.5rem 0 0; }\n\t\t\t\t[data-transcript-view] { flex: none; }\n\t\t\t\t[data-transcript-view] button, .transcript-refresh button {\n\t\t\t\t\tpadding: 0.3rem 0.55rem;\n\t\t\t\t\tborder: 1px solid var(--line);\n\t\t\t\t\tborder-radius: 0.3rem;\n\t\t\t\t\tbackground: var(--background);\n\t\t\t\t\tcolor: var(--text);\n\t\t\t\t\tfont: inherit;\n\t\t\t\t\tfont-size: 0.875rem;\n\t\t\t\t\tcursor: pointer;\n\t\t\t\t}\n\t\t\t\t[data-transcript-view] button:hover, .transcript-refresh button:hover { background: var(--hover); }\n\t\t\t\t.transcript-refresh { margin-block-start: 1rem; }\n\t\t\t\t.transcript-refresh [role=\"status\"] { color: var(--muted); font-size: 0.875rem; }\n\t\t\t\t[data-transcript-view] button[aria-pressed=\"true\"] { background: var(--selected); border-color: var(--accent); }\n\t\t\t\th2 { margin: 0 0 0.4rem; font-size: 0.875rem; }\n\t\t\t\th2, summary { color: var(--muted); }\n\t\t\t\tarticle, details { border-block-start: 1px solid var(--line); }\n\t\t\t\tarticle { padding-block: 0.9rem; }\n\t\t\t\tsummary { padding-block: 0.6rem; cursor: pointer; overflow-wrap: anywhere; }\n\t\t\t\tsummary:hover { background: var(--hover); }\n\t\t\t\t[data-raw], [data-markdown] { color: #b1b5bf; }\n\t\t\t\t[data-raw], details pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n\t\t\t\tdetails pre { padding: 0.35rem 0.75rem 0.75rem; font-size: 0.875rem; }\n\t\t\t\t[data-markdown] { overflow-wrap: anywhere; overflow-x: auto; }\n\t\t\t\t[data-markdown] > :first-child { margin-block-start: 0; }\n\t\t\t\t[data-markdown] > :last-child { margin-block-end: 0; }\n\t\t\t\t[data-markdown] h2 { font-size: 1.25rem; color: inherit; }\n\t\t\t\t[data-markdown] pre { overflow-x: auto; padding: 0.75rem; background: var(--hover); }\n\t\t\t\t[data-markdown] img { max-width: 100%; }\n\t\t\t</style></head><body><main><header class=\"transcript-header\"><div class=\"transcript-heading\"><a href=\"/\">All sessions</a><h1>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -39,7 +39,7 @@ func Transcript(transcript pwkapi.Transcript, problem string) templ.Component {
 			var templ_7745c5c3_Var2 string
 			templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(transcript.Title)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 66, Col: 26}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 68, Col: 26}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 			if templ_7745c5c3_Err != nil {
@@ -60,26 +60,63 @@ func Transcript(transcript pwkapi.Transcript, problem string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
+		templ_7745c5c3_Err = TranscriptMessages(transcript, problem).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<form method=\"get\" class=\"transcript-refresh\"><button type=\"submit\">Refresh</button> <span role=\"status\"></span></form></main></body></html>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+func TranscriptMessages(transcript pwkapi.Transcript, problem string) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		templ_7745c5c3_Var3 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var3 == nil {
+			templ_7745c5c3_Var3 = templ.NopComponent
+		}
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<div id=\"transcript-messages\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
 		if problem != "" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var3 string
-			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(problem)
+			var templ_7745c5c3_Var4 string
+			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(problem)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 80, Col: 17}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 94, Col: 15}
 			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else if len(transcript.Entries) == 0 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<p>No saved discussion yet.</p>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<p>No saved discussion yet.</p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -91,7 +128,7 @@ func Transcript(transcript pwkapi.Transcript, problem string) templ.Component {
 				}
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</main></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -115,73 +152,73 @@ func transcriptEntry(entry pwkapi.TranscriptEntry) templ.Component {
 			}()
 		}
 		ctx = templ.InitializeContext(ctx)
-		templ_7745c5c3_Var4 := templ.GetChildren(ctx)
-		if templ_7745c5c3_Var4 == nil {
-			templ_7745c5c3_Var4 = templ.NopComponent
+		templ_7745c5c3_Var5 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var5 == nil {
+			templ_7745c5c3_Var5 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
 		switch entry.Role {
 		case "user", "assistant":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<article data-transcript-message><h2>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<article data-transcript-message><h2>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			if entry.Role == "user" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "User")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "User")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "Assistant")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "Assistant")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</h2><p data-raw>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var5 string
-			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Text)
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 104, Col: 28}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "</p><div data-markdown hidden></div></article>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-		case "tool-call", "tool-result", "shell":
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<details><summary>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</h2><p data-raw>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var6 string
-			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(toolLabel(entry))
+			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Text)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 109, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 116, Col: 28}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</summary><pre>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "</p><div data-markdown hidden></div></article>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		case "tool-call", "tool-result", "shell":
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "<details><summary>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var7 string
-			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Text)
+			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(toolLabel(entry))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 110, Col: 21}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 121, Col: 31}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, "</pre></details>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</summary><pre>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var8 string
+			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Text)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 122, Col: 21}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</pre></details>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

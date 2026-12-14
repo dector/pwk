@@ -12,7 +12,7 @@ templ Transcript(transcript pwkapi.Transcript, problem string) {
 			<link rel="stylesheet" href="/assets/base.css"/>
 			<script type="module" src="/assets/transcript.js"></script>
 			<style>
-				main { max-width: 52rem; }
+				main { max-width: 52rem; overflow-anchor: none; }
 				.transcript-header {
 					position: sticky;
 					top: 0;
@@ -27,7 +27,7 @@ templ Transcript(transcript pwkapi.Transcript, problem string) {
 				.transcript-heading { min-width: 0; }
 				h1 { margin: 0.5rem 0 0; }
 				[data-transcript-view] { flex: none; }
-				[data-transcript-view] button {
+				[data-transcript-view] button, .transcript-refresh button {
 					padding: 0.3rem 0.55rem;
 					border: 1px solid var(--line);
 					border-radius: 0.3rem;
@@ -37,7 +37,9 @@ templ Transcript(transcript pwkapi.Transcript, problem string) {
 					font-size: 0.875rem;
 					cursor: pointer;
 				}
-				[data-transcript-view] button:hover { background: var(--hover); }
+				[data-transcript-view] button:hover, .transcript-refresh button:hover { background: var(--hover); }
+				.transcript-refresh { margin-block-start: 1rem; }
+				.transcript-refresh [role="status"] { color: var(--muted); font-size: 0.875rem; }
 				[data-transcript-view] button[aria-pressed="true"] { background: var(--selected); border-color: var(--accent); }
 				h2 { margin: 0 0 0.4rem; font-size: 0.875rem; }
 				h2, summary { color: var(--muted); }
@@ -76,18 +78,28 @@ templ Transcript(transcript pwkapi.Transcript, problem string) {
 						<button type="button" value="raw" aria-pressed="true">Raw</button>
 					</div>
 				</header>
-				if problem != "" {
-					<p>{ problem }</p>
-				} else if len(transcript.Entries) == 0 {
-					<p>No saved discussion yet.</p>
-				} else {
-					for _, entry := range transcript.Entries {
-						@transcriptEntry(entry)
-					}
-				}
+				@TranscriptMessages(transcript, problem)
+				<form method="get" class="transcript-refresh">
+					<button type="submit">Refresh</button>
+					<span role="status"></span>
+				</form>
 			</main>
 		</body>
 	</html>
+}
+
+templ TranscriptMessages(transcript pwkapi.Transcript, problem string) {
+	<div id="transcript-messages">
+		if problem != "" {
+			<p>{ problem }</p>
+		} else if len(transcript.Entries) == 0 {
+			<p>No saved discussion yet.</p>
+		} else {
+			for _, entry := range transcript.Entries {
+				@transcriptEntry(entry)
+			}
+		}
+	</div>
 }
 
 templ transcriptEntry(entry pwkapi.TranscriptEntry) {
