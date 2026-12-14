@@ -1,6 +1,7 @@
 package main
 
 import (
+	"embed"
 	"errors"
 	"log"
 	"net"
@@ -12,6 +13,9 @@ import (
 	pwkapi "github.com/dector/pwk/api"
 	"github.com/dector/pwk/webui/internal/pages"
 )
+
+//go:embed assets
+var assets embed.FS
 
 func main() {
 	port := os.Getenv("PORT")
@@ -29,6 +33,8 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	mux.Handle("GET /assets/", http.FileServer(http.FS(assets)))
+	mux.HandleFunc("GET /h/{uid}/preview", huddlePreview(client))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		filters := pages.ParseSessionFilters(r.URL.Query())

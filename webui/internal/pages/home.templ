@@ -14,6 +14,7 @@ templ Home(huddles []pwkapi.Huddle, filters SessionFilters, problem string) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>PWK Web UI</title>
+			<script type="module" src="/assets/datastar-1.0.5.js"></script>
 			<style>
 				html {
 					color-scheme: dark;
@@ -50,6 +51,48 @@ templ Home(huddles []pwkapi.Huddle, filters SessionFilters, problem string) {
 					background: #eee;
 					color: #111;
 				}
+				.session-browser {
+					display: grid;
+					grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+					align-items: start;
+					gap: 1rem;
+				}
+				#desktop-preview {
+					position: sticky;
+					top: 1rem;
+				}
+				.huddle-preview {
+					box-sizing: border-box;
+					max-height: calc(100dvh - 2rem);
+					overflow: auto;
+					padding: 1rem;
+					border: 1px solid #363636;
+					border-radius: 0.5rem;
+					background: #1a1a1a;
+					overflow-wrap: anywhere;
+				}
+				.huddle-preview header {
+					display: flex;
+					align-items: center;
+					justify-content: space-between;
+					gap: 0.75rem;
+				}
+				.huddle-preview h2, .huddle-preview h3 {
+					margin: 0;
+					font-size: 1rem;
+				}
+				.preview-excerpt {
+					margin-top: 1rem;
+				}
+				.preview-excerpt p {
+					margin: 0.35rem 0 0;
+					white-space: pre-wrap;
+				}
+				@media (max-width: 48rem) {
+					.session-browser { display: block; }
+					#desktop-preview { display: none; }
+					.huddle-preview { margin-top: 0.5rem; max-height: none; }
+				}
 				.project {
 					margin-bottom: 0.75rem;
 					border: 1px solid #363636;
@@ -84,7 +127,7 @@ templ Home(huddles []pwkapi.Huddle, filters SessionFilters, problem string) {
 					background: #1a1a1a;
 					overflow-wrap: anywhere;
 				}
-				.session-card:hover, .session-card:focus-visible {
+				.session-card:hover, .session-card:focus-visible, .session-card[aria-current] {
 					border-color: #888;
 				}
 				.session-title {
@@ -108,9 +151,7 @@ templ Home(huddles []pwkapi.Huddle, filters SessionFilters, problem string) {
 				} else if len(huddles) == 0 {
 					<p>No sessions match these filters.</p>
 				} else {
-					for _, group := range groupByProject(huddles) {
-						@projectSessions(group)
-					}
+					@sessionBrowser(groupByProject(huddles))
 				}
 			</main>
 		</body>
@@ -133,9 +174,45 @@ templ sessionFilters(filters SessionFilters) {
 }
 
 templ sessionFilterLink(label, href string, selected bool) {
-	<a class="session-filter" href={ href } if selected {
-	aria-current="true"
-}>{ label }</a>
+	<a
+		class="session-filter"
+		href={ href }
+		if selected {
+			aria-current="true"
+		}
+	>{ label }</a>
+}
+
+templ sessionBrowser(groups []projectGroup) {
+	<div
+		class="session-browser"
+		data-signals="{_previewSlot: '', _previewHref: '', _narrowPreview: false}"
+		data-init="$_narrowPreview = matchMedia('(max-width: 48rem)').matches"
+		data-on:resize__window="$_narrowPreview = matchMedia('(max-width: 48rem)').matches"
+		data-effect="(slot => slot.lastElementChild?.id !== 'huddle-preview' && slot.append(document.getElementById('huddle-preview')))(document.getElementById($_narrowPreview && $_previewSlot || 'desktop-preview'))"
+		data-on:huddle-preview={ `$_previewSlot = evt.detail.nextElementSibling.id;
+			$_previewHref = evt.detail.getAttribute('href');
+			document.getElementById('huddle-preview-content').textContent = 'Loading preview…';
+			@get(evt.detail.dataset.previewUrl, {requestCancellation: 'cleanup', retry: 'never', openWhenHidden: true})
+				.catch(() => document.getElementById('huddle-preview-content').textContent = 'Could not load the huddle preview.')` }
+	>
+		<div>
+			for _, group := range groups {
+				@projectSessions(group)
+			}
+		</div>
+		<div id="desktop-preview">
+			<aside id="huddle-preview" class="huddle-preview" aria-label="Huddle preview">
+				<header>
+					<h2>Preview</h2>
+					<a class="session-filter" hidden data-attr:hidden="!$_previewHref" data-attr:href="$_previewHref">Open</a>
+				</header>
+				<div aria-live="polite">
+					<div id="huddle-preview-content"><p>Select a huddle to preview it.</p></div>
+				</div>
+			</aside>
+		</div>
+	</div>
 }
 
 templ projectSessions(group projectGroup) {
@@ -156,8 +233,15 @@ templ projectSessions(group projectGroup) {
 		</summary>
 		<ul class="sessions" role="list">
 			for _, huddle := range group.huddles {
+				{{ huddlePath := "/h/" + url.PathEscape(huddle.UID) }}
 				<li>
-					<a class="session-card" href={ "/h/" + url.PathEscape(huddle.UID) }>
+					<a
+						class="session-card"
+						href={ huddlePath }
+						data-preview-url={ huddlePath + "/preview" }
+						data-attr:aria-current="$_previewSlot === el.nextElementSibling.id ? 'true' : null"
+						data-on:click="!evt.metaKey && !evt.ctrlKey && !evt.shiftKey && !evt.altKey && (evt.preventDefault(), el.dispatchEvent(new CustomEvent('huddle-preview', {bubbles: true, detail: el})))"
+					>
 						<h2 class="session-title">
 							if huddle.Title == "" {
 								Untitled session
@@ -169,6 +253,7 @@ templ projectSessions(group projectGroup) {
 							<p class="session-project">{ huddle.Config.ProjectName }</p>
 						}
 					</a>
+					<div id={ "preview-slot-" + url.PathEscape(huddle.UID) }></div>
 				</li>
 			}
 		</ul>
