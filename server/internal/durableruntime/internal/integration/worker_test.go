@@ -34,7 +34,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	const prompt = "What is the capital of France?"
-	tone := pwkpolicy.ToneTransition{Tone: "tell", Instruction: "Caller-supplied mode instruction."}
+	tone := pwkpolicy.ToneTransition{Tone: "askme", Instruction: "Caller-supplied mode instruction."}
 	var posts atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

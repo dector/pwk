@@ -1,6 +1,10 @@
 package main
 
-import "github.com/dector/pwk/api"
+import (
+	"slices"
+
+	"github.com/dector/pwk/api"
+)
 
 type chatTone = pwkapi.ChatTone
 
@@ -8,10 +12,16 @@ const (
 	toneRaw     = pwkapi.ToneRaw
 	toneIterate = pwkapi.ToneIterate
 	toneTell    = pwkapi.ToneTell
+	toneAskMe   = pwkapi.ToneAskMe
+)
+
+var (
+	primaryTones   = []chatTone{toneRaw, toneIterate, toneTell}
+	secondaryTones = []chatTone{toneAskMe}
 )
 
 func validTone(tone chatTone) bool {
-	return tone == toneRaw || tone == toneIterate || tone == toneTell
+	return slices.Contains(primaryTones, tone) || slices.Contains(secondaryTones, tone)
 }
 
 func (c *chatScreen) selectedTone() chatTone {
@@ -28,14 +38,9 @@ func (c *chatScreen) activeTone() chatTone {
 	return toneRaw
 }
 
-func (c *chatScreen) cycleTone() {
-	next := toneIterate
-	switch c.selectedTone() {
-	case toneIterate:
-		next = toneTell
-	case toneTell:
-		next = toneRaw
-	}
+func (c *chatScreen) cycleTone(tones []chatTone) {
+	current := slices.Index(tones, c.selectedTone())
+	next := tones[(current+1)%len(tones)]
 	if next == c.activeTone() && (c.pending == nil || c.pending.Tone == "" || c.pending.Tone == next) {
 		c.toneSelection = ""
 		return
@@ -49,6 +54,8 @@ func toneLabel(tone chatTone) string {
 		return "ITERATE"
 	case toneTell:
 		return "TELL"
+	case toneAskMe:
+		return "ASKME"
 	default:
 		return "RAW"
 	}

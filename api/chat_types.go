@@ -166,4 +166,5 @@ const (
 	ToneRaw     ChatTone = "raw"
 	ToneIterate ChatTone = "iterate"
 	ToneTell    ChatTone = "tell"
+	ToneAskMe   ChatTone = "askme"
 )

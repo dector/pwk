@@ -13,6 +13,7 @@ import (
 var composerGold = ansi.RGBColor{R: 217, G: 164, B: 65}      // #D9A441
 var composerLavender = ansi.RGBColor{R: 184, G: 160, B: 240} // #B8A0F0
 var composerTeal = ansi.RGBColor{R: 92, G: 205, B: 184}      // #5CCDB8
+var composerLime = ansi.RGBColor{R: 181, G: 214, B: 106}     // #B5D66A
 var composerMutedGold = mutedComposerColor(composerGold)
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120}         // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}           // #FF5F5C
@@ -48,6 +49,8 @@ func composerToneColors(tone chatTone) (accent, muted ansi.RGBColor) {
 		accent = composerLavender
 	case toneTell:
 		accent = composerTeal
+	case toneAskMe:
+		accent = composerLime
 	default:
 		return composerGold, composerMutedGold
 	}

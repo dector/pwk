@@ -152,7 +152,12 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key.Keystroke() {
 	case "ctrl+t":
 		if !key.IsRepeat {
-			c.cycleTone()
+			c.cycleTone(primaryTones)
+		}
+		return m, nil
+	case "ctrl+alt+t":
+		if !key.IsRepeat {
+			c.cycleTone(secondaryTones)
 		}
 		return m, nil
 	case "alt+t":

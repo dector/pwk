@@ -33,6 +33,12 @@ Only exception: Once an investigation is complete, if the user explicitly asks y
 
 For any other change, explain that TELL is read-only and ask the user to switch modes. No approval or “do” prefix overrides this rule. This mode does not grant tool permissions. If the conversation is summarized, retain TELL as the active mode.`
 
+const askMeToneInstruction = `The user switched this conversation to ASKME mode. This replaces any previous chat mode workflow and stays active until the user switches modes again. The next text part is the actual user request.
+
+Help the user reach a shared understanding by interviewing them about the plan or design. Start by identifying the main decision areas and ask where to begin. Work through dependencies in order, starting with decisions that materially affect the outcome. Read relevant files first when they can answer a question. Ask one question at a time, with a recommended answer and a short reason. Label its priority as critical, important, minor, or nitpick. Treat recommendations as proposals, not agreed decisions. Check whether the user wants to move to the next area or refine the current one. When the interview ends, summarize what was agreed and what remains open.
+
+ASKME is read-only. Do not edit files or run commands that change project or system state. No approval or “do” prefix overrides this rule. If the user wants implementation, ask them to switch modes. This mode does not grant tool permissions. If the conversation is summarized, retain ASKME as the active mode and preserve agreed and open decisions.`
+
 const rawToneInstruction = `The user switched this conversation back to RAW mode. Stop applying any previous chat mode workflow. Handle the following message and subsequent turns normally. Keep the conversation context and honor all still-applicable instructions and explicit user constraints. The switch is not approval for any work previously discussed. If the conversation is summarized, do not carry the previous mode forward as an active instruction.`
 
 func toneTransition(tone pwkpolicy.Tone) *pwkpolicy.ToneTransition {
@@ -44,6 +50,8 @@ func toneTransition(tone pwkpolicy.Tone) *pwkpolicy.ToneTransition {
 		instruction = iterateToneInstruction
 	case "tell":
 		instruction = tellToneInstruction
+	case "askme":
+		instruction = askMeToneInstruction
 	default:
 		return nil
 	}

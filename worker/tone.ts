@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineDoc, type Conversation, type EntryRecord, type Harness } from "@earendil-works/pi-durable";
 
-export type Tone = "raw" | "iterate" | "tell";
+export type Tone = "raw" | "iterate" | "tell" | "askme";
 const ToneDoc = defineDoc<{ active: Tone }>({
   kind: "pwk.tone", version: 1, scope: "conversation", history: "rewindable", fork: "asOf",
   initial: () => ({ active: "raw" }), checkpointWhen: () => true,
@@ -9,7 +9,7 @@ const ToneDoc = defineDoc<{ active: Tone }>({
 const transitionKind = "pwk.tone-input";
 
 export function isTone(value: unknown): value is Tone {
-  return value === "raw" || value === "iterate" || value === "tell";
+  return value === "raw" || value === "iterate" || value === "tell" || value === "askme";
 }
 
 export function toneInput(entry: EntryRecord): { tone: Tone; text: string } | undefined {
