@@ -41,6 +41,7 @@ type Huddle struct {
 	Lifecycle      string         `json:"lifecycle"`
 	Completed      bool           `json:"completed"`
 	ParentUID      string         `json:"parent_uid"`
+	ChainID        string         `json:"chain_id,omitempty"`
 	ForkSourceUID  string         `json:"fork_source_uid,omitempty"`
 	ForkEntryID    string         `json:"fork_entry_id,omitempty"`
 	ChildCount     int            `json:"child_count"`

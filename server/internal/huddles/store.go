@@ -24,23 +24,24 @@ const (
 
 // Huddle is a conversation tied to a server-side working directory.
 type Huddle struct {
-	UID            string        `json:"uid"`
-	Title          string        `json:"title"`
-	CWD            string        `json:"cwd"`
-	Lifecycle      string        `json:"lifecycle"`
-	Archived       bool          `json:"archived"`
-	Completed      bool          `json:"completed"`
-	ParentUID      string        `json:"parent_uid,omitempty"`
-	ForkSourceUID  string        `json:"fork_source_uid,omitempty"`
-	ForkEntryID    string        `json:"fork_entry_id,omitempty"`
-	ChildCount     int           `json:"child_count"`
-	Headless       bool          `json:"headless"`
-	NeedsAttention bool          `json:"needs_attention"`
+	UID            string          `json:"uid"`
+	Title          string          `json:"title"`
+	CWD            string          `json:"cwd"`
+	Lifecycle      string          `json:"lifecycle"`
+	Archived       bool            `json:"archived"`
+	Completed      bool            `json:"completed"`
+	ParentUID      string          `json:"parent_uid,omitempty"`
+	ChainID        string          `json:"chain_id,omitempty"`
+	ForkSourceUID  string          `json:"fork_source_uid,omitempty"`
+	ForkEntryID    string          `json:"fork_entry_id,omitempty"`
+	ChildCount     int             `json:"child_count"`
+	Headless       bool            `json:"headless"`
+	NeedsAttention bool            `json:"needs_attention"`
 	Config         *durable.Config `json:"config"`
-	ProjectWarning string        `json:"project_warning,omitempty"` // Recomputed on open, not stored.
-	Notices        []Notice      `json:"notices"`
-	CreatedAt      time.Time     `json:"created_at"`
-	UpdatedAt      time.Time     `json:"updated_at"`
+	ProjectWarning string          `json:"project_warning,omitempty"` // Recomputed on open, not stored.
+	Notices        []Notice        `json:"notices"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 var errHuddleHasChildren = errors.New("cannot delete a huddle with sub-huddles")
@@ -104,7 +105,15 @@ func (s *Store) Create(ctx context.Context, title, cwd string, config durable.Co
 	return s.create(ctx, title, cwd, config, false, "")
 }
 
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 func (s *Store) create(ctx context.Context, title, cwd string, config durable.Config, headless bool, parentUID string) (Huddle, error) {
+	return insertHuddle(ctx, s.db, title, cwd, config, headless, parentUID)
+}
+
+func insertHuddle(ctx context.Context, db rowQuerier, title, cwd string, config durable.Config, headless bool, parentUID string) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return Huddle{}, fmt.Errorf("encode huddle config: %w", err)
@@ -116,7 +125,7 @@ func (s *Store) create(ctx context.Context, title, cwd string, config durable.Co
 		if err != nil {
 			return Huddle{}, fmt.Errorf("generate huddle UID: %w", err)
 		}
-		err = s.db.QueryRowContext(ctx, `
+		err = db.QueryRowContext(ctx, `
 			INSERT INTO huddles (uid, title, cwd, lifecycle, config, created_at, updated_at, headless, parent_uid)
 			SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')
 			WHERE ? = '' OR EXISTS (SELECT 1 FROM huddles WHERE uid = ? AND deleted_at IS NULL)
@@ -139,7 +148,8 @@ const huddleColumns = `uid, title, cwd, lifecycle, config, created_at, updated_a
 	finished_reply_id > seen_reply_id, parent_uid,
 	(SELECT count(*) FROM huddles AS child WHERE child.parent_uid = huddles.uid AND child.deleted_at IS NULL),
 	COALESCE((SELECT source_uid FROM huddle_forks WHERE destination_uid = huddles.uid AND completed = 1), ''),
-	COALESCE((SELECT entry_id FROM huddle_forks WHERE destination_uid = huddles.uid AND completed = 1), '')`
+	COALESCE((SELECT entry_id FROM huddle_forks WHERE destination_uid = huddles.uid AND completed = 1), ''),
+	COALESCE((SELECT chain_id FROM huddle_chain_members WHERE huddle_uid = huddles.uid), '')`
 
 func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
 	huddle, err := scanHuddle(s.db.QueryRowContext(ctx,
@@ -400,7 +410,7 @@ func scanHuddle(row interface{ Scan(...any) error }) (Huddle, error) {
 	huddle := Huddle{Notices: []Notice{}}
 	var createdAt, updatedAt string
 	var configJSON, parentUID sql.NullString
-	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.Headless, &huddle.NeedsAttention, &parentUID, &huddle.ChildCount, &huddle.ForkSourceUID, &huddle.ForkEntryID); err != nil {
+	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.Headless, &huddle.NeedsAttention, &parentUID, &huddle.ChildCount, &huddle.ForkSourceUID, &huddle.ForkEntryID, &huddle.ChainID); err != nil {
 		return Huddle{}, err
 	}
 	huddle.ParentUID = parentUID.String

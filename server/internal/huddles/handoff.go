@@ -2,6 +2,7 @@ package huddles
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -49,11 +50,16 @@ func (h *Chat) CreateHandoff(ctx context.Context, sourceUID, title, summary stri
 			config.DirectoryKey = directoryKey(source.CWD)
 		}
 	}
-	destination, err := h.store.Create(finish, title, source.CWD, config)
+	destination, err := h.store.createHandoff(finish, sourceUID, title, source.CWD, config)
 	if err != nil {
+		var handoffErr *durable.Error
+		if errors.As(err, &handoffErr) && handoffErr.Code == handoffNotChainTail {
+			return durable.DelegationResult{Output: handoffErr.Message, IsError: true}
+		}
 		slog.Error("create handoff huddle", "source", sourceUID, "error", err)
 		return durable.DelegationResult{Output: "Could not confirm creation of the handoff huddle. Check the huddle list before retrying.", IsError: true}
 	}
+	h.notifyChanged(sourceUID)
 	if err := h.seedHandoff(finish, destination.UID, config, summary); err != nil {
 		slog.Error("seed handoff huddle", "uid", destination.UID, "error", err)
 		return durable.DelegationResult{ChildUID: destination.UID, IsError: true,
@@ -83,6 +89,9 @@ func (h *Chat) seedHandoff(ctx context.Context, uid string, config durable.Confi
 }
 
 func (h *Chat) submitHandoff(ctx context.Context, uid string, config durable.Config, requestID string) (durable.SubmissionID, error) {
+	if _, err := handoffChain(ctx, h.store.db, uid); err != nil {
+		return "", err
+	}
 	conversation, err := h.engine.OpenConversation(ctx, uid, config)
 	if err != nil {
 		return "", err

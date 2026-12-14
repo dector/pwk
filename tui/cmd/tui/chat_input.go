@@ -258,7 +258,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.closeQueue()
 		c.disconnect()
 		m.chat = nil
-		if m.subHuddleParent() != "" || m.showArchived || m.showCompleted || c.huddle.Completed || m.historyDirty || m.inActiveView() || m.needsDraftHistory(c.huddle.UID) {
+		// A handoff can add a new list entry without changing the source's chain ID.
+		if m.subHuddleParent() != "" || m.showArchived || m.showCompleted || c.huddle.Completed || c.huddle.ChainID != "" || m.historyDirty || m.inActiveView() || m.needsDraftHistory(c.huddle.UID) {
 			return m.refreshHistory()
 		}
 		if m.inCurrentHistory() && m.err == nil && !m.loading {
