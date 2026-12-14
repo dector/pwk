@@ -26,7 +26,7 @@ export const discoveryTools = [
     literal: opt(bool({ description: "Match the pattern as literal text" })),
     context: opt(int({ minimum: 0, maximum: 20, description: "Context lines before and after each match" })),
   }, 100),
-  discoveryTool("find", "Find files by glob. Respects .gitignore and requires ripgrep on the server.", {
+  discoveryTool("find", "Find files by glob. Respects .gitignore, .ignore, and .rgignore rules.", {
     pattern: str({ minLength: 1, description: 'File glob, e.g. "*.go" or "src/**/*.ts"' }),
   }, 1000),
   discoveryTool("ls", "List directory entries, including dotfiles. Directories have a trailing slash.", {}, 1000),

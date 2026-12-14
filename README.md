@@ -68,11 +68,13 @@ open. Use the title the agent reports to find and open the new huddle.
 
 Before starting a huddle, use `/+tool grep`, `/+tool find`, or `/+tool ls` to
 opt in. The Basic preset is unchanged. `grep` searches file contents and
-returns paths and line numbers. `find` matches file globs and respects
-`.gitignore`. `ls` lists directory entries, including dotfiles. `grep` and
-`find` require `rg` (ripgrep) on the **server's** `PATH`; `ls` does not. These
-tools don't require `bash`. When Codemode is configured, scripts can also call
-the discovery tools that are enabled for that huddle.
+returns paths and line numbers. `find` matches file globs, includes dotfiles,
+and reads `.gitignore`, `.ignore`, and `.rgignore` rules in the search tree and
+its ancestors. It does not read Git's global excludes or `.git/info/exclude`.
+`ls` lists directory entries, including dotfiles. Only `grep` requires `rg`
+(ripgrep) on the **server's** `PATH`. These tools don't require `bash`. When
+Codemode is configured, scripts can also call the discovery tools that are
+enabled for that huddle.
 
 **Read-only does not mean repo-only.** The huddle's working directory resolves
 relative paths; it is not a filesystem sandbox. Enabled file tools can access

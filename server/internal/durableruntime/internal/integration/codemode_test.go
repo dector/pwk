@@ -26,7 +26,7 @@ func TestMoeCodemodeRoundTrip(t *testing.T) {
 
 func TestMoeCodemodeDiscoveryTools(t *testing.T) {
 	if _, err := exec.LookPath("rg"); err != nil {
-		t.Skip("ripgrep is required for grep and find")
+		t.Skip("ripgrep is required for grep")
 	}
 	testMoeCodemodeRoundTrip(t, true)
 }
