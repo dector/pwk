@@ -28,7 +28,13 @@ func TestMoeCodemodeRoundTrip(t *testing.T) {
 		keep   = "Codemode fixture heading"
 		omit   = "Unfiltered fixture body must stay out of the model context."
 		reply  = "Read the heading."
-		code   = `const declaration = await api("read");
+		code   = `for (const name of ["process", "fetch", "require", "hostShellStart", "hostSQL", "hostToolFS", "hostCodemode"]) {
+  if (name in globalThis) throw new Error("unexpected host capability: " + name);
+}
+for (const name of ["bash", "write", "edit", "worker", "codemode"]) {
+  if (name in tools) throw new Error("unexpected nested tool: " + name);
+}
+const declaration = await api("read");
 if (typeof declaration !== "string" || !declaration.includes("path")) throw new Error("missing read declaration");
 const file = await tools.read({ path: "fixture.txt" });
 return file.split("\n")[0];`

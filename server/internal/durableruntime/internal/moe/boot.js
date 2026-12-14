@@ -8,11 +8,14 @@ if (typeof FormData === "undefined") {
 const log = (...args) => hostLog(args.map(String).join(" "));
 globalThis.console = { warn: log, error: log, log, info: log, debug: () => {} };
 globalThis.crypto = {
-  getRandomValues(bytes) {
-    if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+  getRandomValues(array) {
+    if (!(array instanceof Uint8Array || array instanceof Uint32Array)) {
+      throw new TypeError("expected Uint8Array or Uint32Array");
+    }
+    const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
     const hex = hostRandomHex(bytes.length);
     for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i*2, i*2+2), 16);
-    return bytes;
+    return array;
   },
   randomUUID() {
     const hex = hostRandomHex(16);

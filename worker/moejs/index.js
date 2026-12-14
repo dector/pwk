@@ -15,6 +15,7 @@ import { defaultModelConfig, discoverWorkerProvider, ProviderConfigurationError 
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "../protocol.ts";
 import { runFailureText, snapshot } from "../state.ts";
 import { readTone, submitWithTone } from "../tone.ts";
+import { codemode } from "./codemode.js";
 import { discoverActivationStages } from "./pwk-recovery.js";
 import { bindHuddle, boundConversationId, planPwkActivation, readPwkHistory, readWorkspace, rejectConflict } from "./pwk-storage.js";
 import { moeShellExec } from "./shell.js";
@@ -53,10 +54,14 @@ function makeWorkerTools(huddleIds) {
   };
 }
 function agentTools(workerTools, config, handoff = false) {
-  return {
-    extensions: config.tools.length || handoff ? [workerTools] : [],
-    tools: workerTools.tools.filter(tool => config.tools.includes(tool.name) || (handoff && tool.name === "handoff")),
-  };
+  const extensions = config.tools.length || handoff ? [workerTools] : [];
+  const tools = workerTools.tools.filter(tool => config.tools.includes(tool.name) || (handoff && tool.name === "handoff"));
+  if (config.tools.includes("codemode")) {
+    extensions.push(codemode);
+    // The extension also supplies internal helpers that only scripts can call.
+    tools.push(...codemode.tools);
+  }
+  return { extensions, tools };
 }
 
 async function submitHandoff(huddle, { requestId, content }) {
@@ -215,7 +220,10 @@ async function openWorkspace(store, create, standalone) {
     const registry = createRegistry();
     const huddleIds = standalone ? undefined : new Map();
     const workerTools = huddleIds && makeWorkerTools(huddleIds);
-    if (workerTools) registry.install(workerTools);
+    if (workerTools) {
+      registry.install(workerTools);
+      registry.install(codemode);
+    }
     const harness = await Harness.open(storage, {
       models, registry,
       env: standalone ? undefined : ({ cwd }) => cwd === undefined ? undefined : createMoeToolEnv({
