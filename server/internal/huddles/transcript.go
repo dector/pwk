@@ -1,0 +1,58 @@
+package huddles
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"time"
+
+	durable "github.com/dector/pwk/server/internal/pwkengine"
+	"github.com/dector/pwk/server/internal/pwkhistory"
+)
+
+func (h *handler) transcript(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+
+	huddle, err := h.store.Get(ctx, r.PathValue("uid"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "huddle not found")
+		return
+	}
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	entries := []pwkhistory.TranscriptEntry{}
+	if huddle.Lifecycle == "started" && r.Method != http.MethodHead {
+		provider, ok := h.engine.(pwkhistory.Provider)
+		if !ok {
+			writeError(w, http.StatusNotImplemented, "transcript unavailable")
+			return
+		}
+		read := provider.PWKHistory().SharedTranscript
+		if read == nil {
+			writeError(w, http.StatusNotImplemented, "transcript unavailable")
+			return
+		}
+		entries, err = read(ctx, huddle.UID, huddle.Config.WorkspaceKey())
+		if err != nil {
+			var engineErr *durable.Error
+			switch {
+			case errors.Is(err, context.DeadlineExceeded):
+				writeError(w, http.StatusGatewayTimeout, "transcript timed out")
+			case errors.As(err, &engineErr) && engineErr.Code == "transcript_too_large":
+				writeError(w, http.StatusRequestEntityTooLarge, "transcript is too large to display")
+			default:
+				internalError(w, err)
+			}
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Title   string                       `json:"title"`
+		Entries []pwkhistory.TranscriptEntry `json:"entries"`
+	}{Title: huddle.Title, Entries: entries})
+}

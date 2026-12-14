@@ -1,0 +1,88 @@
+package pages
+
+import pwkapi "github.com/dector/pwk/api"
+
+templ Transcript(transcript pwkapi.Transcript, problem string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Transcript · PWK Web UI</title>
+			<style>
+				html { color-scheme: dark; background: #111; color: #eee; font-family: system-ui, sans-serif; }
+				main { max-width: 52rem; margin-inline: auto; padding: 2rem 1rem; }
+				a, summary { color: #bbb; }
+				h1 { font-size: 1.5rem; overflow-wrap: anywhere; }
+				h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+				article, details { margin: 0 0 0.75rem; padding: 0.85rem 1rem; border: 1px solid #363636; border-radius: 0.5rem; background: #1a1a1a; }
+				summary { cursor: pointer; overflow-wrap: anywhere; }
+				p, pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+				pre { margin-top: 0.75rem; }
+			</style>
+		</head>
+		<body>
+			<main>
+				<a href="/">All sessions</a>
+				<h1>
+					if transcript.Title != "" {
+						{ transcript.Title }
+					} else if problem != "" {
+						Transcript
+					} else {
+						Untitled session
+					}
+				</h1>
+				if problem != "" {
+					<p>{ problem }</p>
+				} else if len(transcript.Entries) == 0 {
+					<p>No saved discussion yet.</p>
+				} else {
+					for _, entry := range transcript.Entries {
+						@transcriptEntry(entry)
+					}
+				}
+			</main>
+		</body>
+	</html>
+}
+
+templ transcriptEntry(entry pwkapi.TranscriptEntry) {
+	switch entry.Role {
+		case "user", "assistant":
+			<article>
+				<h2>
+					if entry.Role == "user" {
+						User
+					} else {
+						Assistant
+					}
+				</h2>
+				<p>{ entry.Text }</p>
+			</article>
+		case "tool-call", "tool-result", "shell":
+			<details>
+				<summary>{ toolLabel(entry) }</summary>
+				<pre>{ entry.Text }</pre>
+			</details>
+	}
+}
+
+func toolLabel(entry pwkapi.TranscriptEntry) string {
+	var label string
+	switch entry.Role {
+	case "shell":
+		return "Shell command"
+	case "tool-call":
+		label = "Tool call"
+	case "tool-result":
+		label = "Tool result"
+		if entry.IsError {
+			label = "Tool error"
+		}
+	}
+	if entry.Tool != "" {
+		label += ": " + entry.Tool
+	}
+	return label
+}

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"net/url"
 	"strconv"
 
 	pwkapi "github.com/dector/pwk/api"
@@ -53,11 +54,19 @@ templ Home(huddles []pwkapi.Huddle, problem string) {
 					list-style: none;
 				}
 				.session-card {
+					display: block;
+					height: 100%;
+					box-sizing: border-box;
 					padding: 1rem;
+					color: inherit;
+					text-decoration: none;
 					border: 1px solid #363636;
 					border-radius: 0.5rem;
 					background: #1a1a1a;
 					overflow-wrap: anywhere;
+				}
+				.session-card:hover, .session-card:focus-visible {
+					border-color: #888;
 				}
 				.session-title {
 					margin: 0;
@@ -106,17 +115,19 @@ templ projectSessions(group projectGroup) {
 		</summary>
 		<ul class="sessions" role="list">
 			for _, huddle := range group.huddles {
-				<li class="session-card">
-					<h2 class="session-title">
-						if huddle.Title == "" {
-							Untitled session
-						} else {
-							{ huddle.Title }
+				<li>
+					<a class="session-card" href={ "/h/" + url.PathEscape(huddle.UID) }>
+						<h2 class="session-title">
+							if huddle.Title == "" {
+								Untitled session
+							} else {
+								{ huddle.Title }
+							}
+						</h2>
+						if huddle.Config != nil && huddle.Config.ProjectName != "" {
+							<p class="session-project">{ huddle.Config.ProjectName }</p>
 						}
-					</h2>
-					if huddle.Config != nil && huddle.Config.ProjectName != "" {
-						<p class="session-project">{ huddle.Config.ProjectName }</p>
-					}
+					</a>
 				</li>
 			}
 		</ul>

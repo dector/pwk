@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -37,6 +38,26 @@ func main() {
 			return
 		}
 		templ.Handler(pages.Home(huddles, "")).ServeHTTP(w, r)
+	})
+	mux.HandleFunc("GET /h/{uid}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		transcript, err := client.Transcript(r.Context(), r.PathValue("uid"))
+		if err != nil {
+			status, problem := http.StatusBadGateway, "Could not load the transcript from the PWK server."
+			var upstream *pwkapi.HTTPError
+			if errors.As(err, &upstream) {
+				switch upstream.StatusCode {
+				case http.StatusNotFound:
+					status, problem = http.StatusNotFound, "Session or transcript endpoint not found."
+				case http.StatusRequestEntityTooLarge:
+					status, problem = http.StatusRequestEntityTooLarge, "This transcript is too large to display."
+				}
+			}
+			log.Printf("load transcript: %v", err)
+			templ.Handler(pages.Transcript(transcript, problem), templ.WithStatus(status)).ServeHTTP(w, r)
+			return
+		}
+		templ.Handler(pages.Transcript(transcript, "")).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
