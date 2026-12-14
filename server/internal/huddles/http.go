@@ -16,16 +16,26 @@ import (
 )
 
 type handler struct {
-	store  *Store
-	engine Engine
-	status *queueStatus
+	store           *Store
+	engine          Engine
+	status          *queueStatus
+	pollQueueCounts func(context.Context, map[string][]string) (map[string]int, error)
+}
+
+// RegisterOptions configures optional HTTP features.
+type RegisterOptions struct {
+	AllowQueuePolling bool
 }
 
 // Register installs the HTTP routes and returns a function to close the status sockets.
-func Register(mux *http.ServeMux, store *Store, e Engine) func() {
+func Register(mux *http.ServeMux, store *Store, e Engine, options RegisterOptions) func() {
 	h := &handler{store: store, engine: e}
+	status := policyOperations(e).QueueStatus
+	if options.AllowQueuePolling {
+		h.pollQueueCounts = status.QueueCounts
+	}
 	closeStatus := func() {}
-	if status := policyOperations(e).QueueStatus; status.QueueCounts != nil && status.ObserveQueueCounts != nil {
+	if status.QueueCounts != nil && status.ObserveQueueCounts != nil {
 		h.status = newQueueStatus(store.queueProjects, status)
 		mux.HandleFunc("GET /huddles/status", h.status.connect)
 		closeStatus = h.status.close
@@ -257,7 +267,7 @@ func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
 			status.ChildCounts, status.ChildRunningCounts = &total, &running
 		}
 	}
-	if read := policyOperations(h.engine).QueueStatus.QueueCounts; read != nil && r.URL.Query().Get("queue") == "true" {
+	if read := h.pollQueueCounts; read != nil && r.URL.Query().Get("queue") == "true" {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		projects, err := h.store.queueProjects(ctx)

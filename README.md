@@ -85,9 +85,12 @@ Clients that want to share a boot ID can use `DialChatWithBootID` instead.
 The TUI opens one server-wide WebSocket at `GET /huddles/status`, separate
 from chat sockets. It receives a `{"queue_counts":{}}` snapshot followed by
 `{"uid":"…","count":0}` updates; a zero count clears the badge. On reconnect
-it replaces its counts with the new snapshot. The TUI polls for queue counts
-only when the stream is unavailable. Working and attention status still use
-`GET /huddles/working`.
+it replaces its counts with the new snapshot. The TUI requests queue counts
+via HTTP only when the stream is unavailable. The server ignores that fallback
+by default. Set `PWK_ENABLE_QUEUE_POLLING=1` on the server to allow legacy
+clients to poll for queue counts, or update those clients to use the WebSocket.
+Working status, attention, and sub-huddle counts still use
+`GET /huddles/working` regardless of this flag.
 
 ## Preview presets
 

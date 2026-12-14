@@ -22,7 +22,7 @@ func TestGitStatsEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	Register(mux, store, nil)
+	Register(mux, store, nil, RegisterOptions{})
 	get := func(uid string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/huddles/"+uid+"/git-stats", nil))

@@ -21,7 +21,7 @@ func TestHuddleAPI(t *testing.T) {
 	defer store.Close()
 	mux := http.NewServeMux()
 	e := &presetTestEngine{}
-	Register(mux, store, e)
+	Register(mux, store, e, RegisterOptions{})
 	chat := RegisterChat(mux, store, e)
 	chat.bootID = "test-boot"
 	defer chat.Close()

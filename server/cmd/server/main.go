@@ -71,7 +71,9 @@ func run() error {
 	}
 	defer closeWorker()
 	api := http.NewServeMux()
-	closeStatus := huddles.Register(api, store, worker)
+	closeStatus := huddles.Register(api, store, worker, huddles.RegisterOptions{
+		AllowQueuePolling: os.Getenv("PWK_ENABLE_QUEUE_POLLING") == "1",
+	})
 	defer closeStatus()
 	chat := huddles.RegisterChat(api, store, worker)
 	api.HandleFunc("POST /capabilities/check", chat.CheckCapabilities)

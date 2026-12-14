@@ -42,7 +42,7 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 	}
 	e := &historyTestEngine{}
 	mux := http.NewServeMux()
-	Register(mux, store, e)
+	Register(mux, store, e, RegisterOptions{})
 	get := func(uid string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/huddles/"+uid+"/history-preview", nil))
@@ -73,7 +73,7 @@ func (workingTestEngine) LiveRunStatuses() map[string]string {
 
 func TestWorkingHuddlesEndpoint(t *testing.T) {
 	mux := http.NewServeMux()
-	Register(mux, nil, workingTestEngine{})
+	Register(mux, nil, workingTestEngine{}, RegisterOptions{})
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/huddles/working", nil))
 	if w.Code != http.StatusOK || w.Body.String() != "[\"running\"]\n" || w.Header().Get("Cache-Control") != "no-store" {
