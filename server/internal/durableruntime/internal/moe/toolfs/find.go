@@ -96,7 +96,7 @@ func (r *findRules) load(ctx context.Context, i int, filename string, domain []s
 			if strings.HasSuffix(strings.TrimRight(line, " "), "/**") {
 				line = strings.TrimRight(line, " ") + "/*"
 			}
-			r[i] = append(r[i], gitignore.ParsePattern(line, domain))
+			r[i] = append(r[i], compileFindIgnore(line, domain))
 		}
 	}
 	if err := scanner.Err(); err != nil {
