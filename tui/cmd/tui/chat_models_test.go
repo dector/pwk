@@ -29,7 +29,7 @@ func TestChatModelCatalog(t *testing.T) {
 	pressChatKeys(t, m, tea.KeyPressMsg{Code: tea.KeyUp}) // Custom model, before the catalog arrives.
 	m.Update(load())
 	items := c.palette.items()
-	want := []string{"Default", "favorite", "sol-6.2+auto", "other", "Custom model…"}
+	want := []string{"Default", "sol-6.2+auto", "favorite", "other", "Custom model…"}
 	if len(items) != len(want) || c.palette.index != len(want)-1 {
 		t.Fatalf("unexpected items or selection after discovery: %+v, index %d", items, c.palette.index)
 	}
@@ -38,7 +38,7 @@ func TestChatModelCatalog(t *testing.T) {
 			t.Fatalf("item %d: got %q, want %q", i, items[i].label, label)
 		}
 	}
-	_, send := m.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
+	_, send := m.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
 	if send == nil || c.pending == nil || c.pending.Type != "set" || c.pending.Content != "/set model-id pwk/sol-6.2+auto" || c.draft != "keep me" {
 		t.Fatalf("did not select the exact advertised model without touching draft: %+v", c.pending)
 	}

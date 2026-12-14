@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -54,7 +55,8 @@ func (m model) updateChatModels(msg chatModelsLoaded) {
 	}
 	if selected.label != "" {
 		for i, item := range p.items() {
-			if item.label == selected.label && item.hotkey == selected.hotkey {
+			if item.modelName == selected.modelName && (item.modelName != "" ||
+				item.label == selected.label && item.hotkey == selected.hotkey) {
 				p.index = i
 				break
 			}
@@ -79,7 +81,7 @@ func (catalog *chatModelCatalog) items() []chatAction {
 		advertised[id] = true
 	}
 	seen := make(map[string]bool)
-	nextHotkey := '1'
+	var models []chatAction
 	add := func(name, id string, exact bool) {
 		if !validModelName(name) || seen[id] {
 			return
@@ -93,12 +95,7 @@ func (catalog *chatModelCatalog) items() []chatAction {
 		if label == "" {
 			label = name
 		}
-		item := chatAction{label: label, run: applyChatSetting(command)}
-		if nextHotkey <= '9' {
-			item.hotkey = string(nextHotkey)
-			nextHotkey++
-		}
-		items = append(items, item)
+		models = append(models, chatAction{label: label, modelName: name, run: applyChatSetting(command)})
 	}
 	for _, label := range catalog.configured {
 		label = strings.TrimSpace(label)
@@ -111,6 +108,13 @@ func (catalog *chatModelCatalog) items() []chatAction {
 	for _, id := range catalog.advertised {
 		add(id, id, true)
 	}
+	slices.SortStableFunc(models, compareChatModels)
+	for i := range models {
+		if i < 9 {
+			models[i].hotkey = string('1' + rune(i))
+		}
+	}
+	items = append(items, models...)
 	if catalog.status != "" {
 		items = append(items, chatAction{label: catalog.status, disabled: func(*chatScreen) bool { return true }})
 	}
@@ -118,6 +122,25 @@ func (catalog *chatModelCatalog) items() []chatAction {
 		m.chat.palette.custom = &customModelDialog{}
 		return nil
 	}})
+}
+
+func compareChatModels(a, b chatAction) int {
+	aLabel, bLabel := strings.ToLower(a.label), strings.ToLower(b.label)
+	aName, aSuffix, _ := strings.Cut(aLabel, "+")
+	bName, bSuffix, _ := strings.Cut(bLabel, "+")
+	if aSuffix == "" {
+		if bSuffix != "" {
+			return 1
+		}
+		return strings.Compare(aLabel, bLabel)
+	}
+	if bSuffix == "" {
+		return -1
+	}
+	if order := strings.Compare(aSuffix, bSuffix); order != 0 {
+		return order
+	}
+	return strings.Compare(aName, bName)
 }
 
 func exactModelCommand(id string) string {

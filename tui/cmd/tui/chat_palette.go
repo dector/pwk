@@ -9,6 +9,7 @@ import (
 
 type chatAction struct {
 	label, hotkey, group string
+	modelName            string
 	italic               bool
 	submenu              *chatPaletteLevel
 	run                  func(*model) tea.Cmd
