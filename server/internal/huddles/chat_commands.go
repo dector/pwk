@@ -84,7 +84,7 @@ func huddleCommands(huddle Huddle) []helpCommand {
 		commands = append(commands,
 			helpCommand{Command: "/start", Description: "Start without sending a prompt (the first plain prompt also starts the huddle)"},
 			helpCommand{Command: modeCommand, Description: "Choose whether to load AGENTS.md at startup"},
-			helpCommand{Command: "/+tool <read|bash|edit|write|worker>", Description: "Enable one tool before /start"},
+			helpCommand{Command: "/+tool <read|bash|edit|write|grep|find|ls|worker>", Description: "Enable one tool before /start"},
 			helpCommand{Command: "/++basic", Description: "Enable read, bash, edit, and write"})
 	}
 	if huddle.Lifecycle == "started" {

@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +21,18 @@ import (
 )
 
 func TestMoeCodemodeRoundTrip(t *testing.T) {
+	testMoeCodemodeRoundTrip(t, false)
+}
+
+func TestMoeCodemodeDiscoveryTools(t *testing.T) {
+	if _, err := exec.LookPath("rg"); err != nil {
+		t.Skip("ripgrep is required for grep and find")
+	}
+	testMoeCodemodeRoundTrip(t, true)
+}
+
+func testMoeCodemodeRoundTrip(t *testing.T, discovery bool) {
+	t.Helper()
 	bundle := os.Getenv("PWK_MOEJS_TEST_BUNDLE")
 	if bundle == "" {
 		t.Skip("set PWK_MOEJS_TEST_BUNDLE to run the embedded guest integration test")
@@ -28,7 +42,8 @@ func TestMoeCodemodeRoundTrip(t *testing.T) {
 		keep   = "Codemode fixture heading"
 		omit   = "Unfiltered fixture body must stay out of the model context."
 		reply  = "Read the heading."
-		code   = `for (const name of ["process", "fetch", "require", "hostShellStart", "hostSQL", "hostToolFS", "hostCodemode"]) {
+	)
+	code := `for (const name of ["process", "fetch", "require", "hostShellStart", "hostSQL", "hostToolFS", "hostCodemode"]) {
   if (name in globalThis) throw new Error("unexpected host capability: " + name);
 }
 for (const name of ["bash", "write", "edit", "worker", "codemode"]) {
@@ -36,9 +51,22 @@ for (const name of ["bash", "write", "edit", "worker", "codemode"]) {
 }
 const declaration = await api("read");
 if (typeof declaration !== "string" || !declaration.includes("path")) throw new Error("missing read declaration");
-const file = await tools.read({ path: "fixture.txt" });
+`
+	selected := []string{"read", "codemode"}
+	if discovery {
+		selected = append(selected, "grep", "find", "ls")
+		code += `const [found, matches, entries] = await Promise.all([
+  tools.find({ pattern: "*.txt" }),
+  tools.grep({ pattern: "fixture heading", literal: true }),
+  tools.ls({}),
+]);
+if (found !== "fixture.txt") throw new Error("unexpected find output: " + found);
+if (!matches.includes("fixture.txt:1:Codemode fixture heading")) throw new Error("unexpected grep output: " + matches);
+if (!entries.includes("fixture.txt")) throw new Error("unexpected ls output: " + entries);
+`
+	}
+	code += `const file = await tools.read({ path: "fixture.txt" });
 return file.split("\n")[0];`
-	)
 	cwd := t.TempDir()
 	if err := os.WriteFile(filepath.Join(cwd, "fixture.txt"), []byte(keep+"\n"+omit+"\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -93,6 +121,13 @@ return file.split("\n")[0];`
 					reject("expected codemode with a code parameter, got tools %v", names)
 					return
 				}
+				want := slices.Clone(selected)
+				slices.Sort(want)
+				slices.Sort(names)
+				if !slices.Equal(names, want) {
+					reject("expected tools %v, got %v", want, names)
+					return
+				}
 			} else {
 				var results []string
 				for _, message := range request.Messages {
@@ -145,7 +180,7 @@ return file.split("\n")[0];`
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Mode, cfg.Model, cfg.Tools = "normal", "sol", []string{"read", "codemode"}
+	cfg.Mode, cfg.Model, cfg.Tools = "normal", "sol", selected
 	const huddle = "codemode-round-trip"
 	sub, err := worker.Subscribe(ctx, huddle, cfg)
 	if err != nil {

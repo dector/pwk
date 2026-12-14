@@ -64,6 +64,23 @@ stopping point, and remaining work. No shell access is needed. The receiving
 agent is asked to acknowledge the summary and wait. The original huddle stays
 open. Use the title the agent reports to find and open the new huddle.
 
+## Read-only discovery tools
+
+Before starting a huddle, use `/+tool grep`, `/+tool find`, or `/+tool ls` to
+opt in. The Basic preset is unchanged. `grep` searches file contents and
+returns paths and line numbers. `find` matches file globs and respects
+`.gitignore`. `ls` lists directory entries, including dotfiles. `grep` and
+`find` require `rg` (ripgrep) on the **server's** `PATH`; `ls` does not. These
+tools don't require `bash`. When Codemode is configured, scripts can also call
+the discovery tools that are enabled for that huddle.
+
+**Read-only does not mean repo-only.** The huddle's working directory resolves
+relative paths; it is not a filesystem sandbox. Enabled file tools can access
+paths outside the workspace within the server user's OS permissions. Codemode
+has no direct filesystem access, but its calls inherit the enabled tools'
+permissions. If `bash` is enabled, it also runs with the server user's
+filesystem permissions.
+
 ## Git Loom
 
 When built with Git Loom, the TUI sends its Linux boot ID when opening or

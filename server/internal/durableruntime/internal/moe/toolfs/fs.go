@@ -258,6 +258,8 @@ func (f *FS) operate(ctx context.Context, cwd, op, target, arg string) (any, err
 		return path, nil
 	case "canonical":
 		return filepath.EvalSymlinks(path)
+	case "grep", "find", "ls":
+		return discover(ctx, op, path, arg)
 	case "info", "exists":
 		st, err := os.Lstat(path)
 		if op == "exists" && errors.Is(err, os.ErrNotExist) {

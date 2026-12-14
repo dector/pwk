@@ -1,5 +1,6 @@
 import { err, ExecutionError, FileError, LineScanner, ok, rangeDecoder } from "@earendil-works/pi-durable/env";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
+import { discoveryTools } from "./discovery.js";
 
 // Bridge chunk size, not a file/tool limit. Keep in sync with moeToolChunk.
 const chunkSize = 64 * 1024;
@@ -11,7 +12,7 @@ const isAborted = context => context?.abortSignal?.aborted;
 
 export const moeFileTools = {
   name: "worker-tools",
-  tools: [createReadTool(), createEditTool(), createWriteTool()],
+  tools: [createReadTool(), createEditTool(), createWriteTool(), ...discoveryTools],
 };
 
 function fromBase64(encoded) {
@@ -72,6 +73,7 @@ export function createMoeToolEnv({ cwd, call, exec }) {
     canonicalPath: (path, context) => checkedRequest("canonical", path, context),
     exists: (path, context) => checkedRequest("exists", path, context),
     fileInfo: (path, context) => checkedRequest("info", path, context),
+    discover: (op, path, options, context) => checkedRequest(op, path, context, JSON.stringify(options)),
     async readTextFile(path, context) {
       const opened = await open("open_read", path, context, "text");
       if (!opened.ok) return opened;

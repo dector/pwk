@@ -100,8 +100,9 @@ export function parseConfig(input: unknown, standalone = false): Config | Standa
       thinking_level: value.thinking_level as ModelThinkingLevel,
     };
   }
-  if (!Array.isArray(value.tools) || value.tools.some((tool) => !["read", "bash", "edit", "write", "worker", "codemode"].includes(tool))) {
-    throw new CommandError("configuration", "tools must be an array containing only read, bash, edit, write, worker, codemode");
+  const supportedTools = ["read", "bash", "edit", "write", "grep", "find", "ls", "worker", "codemode"];
+  if (!Array.isArray(value.tools) || value.tools.some((tool) => !supportedTools.includes(tool))) {
+    throw new CommandError("configuration", `tools must be an array containing only ${supportedTools.join(", ")}`);
   }
   if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
   const mode = value.mode === undefined ? "mini" : value.mode;

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -497,8 +498,9 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	} else if text == "/help" {
 		kind = "help"
 	} else if parts[0] == "/+tool" {
-		if len(parts) != 2 || (parts[1] != "read" && parts[1] != "bash" && parts[1] != "edit" && parts[1] != "write" && parts[1] != "worker") {
-			c.notice = "Usage: /+tool <read|bash|edit|write|worker>"
+		const supported = "read|bash|edit|write|grep|find|ls|worker"
+		if len(parts) != 2 || !slices.Contains(strings.Split(supported, "|"), parts[1]) {
+			c.notice = "Usage: /+tool <" + supported + ">"
 			return nil
 		}
 		kind, tool = "add_tool", parts[1]
