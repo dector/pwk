@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	apiv2 "github.com/dector/pwk/server/internal/api/v2"
 	"github.com/dector/pwk/server/internal/huddles"
 	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/joho/godotenv"
@@ -71,6 +72,7 @@ func run() error {
 	}
 	defer closeWorker()
 	api := http.NewServeMux()
+	apiv2.Register(api, store)
 	closeStatus := huddles.Register(api, store, worker)
 	defer closeStatus()
 	chat := huddles.RegisterChat(api, store, worker)
