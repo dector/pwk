@@ -4,38 +4,27 @@ import (
 	"sort"
 	"strings"
 
-	pwkapi "github.com/dector/pwk/api"
+	apiv2 "github.com/dector/pwk/api/v2"
 )
 
 type projectGroup struct {
 	name    string
-	huddles []pwkapi.Huddle
+	huddles []apiv2.HuddleListItem
 }
 
-func groupByProject(huddles []pwkapi.Huddle) []projectGroup {
-	type projectKey struct {
-		workspace string
-		name      string
-	}
-
+func groupByProject(huddles []apiv2.HuddleListItem) []projectGroup {
 	var groups []projectGroup
-	indices := make(map[projectKey]int)
+	indices := make(map[string]int)
 	for _, huddle := range huddles {
-		var name string
-		if huddle.Config != nil {
-			name = strings.TrimSpace(huddle.Config.ProjectName)
+		var id, name string
+		if huddle.Project != nil {
+			id = huddle.Project.ID
+			name = strings.TrimSpace(huddle.Project.Name)
 		}
-		var key projectKey
-		if name != "" {
-			key.workspace = huddle.Config.WorkspaceKey()
-			if key.workspace == "" {
-				key.name = name
-			}
-		}
-		idx, exists := indices[key]
+		idx, exists := indices[id]
 		if !exists {
 			idx = len(groups)
-			indices[key] = idx
+			indices[id] = idx
 			groups = append(groups, projectGroup{name: name})
 		}
 		// Keep the API order, as the TUI's normal list does.

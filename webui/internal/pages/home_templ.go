@@ -12,10 +12,10 @@ import (
 	"net/url"
 	"strconv"
 
-	pwkapi "github.com/dector/pwk/api"
+	apiv2 "github.com/dector/pwk/api/v2"
 )
 
-func Home(huddles []pwkapi.Huddle, filters SessionFilters, problem string) templ.Component {
+func Home(huddles []apiv2.HuddleListItem, filters SessionFilters, problem string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -390,15 +390,15 @@ func projectSessions(group projectGroup) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if huddle.Config != nil && huddle.Config.ProjectName != "" {
+			if huddle.Project != nil && huddle.Project.Name != "" {
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<p class=\"session-project\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var15 string
-				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(huddle.Config.ProjectName)
+				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(huddle.Project.Name)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 253, Col: 61}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 253, Col: 55}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 				if templ_7745c5c3_Err != nil {

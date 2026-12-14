@@ -11,6 +11,7 @@ import (
 
 	"github.com/a-h/templ"
 	pwkapi "github.com/dector/pwk/api"
+	apiv2 "github.com/dector/pwk/api/v2"
 	"github.com/dector/pwk/webui/internal/pages"
 )
 
@@ -31,6 +32,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid SERVER_URL: %v", err)
 	}
+	listClient, err := apiv2.NewClient(serverURL, nil)
+	if err != nil {
+		log.Fatalf("invalid SERVER_URL: %v", err)
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/", http.FileServer(http.FS(assets)))
@@ -38,13 +43,13 @@ func main() {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		filters := pages.ParseSessionFilters(r.URL.Query())
-		huddles, err := client.ListHuddles(r.Context(), filters.ListOptions())
+		huddles, err := listClient.ListHuddles(r.Context(), apiv2.ListHuddlesOptions{})
 		if err != nil {
 			log.Printf("list huddles: %v", err)
 			templ.Handler(pages.Home(nil, filters, "Could not load sessions from the PWK server."), templ.WithStatus(http.StatusBadGateway)).ServeHTTP(w, r)
 			return
 		}
-		templ.Handler(pages.Home(filters.Apply(huddles), filters, "")).ServeHTTP(w, r)
+		templ.Handler(pages.Home(filters.Apply(huddles.Items), filters, "")).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /h/{uid}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

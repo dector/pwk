@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"slices"
 
-	pwkapi "github.com/dector/pwk/api"
+	apiv2 "github.com/dector/pwk/api/v2"
 )
 
 type SessionFilters struct {
@@ -25,24 +25,16 @@ func ParseSessionFilters(query url.Values) SessionFilters {
 	return filters
 }
 
-func (f SessionFilters) ListOptions() pwkapi.ListHuddlesOptions {
-	switch f.view {
-	case "archived":
-		return pwkapi.ListHuddlesOptions{Archived: pwkapi.ArchivedOnly}
-	case "completed":
-		return pwkapi.ListHuddlesOptions{Completed: true}
-	default:
-		return pwkapi.ListHuddlesOptions{}
-	}
-}
-
-func (f SessionFilters) Apply(huddles []pwkapi.Huddle) []pwkapi.Huddle {
-	// Like the TUI, include both kinds of huddles in Archived and Completed.
-	if f.view != "" || f.headless == "include" {
-		return huddles
-	}
-	return slices.DeleteFunc(huddles, func(huddle pwkapi.Huddle) bool {
-		return huddle.Headless != (f.headless == "only")
+func (f SessionFilters) Apply(huddles []apiv2.HuddleListItem) []apiv2.HuddleListItem {
+	return slices.DeleteFunc(huddles, func(huddle apiv2.HuddleListItem) bool {
+		switch f.view {
+		case "archived":
+			return !huddle.IsArchived
+		case "completed":
+			return huddle.IsArchived || !huddle.IsCompleted
+		default:
+			return huddle.IsArchived || (f.headless != "include" && huddle.IsHeadless != (f.headless == "only"))
+		}
 	})
 }
 

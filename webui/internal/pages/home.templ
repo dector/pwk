@@ -4,10 +4,10 @@ import (
 	"net/url"
 	"strconv"
 
-	pwkapi "github.com/dector/pwk/api"
+	apiv2 "github.com/dector/pwk/api/v2"
 )
 
-templ Home(huddles []pwkapi.Huddle, filters SessionFilters, problem string) {
+templ Home(huddles []apiv2.HuddleListItem, filters SessionFilters, problem string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -249,8 +249,8 @@ templ projectSessions(group projectGroup) {
 								{ huddle.Title }
 							}
 						</h2>
-						if huddle.Config != nil && huddle.Config.ProjectName != "" {
-							<p class="session-project">{ huddle.Config.ProjectName }</p>
+						if huddle.Project != nil && huddle.Project.Name != "" {
+							<p class="session-project">{ huddle.Project.Name }</p>
 						}
 					</a>
 					<div id={ "preview-slot-" + url.PathEscape(huddle.UID) }></div>
