@@ -5,20 +5,24 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/dector/pwk/server/internal/huddles"
 )
 
 type huddleListItem struct {
-	UID         string      `json:"uid"`
-	Title       string      `json:"title"`
-	Project     *projectRef `json:"project"`
-	CreatedAt   time.Time   `json:"created_at"`
-	HasDraft    bool        `json:"has_draft"`
-	IsArchived  bool        `json:"archived"`
-	IsCompleted bool        `json:"completed"`
-	IsHeadless  bool        `json:"headless"`
+	UID         string         `json:"uid"`
+	Title       string         `json:"title"`
+	Project     *projectRef    `json:"project"`
+	Location    huddleLocation `json:"location"`
+	CreatedAt   time.Time      `json:"created_at"`
+	HasDraft    bool           `json:"has_draft"`
+	IsArchived  bool           `json:"archived"`
+	IsCompleted bool           `json:"completed"`
+	IsHeadless  bool           `json:"headless"`
 }
 
 type projectRef struct {
@@ -26,7 +30,12 @@ type projectRef struct {
 	Name string `json:"name"`
 }
 
+type huddleLocation struct {
+	CWD string `json:"cwd"`
+}
+
 func Register(mux *http.ServeMux, store *huddles.Store) {
+	home, _ := os.UserHomeDir()
 	mux.HandleFunc("GET /v2/huddles", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		query, err := url.ParseQuery(r.URL.RawQuery)
@@ -46,6 +55,7 @@ func Register(mux *http.ServeMux, store *huddles.Store) {
 			item := huddleListItem{
 				UID:         summary.UID,
 				Title:       summary.Title,
+				Location:    huddleLocation{CWD: shortenHome(summary.CWD, home)},
 				CreatedAt:   summary.CreatedAt,
 				HasDraft:    summary.HasDraft,
 				IsArchived:  summary.IsArchived,
@@ -61,6 +71,21 @@ func Register(mux *http.ServeMux, store *huddles.Store) {
 			Items []huddleListItem `json:"items"`
 		}{Items: items})
 	})
+}
+
+func shortenHome(cwd, home string) string {
+	if home == "" {
+		return cwd
+	}
+	home = filepath.Clean(home)
+	if cwd == home {
+		return "~"
+	}
+	sep := string(filepath.Separator)
+	if relative, ok := strings.CutPrefix(cwd, strings.TrimSuffix(home, sep)+sep); ok {
+		return "~/" + relative
+	}
+	return cwd
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

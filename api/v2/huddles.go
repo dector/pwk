@@ -36,19 +36,24 @@ type HuddleList struct {
 }
 
 type HuddleListItem struct {
-	UID         string      `json:"uid"`
-	Title       string      `json:"title"`
-	Project     *ProjectRef `json:"project"`
-	CreatedAt   time.Time   `json:"created_at"`
-	HasDraft    bool        `json:"has_draft"`
-	IsArchived  bool        `json:"archived"`
-	IsCompleted bool        `json:"completed"`
-	IsHeadless  bool        `json:"headless"`
+	UID         string         `json:"uid"`
+	Title       string         `json:"title"`
+	Project     *ProjectRef    `json:"project"`
+	Location    HuddleLocation `json:"location"`
+	CreatedAt   time.Time      `json:"created_at"`
+	HasDraft    bool           `json:"has_draft"`
+	IsArchived  bool           `json:"archived"`
+	IsCompleted bool           `json:"completed"`
+	IsHeadless  bool           `json:"headless"`
 }
 
 type ProjectRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+type HuddleLocation struct {
+	CWD string `json:"cwd"` // The server may shorten its home directory to ~.
 }
 
 func (c *Client) ListHuddles(ctx context.Context, opts ListHuddlesOptions) (HuddleList, error) {

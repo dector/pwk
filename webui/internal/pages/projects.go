@@ -12,19 +12,33 @@ type projectGroup struct {
 	huddles []apiv2.HuddleListItem
 }
 
-func groupByProject(huddles []apiv2.HuddleListItem) []projectGroup {
+func groupByProjectOrDirectory(huddles []apiv2.HuddleListItem) []projectGroup {
+	type groupKey struct {
+		projectID string
+		cwd       string
+	}
 	var groups []projectGroup
-	indices := make(map[string]int)
+	indices := make(map[groupKey]int)
 	for _, huddle := range huddles {
-		var id, name string
+		var key groupKey
+		var name string
 		if huddle.Project != nil {
-			id = huddle.Project.ID
+			key.projectID = huddle.Project.ID
 			name = strings.TrimSpace(huddle.Project.Name)
+			if name == "" {
+				name = key.projectID
+			}
+		} else {
+			key.cwd = huddle.Location.CWD
+			name = key.cwd
+			if name == "" {
+				name = "Unknown working directory"
+			}
 		}
-		idx, exists := indices[id]
+		idx, exists := indices[key]
 		if !exists {
 			idx = len(groups)
-			indices[id] = idx
+			indices[key] = idx
 			groups = append(groups, projectGroup{name: name})
 		}
 		// Keep the API order, as the TUI's normal list does.
@@ -32,10 +46,7 @@ func groupByProject(huddles []apiv2.HuddleListItem) []projectGroup {
 	}
 
 	sort.SliceStable(groups, func(i, j int) bool {
-		if groups[j].name == "" {
-			return groups[i].name != ""
-		}
-		return groups[i].name != "" && strings.ToLower(groups[i].name) < strings.ToLower(groups[j].name)
+		return strings.ToLower(groups[i].name) < strings.ToLower(groups[j].name)
 	})
 	return groups
 }

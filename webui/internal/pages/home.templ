@@ -151,7 +151,7 @@ templ Home(huddles []apiv2.HuddleListItem, filters SessionFilters, problem strin
 				} else if len(huddles) == 0 {
 					<p>No sessions match these filters.</p>
 				} else {
-					@sessionBrowser(groupByProject(huddles))
+					@sessionBrowser(groupByProjectOrDirectory(huddles))
 				}
 			</main>
 		</body>
@@ -218,11 +218,7 @@ templ sessionBrowser(groups []projectGroup) {
 templ projectSessions(group projectGroup) {
 	<details class="project">
 		<summary>
-			if group.name == "" {
-				No project
-			} else {
-				{ group.name }
-			}
+			{ group.name }
 			<span class="project-count">
 				if len(group.huddles) == 1 {
 					1 session
