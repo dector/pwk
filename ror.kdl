@@ -12,6 +12,11 @@ task ui {
     cmd "cd tui && go run -tags %%feature-tags%% ./cmd/tui"
 }
 
+task webui {
+    description "Run the standalone Web UI behind Gust"
+    cmd "cd webui && ror dev"
+}
+
 task build {
     description "Build the terminal UI to bin/pwk"
     cmd "cd tui && mkdir -p ../bin && go build -o ../bin/pwk ./cmd/tui"

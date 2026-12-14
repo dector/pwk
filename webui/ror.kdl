@@ -1,0 +1,25 @@
+default task=dev
+
+task dev {
+    description "Run Web UI behind Gust with live reload"
+    cmd #"""
+        go tool gust \
+        -T \
+        -p 10788:10791 \
+        -h / \
+        -e 'exec ./bin/webui' \
+        --e.before 'ror gen && go build -o ./bin/webui ./cmd/webui' \
+        --exclude bin \
+        --exclude.glob '*_templ.go'
+    """#
+}
+
+task gen {
+    description "Generate Go code from templ files"
+    cmd "go tool templ generate"
+}
+
+task fmt {
+    description "Format Go and templ files"
+    cmd "go fmt ./... && go tool templ fmt ."
+}
