@@ -1,6 +1,12 @@
 package pages
 
-templ Home() {
+import (
+	"strconv"
+
+	pwkapi "github.com/dector/pwk/api"
+)
+
+templ Home(huddles []pwkapi.Huddle, problem string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -14,10 +20,105 @@ templ Home() {
 					color: #eee;
 					font-family: system-ui, sans-serif;
 				}
+				main {
+					max-width: 72rem;
+					margin-inline: auto;
+					padding: 2rem 1rem;
+				}
+				h1 {
+					margin: 0 0 1.25rem;
+					font-size: 1.5rem;
+				}
+				.project {
+					margin-bottom: 0.75rem;
+					border: 1px solid #363636;
+					border-radius: 0.5rem;
+				}
+				.project summary {
+					padding: 0.85rem 1rem;
+					cursor: pointer;
+					overflow-wrap: anywhere;
+				}
+				.project-count {
+					margin-inline-start: 0.5rem;
+					color: #aaa;
+					font-size: 0.875rem;
+				}
+				.sessions {
+					display: grid;
+					grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+					gap: 0.75rem;
+					margin: 0;
+					padding: 0 1rem 1rem;
+					list-style: none;
+				}
+				.session-card {
+					padding: 1rem;
+					border: 1px solid #363636;
+					border-radius: 0.5rem;
+					background: #1a1a1a;
+					overflow-wrap: anywhere;
+				}
+				.session-title {
+					margin: 0;
+					font-size: 1rem;
+					font-weight: 600;
+				}
+				.session-project {
+					margin: 0.35rem 0 0;
+					color: #aaa;
+					font-size: 0.875rem;
+				}
 			</style>
 		</head>
 		<body>
-			<main>OK</main>
+			<main>
+				<h1>Sessions</h1>
+				if problem != "" {
+					<p>{ problem }</p>
+				} else if len(huddles) == 0 {
+					<p>No non-archived sessions.</p>
+				} else {
+					for _, group := range groupByProject(huddles) {
+						@projectSessions(group)
+					}
+				}
+			</main>
 		</body>
 	</html>
+}
+
+templ projectSessions(group projectGroup) {
+	<details class="project">
+		<summary>
+			if group.name == "" {
+				No project
+			} else {
+				{ group.name }
+			}
+			<span class="project-count">
+				if len(group.huddles) == 1 {
+					1 session
+				} else {
+					{ strconv.Itoa(len(group.huddles)) + " sessions" }
+				}
+			</span>
+		</summary>
+		<ul class="sessions" role="list">
+			for _, huddle := range group.huddles {
+				<li class="session-card">
+					<h2 class="session-title">
+						if huddle.Title == "" {
+							Untitled session
+						} else {
+							{ huddle.Title }
+						}
+					</h2>
+					if huddle.Config != nil && huddle.Config.ProjectName != "" {
+						<p class="session-project">{ huddle.Config.ProjectName }</p>
+					}
+				</li>
+			}
+		</ul>
+	</details>
 }

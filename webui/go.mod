@@ -7,14 +7,19 @@ tool (
 	github.com/dector/gust
 )
 
-require github.com/a-h/templ v0.3.920
+require (
+	github.com/a-h/templ v0.3.920
+	github.com/dector/pwk/api v0.0.0
+)
+
+replace github.com/dector/pwk/api => ../api
 
 require (
 	github.com/a-h/parse v0.0.0-20250122154542-74294addb73e // indirect
 	github.com/andybalholm/brotli v1.1.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cli/browser v1.3.0 // indirect
-	github.com/coder/websocket v1.8.13 // indirect
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dector/gust v0.0.0-20261013133243-24a644c007ca // indirect
 	github.com/dector/nettw v0.1.1 // indirect
 	github.com/dector/serv v0.8.4-0.20260923002515-7a5ec94db582 // indirect

@@ -6,7 +6,7 @@ task dev {
         go tool gust \
         -T \
         -p 10788:10791 \
-        -h / \
+        -h /health \
         -e 'exec ./bin/webui' \
         --e.before 'ror gen && go build -o ./bin/webui ./cmd/webui' \
         --exclude bin \
