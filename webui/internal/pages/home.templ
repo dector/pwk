@@ -7,7 +7,7 @@ import (
 	pwkapi "github.com/dector/pwk/api"
 )
 
-templ Home(huddles []pwkapi.Huddle, problem string) {
+templ Home(huddles []pwkapi.Huddle, filters SessionFilters, problem string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -30,6 +30,26 @@ templ Home(huddles []pwkapi.Huddle, problem string) {
 					margin: 0 0 1.25rem;
 					font-size: 1.5rem;
 				}
+				.session-filters {
+					display: flex;
+					flex-wrap: wrap;
+					gap: 0.5rem;
+					margin-bottom: 0.75rem;
+				}
+				.session-filter {
+					padding: 0.4rem 0.7rem;
+					color: inherit;
+					text-decoration: none;
+					border: 1px solid #555;
+					border-radius: 0.5rem;
+				}
+				.session-filter:hover {
+					text-decoration: underline;
+				}
+				.session-filter[aria-current] {
+					background: #eee;
+					color: #111;
+				}
 				.project {
 					margin-bottom: 0.75rem;
 					border: 1px solid #363636;
@@ -46,8 +66,8 @@ templ Home(huddles []pwkapi.Huddle, problem string) {
 					font-size: 0.875rem;
 				}
 				.sessions {
-					display: grid;
-					grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+					display: flex;
+					flex-direction: column;
 					gap: 0.75rem;
 					margin: 0;
 					padding: 0 1rem 1rem;
@@ -55,7 +75,6 @@ templ Home(huddles []pwkapi.Huddle, problem string) {
 				}
 				.session-card {
 					display: block;
-					height: 100%;
 					box-sizing: border-box;
 					padding: 1rem;
 					color: inherit;
@@ -83,10 +102,11 @@ templ Home(huddles []pwkapi.Huddle, problem string) {
 		<body>
 			<main>
 				<h1>Sessions</h1>
+				@sessionFilters(filters)
 				if problem != "" {
 					<p>{ problem }</p>
 				} else if len(huddles) == 0 {
-					<p>No non-archived sessions.</p>
+					<p>No sessions match these filters.</p>
 				} else {
 					for _, group := range groupByProject(huddles) {
 						@projectSessions(group)
@@ -95,6 +115,27 @@ templ Home(huddles []pwkapi.Huddle, problem string) {
 			</main>
 		</body>
 	</html>
+}
+
+templ sessionFilters(filters SessionFilters) {
+	<nav class="session-filters" aria-label="Session view">
+		@sessionFilterLink("Current", sessionFilterURL("", filters.headless), filters.view == "")
+		@sessionFilterLink("Archived", sessionFilterURL("archived", filters.headless), filters.view == "archived")
+		@sessionFilterLink("Completed", sessionFilterURL("completed", filters.headless), filters.view == "completed")
+	</nav>
+	if filters.view == "" {
+		<nav class="session-filters" aria-label="Headless sessions">
+			@sessionFilterLink("Hide headless", sessionFilterURL("", ""), filters.headless == "")
+			@sessionFilterLink("Include headless", sessionFilterURL("", "include"), filters.headless == "include")
+			@sessionFilterLink("Headless only", sessionFilterURL("", "only"), filters.headless == "only")
+		</nav>
+	}
+}
+
+templ sessionFilterLink(label, href string, selected bool) {
+	<a class="session-filter" href={ href } if selected {
+	aria-current="true"
+}>{ label }</a>
 }
 
 templ projectSessions(group projectGroup) {

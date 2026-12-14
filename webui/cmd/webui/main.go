@@ -31,13 +31,14 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		huddles, err := client.ListHuddles(r.Context(), pwkapi.ListHuddlesOptions{})
+		filters := pages.ParseSessionFilters(r.URL.Query())
+		huddles, err := client.ListHuddles(r.Context(), filters.ListOptions())
 		if err != nil {
 			log.Printf("list huddles: %v", err)
-			templ.Handler(pages.Home(nil, "Could not load sessions from the PWK server."), templ.WithStatus(http.StatusBadGateway)).ServeHTTP(w, r)
+			templ.Handler(pages.Home(nil, filters, "Could not load sessions from the PWK server."), templ.WithStatus(http.StatusBadGateway)).ServeHTTP(w, r)
 			return
 		}
-		templ.Handler(pages.Home(huddles, "")).ServeHTTP(w, r)
+		templ.Handler(pages.Home(filters.Apply(huddles), filters, "")).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /h/{uid}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

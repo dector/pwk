@@ -38,6 +38,7 @@ func groupByProject(huddles []pwkapi.Huddle) []projectGroup {
 			indices[key] = idx
 			groups = append(groups, projectGroup{name: name})
 		}
+		// Keep the API order, as the TUI's normal list does.
 		groups[idx].huddles = append(groups[idx].huddles, huddle)
 	}
 
