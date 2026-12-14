@@ -11,11 +11,14 @@ import (
 )
 
 type huddleListItem struct {
-	UID       string      `json:"uid"`
-	Title     string      `json:"title"`
-	Project   *projectRef `json:"project"`
-	CreatedAt time.Time   `json:"created_at"`
-	HasDraft  bool        `json:"has_draft"`
+	UID         string      `json:"uid"`
+	Title       string      `json:"title"`
+	Project     *projectRef `json:"project"`
+	CreatedAt   time.Time   `json:"created_at"`
+	HasDraft    bool        `json:"has_draft"`
+	IsArchived  bool        `json:"archived"`
+	IsCompleted bool        `json:"completed"`
+	IsHeadless  bool        `json:"headless"`
 }
 
 type projectRef struct {
@@ -41,10 +44,13 @@ func Register(mux *http.ServeMux, store *huddles.Store) {
 		items := make([]huddleListItem, 0, len(summaries))
 		for _, summary := range summaries {
 			item := huddleListItem{
-				UID:       summary.UID,
-				Title:     summary.Title,
-				CreatedAt: summary.CreatedAt,
-				HasDraft:  summary.HasDraft,
+				UID:         summary.UID,
+				Title:       summary.Title,
+				CreatedAt:   summary.CreatedAt,
+				HasDraft:    summary.HasDraft,
+				IsArchived:  summary.IsArchived,
+				IsCompleted: summary.IsCompleted,
+				IsHeadless:  summary.IsHeadless,
 			}
 			if summary.ProjectID != "" {
 				item.Project = &projectRef{ID: summary.ProjectID, Name: summary.ProjectName}

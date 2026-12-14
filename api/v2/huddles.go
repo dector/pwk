@@ -36,11 +36,14 @@ type HuddleList struct {
 }
 
 type HuddleListItem struct {
-	UID       string      `json:"uid"`
-	Title     string      `json:"title"`
-	Project   *ProjectRef `json:"project"`
-	CreatedAt time.Time   `json:"created_at"`
-	HasDraft  bool        `json:"has_draft"`
+	UID         string      `json:"uid"`
+	Title       string      `json:"title"`
+	Project     *ProjectRef `json:"project"`
+	CreatedAt   time.Time   `json:"created_at"`
+	HasDraft    bool        `json:"has_draft"`
+	IsArchived  bool        `json:"archived"`
+	IsCompleted bool        `json:"completed"`
+	IsHeadless  bool        `json:"headless"`
 }
 
 type ProjectRef struct {
