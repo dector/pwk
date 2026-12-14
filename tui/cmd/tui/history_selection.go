@@ -129,7 +129,7 @@ func (m model) visibleHistoryHuddles() []huddle {
 	return visible
 }
 
-// Keep the same huddle selected when a poll adds or removes other rows.
+// Keep the same huddle selected when live status adds or removes other rows.
 func (m *model) applyHistoryFilter() bool {
 	uid := m.selectedHuddleUID()
 	m.setHistoryList(m.visibleHistoryHuddles(), uid)

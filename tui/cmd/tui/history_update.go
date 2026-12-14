@@ -8,28 +8,45 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/dector/pwk/api"
 )
 
-func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cmd) {
-	wasWorking := m.selectedHuddleWorking()
-	if msg.failed {
-		return m, nextHistoryWorkingTick()
+func statusIDs(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
 	}
-	// A poll started before a snapshot cannot replace streamed counts, even
-	// if the stream has already disconnected by the time the poll returns.
-	if msg.queues != nil && !m.queueStreamLive && msg.queueEpoch == m.queueStreamEpoch {
-		m.queuedPrompts = msg.queues
+	return set
+}
+
+func (m model) applyHistoryActivity(huddles []huddle) {
+	if m.historyActivityView == nil {
+		return
 	}
-	m.updateAttentionQueue(msg.attention)
-	if !msg.repoHuddlesChecked.IsZero() {
-		m.repoHuddlesChecked = msg.repoHuddlesChecked
-		if msg.repoHuddleIDs != nil {
-			m.repoHuddleIDs = msg.repoHuddleIDs
-		}
+	for i := range huddles {
+		h := &huddles[i]
+		h.ChildCount = m.historyActivityView.Children[h.UID]
+		h.NeedsAttention = m.historyAttention[h.UID]
 	}
+}
+
+func (m model) applyChatActivity(c *chatScreen) {
+	if m.historyActivityView != nil {
+		c.huddle.ChildCount = m.historyActivityView.Children[c.huddle.UID]
+		c.runningSubHuddles = new(m.historyActivityView.RunningChildren[c.huddle.UID])
+	}
+}
+
+func (m *model) applyHuddleActivity(activity *pwkapi.HuddleActivity) tea.Cmd {
+	uid := m.selectedHuddleUID()
+	wasWorking, hadAttention := m.workingHuddles[uid], m.historyAttention[uid]
+	m.historyActivityView = activity
+	m.workingHuddles, m.failedHuddles = statusIDs(activity.Working), statusIDs(activity.Failed)
+	m.historyAttention = statusIDs(activity.Attention)
+	m.updateAttentionQueue(m.historyAttention)
 	m.repoHuddleUpdates = nil
-	for uid := range m.repoHuddleIDs {
-		if msg.attention[uid] || msg.failures[uid] {
+	for uid, cwd := range activity.RepoUpdates {
+		if directoryInRepo(cwd, m.repoRoot) {
 			if m.repoHuddleUpdates == nil {
 				m.repoHuddleUpdates = make(map[string]bool)
 			}
@@ -37,48 +54,27 @@ func (m model) updateHistoryWorking(msg historyWorkingLoaded) (tea.Model, tea.Cm
 		}
 	}
 	if c := m.chat; c != nil {
-		if msg.children != nil {
-			c.huddle.ChildCount = msg.children[c.huddle.UID]
-			c.runningSubHuddles = nil
-			if msg.runningChildren != nil {
-				running := msg.runningChildren[c.huddle.UID]
-				c.runningSubHuddles = &running
-			}
-		}
-		return m, nextHistoryWorkingTick()
+		m.applyChatActivity(c)
 	}
-	m.workingHuddles, m.failedHuddles = msg.huddles, msg.failures
-	if msg.children != nil {
-		for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
-			for i := range huddles {
-				huddles[i].ChildCount = msg.children[huddles[i].UID]
-			}
-		}
+	if !m.draftRecovery {
+		m.applyHistoryActivity(m.huddles)
+		m.applyHistoryActivity(m.historyCandidates)
 	}
-	var newReply, selectionChanged bool
-	if msg.attention != nil {
-		if m.selected < len(m.huddles) {
-			h := m.huddles[m.selected]
-			newReply = msg.attention[h.UID] && !h.NeedsAttention
-		}
-		for _, huddles := range [][]huddle{m.huddles, m.historyCandidates} {
-			for i := range huddles {
-				huddles[i].NeedsAttention = msg.attention[huddles[i].UID]
-			}
-		}
+	if m.chat != nil || m.loading || m.draftRecovery {
+		return nil
 	}
-	if m.err == nil && !m.loading && m.inActiveView() {
-		selectionChanged = m.applyHistoryFilter()
+	if m.err == nil && m.inActiveView() && m.applyHistoryFilter() {
+		return m.loadHistorySelection()
 	}
-	var refresh tea.Cmd
-	if m.chat == nil && !m.loading && !m.draftRecovery {
-		if selectionChanged {
-			refresh = m.loadHistorySelection()
-		} else if m.form == nil && (wasWorking || m.selectedHuddleWorking() || m.preview.Activity != nil || newReply) {
-			refresh = m.requestHistoryPreview(true)
+	working := m.workingHuddles[uid]
+	if m.form == nil && (working != wasWorking || (!hadAttention && m.historyAttention[uid])) {
+		if !working {
+			// An in-flight preview may predate the final reply.
+			m.preview.stop()
 		}
+		return m.requestHistoryPreview(true)
 	}
-	return m, tea.Batch(nextHistoryWorkingTick(), refresh)
+	return nil
 }
 
 func (m model) updateHuddlesLoaded(msg huddlesLoaded) (tea.Model, tea.Cmd) {
@@ -107,6 +103,7 @@ func (m model) updateHuddlesLoaded(msg huddlesLoaded) (tea.Model, tea.Cmd) {
 		}
 		huddles := msg.huddles
 		if !m.draftRecovery {
+			m.applyHistoryActivity(huddles)
 			huddles = slices.DeleteFunc(huddles, func(h huddle) bool { return !m.includesHuddle(h) })
 		}
 		if m.inCurrentHistory() {

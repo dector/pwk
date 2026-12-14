@@ -44,11 +44,13 @@ func (c *Client) GetHuddle(ctx context.Context, uid string) (Huddle, error) {
 }
 
 // WorkingHuddles requests activity, attention, queue, and child counts.
+// Deprecated: use ConnectStatus.
 func (c *Client) WorkingHuddles(ctx context.Context) (WorkingHuddles, error) {
 	return c.workingHuddles(ctx, "/huddles/working?attention=true&queue=true&children=true")
 }
 
 // WorkingHuddlesWithoutQueue requests the same data without asking for queue counts.
+// Deprecated: use ConnectStatus.
 func (c *Client) WorkingHuddlesWithoutQueue(ctx context.Context) (WorkingHuddles, error) {
 	return c.workingHuddles(ctx, "/huddles/working?attention=true&children=true")
 }

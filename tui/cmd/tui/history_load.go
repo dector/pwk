@@ -16,10 +16,11 @@ type historyPreview = pwkapi.HistoryPreview
 
 type historySelection struct {
 	historyPreview
-	request    uint64
-	cancel     context.CancelFunc
-	refreshing bool
-	err        error
+	request     uint64
+	cancel      context.CancelFunc
+	refreshing  bool
+	tickPending bool
+	err         error
 }
 
 func (p *historySelection) stop() {
@@ -43,7 +44,7 @@ func (m *model) loadHistoryPreview() tea.Cmd {
 }
 
 func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
-	if m.preview.cancel != nil || len(m.huddles) == 0 || m.huddles[m.selected].Lifecycle == "created" {
+	if m.client == nil || m.preview.cancel != nil || len(m.huddles) == 0 || m.huddles[m.selected].Lifecycle == "created" {
 		return nil
 	}
 	if refresh && m.historyLayout().previewRows == 0 {
@@ -139,71 +140,18 @@ func (m *model) loadDraftHistories() tea.Cmd {
 	}
 }
 
-type historyWorkingTick struct{}
+type historyPreviewTick struct{}
 
-type historyWorkingLoaded struct {
-	huddles            map[string]bool
-	attention          map[string]bool
-	failures           map[string]bool
-	queues             map[string]int
-	queueEpoch         uint64
-	children           map[string]int
-	runningChildren    map[string]int
-	repoHuddleIDs      map[string]bool
-	repoHuddlesChecked time.Time
-	failed             bool
+func (m model) canPollHistoryPreview() bool {
+	return m.client != nil && m.err == nil && m.chat == nil && m.form == nil && !m.loading && !m.draftRecovery &&
+		m.gitloom == nil && m.selectedHuddleWorking() && m.huddles[m.selected].Lifecycle != "created" &&
+		m.historyLayout().previewRows > 0
 }
 
-func nextHistoryWorkingTick() tea.Cmd {
-	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return historyWorkingTick{} })
-}
-
-func (m model) fetchWorkingHuddles() tea.Cmd {
-	inRepoChat := m.chat != nil && huddleInRepo(m.chat.huddle, m.repoRoot)
-	return func() tea.Msg {
-		ctx := context.Background()
-		fetch := m.client.WorkingHuddles
-		useStream := m.queueStreamStarting || m.queueStreamLive
-		if useStream {
-			fetch = m.client.WorkingHuddlesWithoutQueue
-		}
-		status, err := fetch(ctx)
-		if err != nil {
-			return historyWorkingLoaded{failed: true}
-		}
-		if useStream {
-			status.Queues = nil // This request was not a queue refresh.
-		}
-		asSet := func(ids []string) map[string]bool {
-			set := make(map[string]bool, len(ids))
-			for _, id := range ids {
-				set[id] = true
-			}
-			return set
-		}
-		if status.Attention == nil { // Older servers only return the working IDs.
-			return historyWorkingLoaded{huddles: asSet(status.Working)}
-		}
-		msg := historyWorkingLoaded{
-			huddles: asSet(status.Working), attention: asSet(status.Attention), failures: asSet(status.Failed),
-			queues: status.Queues, queueEpoch: m.queueStreamEpoch, children: status.Children, runningChildren: status.RunningChildren,
-		}
-		// The status feed has only IDs. Refresh eligibility less often than status,
-		// and only while there's something to count in the chat sidebar.
-		if inRepoChat && len(status.Attention)+len(status.Failed) > 0 && time.Since(m.repoHuddlesChecked) >= 10*time.Second {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			huddles, err := fetchHuddleList(ctx, m.client, pwkapi.ListHuddlesOptions{TopLevel: true})
-			msg.repoHuddlesChecked = time.Now()
-			if err == nil {
-				msg.repoHuddleIDs = make(map[string]bool)
-				for _, h := range huddles {
-					if !h.Archived && h.ParentUID == "" && huddleInRepo(h, m.repoRoot) {
-						msg.repoHuddleIDs[h.UID] = true
-					}
-				}
-			}
-		}
-		return msg
+func (m *model) scheduleHistoryPreviewPoll() tea.Cmd {
+	if m.preview.tickPending || m.preview.cancel != nil || !m.canPollHistoryPreview() {
+		return nil
 	}
+	m.preview.tickPending = true
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return historyPreviewTick{} })
 }

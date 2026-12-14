@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -102,11 +101,9 @@ type model struct {
 	workingHuddles      map[string]bool
 	failedHuddles       map[string]bool
 	queuedPrompts       map[string]int
-	queueStreamStarting bool
-	queueStreamLive     bool
-	queueStreamEpoch    uint64
-	repoHuddleIDs       map[string]bool
-	repoHuddlesChecked  time.Time
+	statusDisconnected  bool
+	historyActivityView *pwkapi.HuddleActivity
+	historyAttention    map[string]bool
 	repoHuddleUpdates   map[string]bool
 
 	focusView              bool
@@ -126,7 +123,7 @@ func (m model) Init() tea.Cmd {
 		// If the terminal never answers the initial keyboard query, try the upload anyway.
 		logo = (kittyLogoTimeout{}).wait()
 	}
-	return tea.Batch(m.fetchHuddles(), m.fetchWorkingHuddles(), sync, logo)
+	return tea.Batch(m.fetchHuddles(), sync, logo)
 }
 
 func (m model) fetchHuddles() tea.Cmd {
@@ -281,7 +278,6 @@ func run() error {
 		width:            80,
 		height:           24,
 	}
-	m.queueStreamStarting = true
 	statusCtx, stopStatus := context.WithCancel(context.Background())
 	program := tea.NewProgram(m, tea.WithContext(statusCtx))
 	statusDone := make(chan struct{})

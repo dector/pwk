@@ -158,6 +158,7 @@ func (w *Worker) startLocked() (*process, error) {
 		w.mu.Lock()
 		if w.process == p {
 			w.process = nil
+			w.runStatusesChangedLocked()
 		}
 		close(p.stopped)
 		w.mu.Unlock()
@@ -232,10 +233,11 @@ func (w *Worker) receive(p *process, r reply) {
 	}
 	if r.Event == "state" {
 		if r.HuddleID != "" {
-			if r.WorkspaceKey != "" {
-				p.live[r.HuddleID] = true
-			}
 			s := w.stateLocked(r.HuddleID)
+			if r.WorkspaceKey != "" && !p.live[r.HuddleID] {
+				p.live[r.HuddleID] = true
+				w.liveMembershipChangedLocked(r.HuddleID)
+			}
 			if id, record := r.State.FinishedReplyID, w.onFinishedReply; id > s.recordedReply && record != nil {
 				// Store the committed reply before any viewer can acknowledge it.
 				// Guest events are ordered; do not hold its memory lock over SQL.

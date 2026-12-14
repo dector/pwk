@@ -28,6 +28,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if tick := updated.scheduleDraftWrites(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
+		if tick := updated.scheduleHistoryPreviewPoll(); tick != nil {
+			cmd = tea.Batch(cmd, tick)
+		}
 		return updated, cmd
 	}
 	return next, cmd
@@ -258,17 +261,17 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, tea.Batch(cmds...)
-	case historyWorkingTick:
-		if m.form == nil {
-			return m, m.fetchWorkingHuddles()
+	case historyPreviewTick:
+		m.preview.tickPending = false
+		if m.canPollHistoryPreview() {
+			cmd := m.requestHistoryPreview(true)
+			return m, cmd
 		}
-		return m, nextHistoryWorkingTick()
-	case historyWorkingLoaded:
-		return m.updateHistoryWorking(msg)
 	case pwkapi.StatusUpdate:
-		m.applyStatusUpdate(msg)
+		cmd := m.applyStatusUpdate(msg)
+		return m, cmd
 	case statusStreamLost:
-		m.queueStreamStarting, m.queueStreamLive = false, false
+		m.statusDisconnected = true
 	case attentionJumpLoaded:
 		return m.finishAttentionJump(msg)
 	case historyPreviewLoaded:

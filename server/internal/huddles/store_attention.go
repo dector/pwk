@@ -24,6 +24,9 @@ func (s *Store) updateAttention(ctx context.Context, query, uid string, id uint6
 		return false, err
 	}
 	count, err := result.RowsAffected()
+	if count > 0 {
+		s.activityChanged()
+	}
 	return count > 0, err
 }
 

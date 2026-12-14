@@ -42,6 +42,7 @@ type Worker struct {
 	delegate           func(context.Context, string, string, string) DelegationResult
 	createHandoff      func(context.Context, string, string, string) DelegationResult
 
+	runStatusObserver     chan<- struct{}
 	queueObserver         *queueCountObserver
 	deliveringQueueCounts bool
 }
@@ -101,6 +102,35 @@ func (w *Worker) SetRecoveryResolver(resolve RecoveryResolver) {
 	w.resolveRecoverySet = resolve
 }
 
+// ObserveRunStatuses signals when the running/failed huddle sets may have changed.
+// A buffered channel lets the consumer coalesce changes and read the latest state.
+func (w *Worker) ObserveRunStatuses(ch chan<- struct{}) func() {
+	w.mu.Lock()
+	w.runStatusObserver = ch
+	w.mu.Unlock()
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.runStatusObserver == ch {
+			w.runStatusObserver = nil
+		}
+	}
+}
+
+func (w *Worker) runStatusesChangedLocked() {
+	select {
+	case w.runStatusObserver <- struct{}{}:
+	default:
+	}
+}
+
+func runBadge(status string) string {
+	if status == "running" || status == "failed" {
+		return status
+	}
+	return ""
+}
+
 func (w *Worker) stateLocked(id string) *huddleState {
 	s := w.huddles[id]
 	if s == nil {
@@ -112,6 +142,9 @@ func (w *Worker) stateLocked(id string) *huddleState {
 func (w *Worker) publishLocked(s *huddleState, state State) {
 	if state.Messages == nil {
 		state.Messages = []Message{}
+	}
+	if runBadge(s.state.Status) != runBadge(state.Status) {
+		w.runStatusesChangedLocked()
 	}
 	s.state = state
 	s.revision++

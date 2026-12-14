@@ -47,8 +47,9 @@ type Huddle struct {
 var errHuddleHasChildren = errors.New("cannot delete a huddle with sub-huddles")
 
 type Store struct {
-	db    *sql.DB
-	locks sync.Map
+	db                *sql.DB
+	locks             sync.Map
+	activityObservers sync.Map
 }
 
 // lockHuddle serializes engine operations and configuration changes across viewers.
@@ -110,7 +111,11 @@ type rowQuerier interface {
 }
 
 func (s *Store) create(ctx context.Context, title, cwd string, config durable.Config, headless bool, parentUID string) (Huddle, error) {
-	return insertHuddle(ctx, s.db, title, cwd, config, headless, parentUID)
+	huddle, err := insertHuddle(ctx, s.db, title, cwd, config, headless, parentUID)
+	if err == nil && parentUID != "" {
+		s.activityChanged()
+	}
+	return huddle, err
 }
 
 func insertHuddle(ctx context.Context, db rowQuerier, title, cwd string, config durable.Config, headless bool, parentUID string) (Huddle, error) {
@@ -311,6 +316,7 @@ func (s *Store) SetArchived(ctx context.Context, uid string, archived bool) (Hud
 	if err != nil {
 		return Huddle{}, err
 	}
+	s.activityChanged()
 	huddle.Notices, err = s.Notices(ctx, uid)
 	return huddle, err
 }
@@ -374,9 +380,14 @@ func (s *Store) Complete(ctx context.Context, uid string) error {
 
 // Reactivate clears both history flags after the engine accepts a message.
 func (s *Store) Reactivate(ctx context.Context, uid string) error {
-	_, err := s.db.ExecContext(ctx, `
+	result, err := s.db.ExecContext(ctx, `
 		UPDATE huddles SET completed = 0, archived = 0, updated_at = ?
 		WHERE uid = ? AND deleted_at IS NULL AND (completed OR archived)`, time.Now().UTC().Format(timestampLayout), uid)
+	if err == nil {
+		if count, _ := result.RowsAffected(); count != 0 {
+			s.activityChanged()
+		}
+	}
 	return err
 }
 
@@ -403,7 +414,11 @@ func (s *Store) Delete(ctx context.Context, uid string) error {
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.activityChanged()
+	return nil
 }
 
 func scanHuddle(row interface{ Scan(...any) error }) (Huddle, error) {

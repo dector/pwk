@@ -18,8 +18,6 @@ func runStatusStream(ctx context.Context, client *pwkapi.Client, send func(tea.M
 		if readStatusStream(ctx, client, send) {
 			delay = time.Second
 		} else if starting && ctx.Err() == nil {
-			// The initial HTTP poll skips queue counts while the stream
-			// negotiates. Enable fallback if that first attempt fails.
 			send(statusStreamLost{})
 		}
 		starting = false
@@ -30,8 +28,6 @@ func runStatusStream(ctx context.Context, client *pwkapi.Client, send func(tea.M
 			return
 		case <-timer.C:
 		}
-		// An older server may never support the stream. Retry in the background
-		// without making its queue polling depend on successful socket upgrades.
 		delay = min(2*delay, 30*time.Second)
 	}
 }
@@ -48,7 +44,7 @@ func readStatusStream(ctx context.Context, client *pwkapi.Client, send func(tea.
 	defer conn.Close()
 	initial, err := conn.Read(initialCtx)
 	cancel()
-	if err != nil || initial.QueueCounts == nil || ctx.Err() != nil {
+	if err != nil || initial.QueueCounts == nil || initial.Activity == nil || ctx.Err() != nil {
 		return false
 	}
 	send(initial)
@@ -65,17 +61,19 @@ func readStatusStream(ctx context.Context, client *pwkapi.Client, send func(tea.
 	return true
 }
 
-func (m *model) applyStatusUpdate(update pwkapi.StatusUpdate) {
+func (m *model) applyStatusUpdate(update pwkapi.StatusUpdate) tea.Cmd {
 	if update.QueueCounts != nil {
 		m.queuedPrompts = update.QueueCounts
-		m.queueStreamStarting = false
-		m.queueStreamLive = true
-		m.queueStreamEpoch++
-	} else if m.queueStreamLive && update.UID != "" {
+		m.statusDisconnected = false
+	} else if !m.statusDisconnected && m.queuedPrompts != nil && update.UID != "" {
 		if update.Count == 0 {
 			delete(m.queuedPrompts, update.UID)
 		} else {
 			m.queuedPrompts[update.UID] = update.Count
 		}
 	}
+	if update.Activity != nil {
+		return m.applyHuddleActivity(update.Activity)
+	}
+	return nil
 }

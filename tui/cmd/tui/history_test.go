@@ -185,25 +185,16 @@ func TestHistoryServerLabel(t *testing.T) {
 
 func TestHistoryMarksOnlyWorkingHuddles(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
-		if r.URL.Path != "/huddles/working" {
-			t.Errorf("unexpected request: %s", r.URL.Path)
-		}
-		io.WriteString(w, `["one"]`)
-	}))
-	defer server.Close()
-	m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), width: 70, height: 24,
+	m := model{width: 70, height: 24,
 		huddles: []huddle{{wireHuddle: wireHuddle{UID: "one", Title: "First huddle"}}, {wireHuddle: wireHuddle{UID: "two", Title: "Second huddle"}}},
 	}
-	_, poll := m.Update(historyWorkingTick{})
-	updated, nextTick := m.Update(poll())
+	updated, _ := m.Update(pwkapi.StatusUpdate{Activity: &pwkapi.HuddleActivity{Working: []string{"one"}}})
 	m = updated.(model)
 	view := m.View().Content
-	if nextTick == nil || !strings.Contains(view, historyRunningIcon+" First huddle ◆\n") || strings.Count(view, historyRunningIcon) != 1 || !strings.Contains(view, "\n Second huddle\n") {
+	if !strings.Contains(view, historyRunningIcon+" First huddle ◆\n") || strings.Count(view, historyRunningIcon) != 1 || !strings.Contains(view, "\n Second huddle\n") {
 		t.Fatalf("expected one play-circle icon for the running huddle and no icon for idle:\n%s", view)
 	}
-	updated, _ = m.Update(historyWorkingLoaded{})
+	updated, _ = m.Update(pwkapi.StatusUpdate{Activity: &pwkapi.HuddleActivity{}})
 	if view := updated.(model).View().Content; strings.Contains(view, historyRunningIcon) {
 		t.Fatalf("working markers should clear when no huddles are reported:\n%s", view)
 	}
@@ -223,12 +214,12 @@ func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 		huddles: []huddle{{wireHuddle: wireHuddle{UID: "one", Lifecycle: "started"}}},
 	}
 	m.preview.Last = &historyExcerpt{Role: "assistant", Text: "Prior reply"}
-	updated, batch := m.Update(historyWorkingLoaded{huddles: map[string]bool{"one": true}})
+	updated, refresh := m.Update(pwkapi.StatusUpdate{Activity: &pwkapi.HuddleActivity{Working: []string{"one"}}})
 	m = updated.(model)
 	if view := m.View().Content; !strings.Contains(view, "Prior reply") || strings.Contains(view, "Loading preview") {
 		t.Fatalf("background refresh should keep the old preview visible:\n%s", view)
 	}
-	updated, _ = m.Update(batch().(tea.BatchMsg)[1]())
+	updated, _ = m.Update(refresh())
 	m = updated.(model)
 	check := func(rows int, want string) {
 		t.Helper()
@@ -241,7 +232,7 @@ func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 	check(4, "· read file")
 	m.preview.Activity = &pwkapi.HistoryActivity{Thinking: "**Checking results**"}
 	check(16, "· Checking results")
-	updated, _ = m.Update(historyWorkingLoaded{})
+	updated, _ = m.Update(pwkapi.StatusUpdate{Activity: &pwkapi.HuddleActivity{}})
 	if view := updated.(model).View().Content; strings.Contains(view, "Checking results") {
 		t.Fatal("activity should disappear when the huddle stops working")
 	}

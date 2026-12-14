@@ -38,7 +38,12 @@ func Register(mux *http.ServeMux, store *Store, e Engine, options RegisterOption
 	if status.QueueCounts != nil && status.ObserveQueueCounts != nil {
 		h.status = newQueueStatus(store.queueProjects, status)
 		mux.HandleFunc("GET /huddles/status", h.status.connect)
-		closeStatus = h.status.close
+		activity, stopActivity := newActivityStatus(h.status.ctx, store, e)
+		h.status.activity = activity
+		closeStatus = func() {
+			h.status.close()
+			stopActivity()
+		}
 	}
 	mux.HandleFunc("POST /huddles", h.create)
 	mux.HandleFunc("GET /huddles", h.list)
@@ -238,7 +243,9 @@ func huddleRunLists(statuses map[string]string) (working, failed []string) {
 	return working, failed
 }
 
+// Deprecated: use the /huddles/status WebSocket.
 func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Deprecation", "@1797206400") // 2026-12-14 UTC
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Query().Get("attention") != "true" {
 		working, _ := huddleRunLists(h.engine.LiveRunStatuses())

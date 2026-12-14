@@ -103,6 +103,7 @@ func (w *Worker) beginActivation(ctx context.Context, id string, config Config) 
 	if a == nil {
 		a = &activation{done: make(chan struct{}), config: config}
 		p.active[id] = a
+		w.liveMembershipChangedLocked(id)
 		resolve := w.resolveRecoverySet
 		go func() {
 			activationCtx := w.ctx
@@ -122,6 +123,7 @@ func (w *Worker) beginActivation(ctx context.Context, id string, config Config) 
 			a.identity = identity
 			if err != nil && p.active[id] == a {
 				delete(p.active, id)
+				w.liveMembershipChangedLocked(id)
 			}
 			close(a.done)
 			w.mu.Unlock()
@@ -195,6 +197,7 @@ func (w *Worker) release(ctx context.Context, id string, config Config, expected
 		w.mu.Lock()
 		if p.active[id] == a && (err == nil || recovered) {
 			delete(p.active, id)
+			w.liveMembershipChangedLocked(id)
 			if err == nil {
 				delete(p.live, id)
 				if s := w.huddles[id]; s != nil {
@@ -244,4 +247,10 @@ func (w *Worker) Configure(ctx context.Context, id string, oldConfig, newConfig 
 		a.config = newConfig
 	}
 	return nil
+}
+
+func (w *Worker) liveMembershipChangedLocked(id string) {
+	if s := w.huddles[id]; s != nil && runBadge(s.state.Status) != "" {
+		w.runStatusesChangedLocked()
+	}
 }

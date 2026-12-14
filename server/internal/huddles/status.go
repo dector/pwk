@@ -36,6 +36,7 @@ type queueStatus struct {
 	stop     func()
 	projects func(context.Context) (map[string][]string, error)
 	source   pwkpolicy.QueueStatusOperations
+	activity *activityStatus
 
 	mu         sync.Mutex
 	counts     map[string]int // nil until seeded
@@ -194,9 +195,26 @@ func (h *queueStatus) connect(w http.ResponseWriter, r *http.Request) {
 		delete(h.clients, client)
 		h.mu.Unlock()
 	}()
+	var activity *huddleActivity
+	var activityUpdates <-chan *huddleActivity
+	if h.activity != nil {
+		subscriber := &activitySubscriber{updates: make(chan *huddleActivity, 1), cancel: cancel}
+		unsubscribe := h.activity.subscribe(subscriber)
+		defer unsubscribe()
+		activityUpdates = subscriber.updates
+		select {
+		case <-ctx.Done():
+			return
+		case activity = <-activityUpdates:
+		}
+	}
+	type statusActivityFrame struct {
+		Activity *huddleActivity `json:"activity,omitempty"`
+	}
 	if err := writeFrame(ctx, conn, struct {
 		QueueCounts map[string]int `json:"queue_counts"`
-	}{counts}); err != nil {
+		statusActivityFrame
+	}{counts, statusActivityFrame{activity}}); err != nil {
 		return
 	}
 	// Keep idle sockets alive through proxies and reap dead peers. This does
@@ -209,6 +227,10 @@ func (h *queueStatus) connect(w http.ResponseWriter, r *http.Request) {
 			return
 		case update := <-client.updates:
 			if writeFrame(ctx, conn, update) != nil {
+				return
+			}
+		case activity := <-activityUpdates:
+			if writeFrame(ctx, conn, statusActivityFrame{activity}) != nil {
 				return
 			}
 		case <-heartbeat.C:

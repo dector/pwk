@@ -237,23 +237,6 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					break
 				}
 			}
-			// Use the latest chat snapshot until the huddle list polls again.
-			if m.workingHuddles == nil {
-				m.workingHuddles = make(map[string]bool)
-			}
-			if c.state.Status == "running" {
-				m.workingHuddles[c.huddle.UID] = true
-			} else {
-				delete(m.workingHuddles, c.huddle.UID)
-			}
-			if c.state.Status == "failed" {
-				if m.failedHuddles == nil {
-					m.failedHuddles = make(map[string]bool)
-				}
-				m.failedHuddles[c.huddle.UID] = true
-			} else {
-				delete(m.failedHuddles, c.huddle.UID)
-			}
 		}
 		c.closeQueue()
 		c.disconnect()

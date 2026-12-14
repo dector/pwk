@@ -8,11 +8,21 @@ import (
 	"github.com/coder/websocket"
 )
 
-// StatusUpdate is either a full queue-count snapshot or a single queue-count delta.
-// A non-nil QueueCounts identifies a snapshot, including an empty snapshot.
-// Otherwise UID identifies the queue and Count is its new count (zero removes it).
+// HuddleActivity is a complete replacement for the non-queue list status.
+type HuddleActivity struct {
+	Working         []string          `json:"working"`
+	Failed          []string          `json:"failed"`
+	Attention       []string          `json:"needs_attention"`
+	Children        map[string]int    `json:"child_counts"`
+	RunningChildren map[string]int    `json:"child_running_counts"`
+	RepoUpdates     map[string]string `json:"repo_updates"`
+}
+
+// StatusUpdate carries a snapshot (QueueCounts is non-nil, even if empty),
+// a replacement activity view, or a single queue-count delta (UID and Count).
 type StatusUpdate struct {
 	QueueCounts map[string]int
+	Activity    *HuddleActivity
 	UID         string
 	Count       int
 }
@@ -43,6 +53,7 @@ func (c *StatusConn) Read(ctx context.Context) (StatusUpdate, error) {
 		return StatusUpdate{}, err
 	}
 	var frame struct {
+		Activity    *HuddleActivity `json:"activity"`
 		QueueCounts json.RawMessage `json:"queue_counts"`
 		UID         *string         `json:"uid"`
 		Count       *int            `json:"count"`
@@ -63,9 +74,12 @@ func (c *StatusConn) Read(ctx context.Context) (StatusUpdate, error) {
 			queues[uid] = *count
 		}
 		c.haveSnapshot = true
-		return StatusUpdate{QueueCounts: queues}, nil
+		return StatusUpdate{QueueCounts: queues, Activity: frame.Activity}, nil
 	}
-	if frame.QueueCounts != nil || frame.UID == nil || *frame.UID == "" || frame.Count == nil || *frame.Count < 0 {
+	if frame.Activity != nil && frame.QueueCounts == nil && frame.UID == nil && frame.Count == nil {
+		return StatusUpdate{Activity: frame.Activity}, nil
+	}
+	if frame.Activity != nil || frame.QueueCounts != nil || frame.UID == nil || *frame.UID == "" || frame.Count == nil || *frame.Count < 0 {
 		return StatusUpdate{}, fmt.Errorf("expected queue count delta with uid and non-negative count")
 	}
 	return StatusUpdate{UID: *frame.UID, Count: *frame.Count}, nil

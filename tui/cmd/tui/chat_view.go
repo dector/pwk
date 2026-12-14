@@ -248,6 +248,9 @@ func (m model) footerLines() (string, string) {
 	if c.canContinue() {
 		statusParts = append([]string{"Alt+R to continue"}, statusParts...)
 	}
+	if m.statusDisconnected {
+		statusParts = append(statusParts, "Live status disconnected")
+	}
 	status = strings.Join(statusParts, " · ")
 	notice := c.notice
 	if q := c.queueView; q != nil && q.notice != "" {

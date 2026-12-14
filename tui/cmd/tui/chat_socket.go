@@ -92,6 +92,7 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 		m.drafts[s.UID] = c
 	}
 	c.huddle = s
+	m.applyChatActivity(c)
 	c.composerSize = composerNormal
 	c.jumpToEntry = ""
 	if s.Archived {

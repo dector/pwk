@@ -364,6 +364,9 @@ func (m model) historyView() tea.View {
 	} else if views != "" {
 		footer += " · " + views
 	}
+	if m.statusDisconnected {
+		footer = "Live status disconnected · " + footer
+	}
 	s.line(s.muted(footer))
 	view := s.view()
 	lines := strings.Split(strings.TrimSuffix(s.String(), "\n"), "\n")

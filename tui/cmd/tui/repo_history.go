@@ -31,10 +31,14 @@ func (m model) includesRepoHuddle(h huddle) bool {
 }
 
 func huddleInRepo(h huddle, root string) bool {
+	return directoryInRepo(h.CWD, root)
+}
+
+func directoryInRepo(cwd, root string) bool {
 	// CWD is a server-side path, so compare paths without opening it locally.
-	if root == "" || !filepath.IsAbs(h.CWD) {
+	if root == "" || !filepath.IsAbs(cwd) {
 		return false
 	}
-	rel, err := filepath.Rel(root, h.CWD)
+	rel, err := filepath.Rel(root, cwd)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
