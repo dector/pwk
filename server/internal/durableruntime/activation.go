@@ -95,6 +95,9 @@ func (w *Worker) beginActivation(ctx context.Context, id string, config Config) 
 	}
 	if a != nil && !sameConfig(a.config, config) {
 		w.mu.Unlock()
+		if w.standalone {
+			return nil, conversationIdentity{}, nil, &Error{"configuration", "conversation config differs from active config"}
+		}
 		return nil, conversationIdentity{}, nil, &Error{"configuration", "huddle config differs from active config"}
 	}
 	if a == nil {
@@ -136,10 +139,18 @@ func (w *Worker) beginActivation(ctx context.Context, id string, config Config) 
 // Release discards an idle initialized huddle, preserving its durable history.
 // Activation outlives Subscribe cancellation, so wait for it before releasing.
 func (w *Worker) Release(ctx context.Context, id string, config Config) error {
+	return w.release(ctx, id, config, nil)
+}
+
+func (w *Worker) release(ctx context.Context, id string, config Config, expected *Conversation) error {
 	config.Tools = slices.Clone(config.Tools)
 	config.Skills = slices.Clone(config.Skills)
 	w.mu.Lock()
 	p := w.process
+	if expected != nil && (w.closed || p == nil || p != expected.process || p.active[id] == nil || p.active[id].identity != expected.identity) {
+		w.mu.Unlock()
+		return &Error{"stale_conversation", "Conversation activation is no longer active"}
+	}
 	if p == nil {
 		w.mu.Unlock()
 		return nil
@@ -160,6 +171,9 @@ func (w *Worker) Release(ctx context.Context, id string, config Config) error {
 		return &Error{"configuration", "huddle config differs from active config"}
 	} else if a.releasing != nil {
 		w.mu.Unlock()
+		if expected != nil {
+			return &Error{"busy", "conversation release is in progress"}
+		}
 		return &Error{"busy", "huddle release is in progress"}
 	}
 	releasing := make(chan struct{})
@@ -172,13 +186,23 @@ func (w *Worker) Release(ctx context.Context, id string, config Config) error {
 		<-a.done
 		var err error
 		if a.err == nil {
-			_, err = w.call(w.ctx, p, command{Method: "release", HuddleID: id, Config: &config})
+			cmd := command{Method: "release", HuddleID: id, Config: &config}
+			if expected != nil {
+				cmd.conversationIdentity = expected.identity
+			}
+			_, err = w.call(w.ctx, p, cmd)
 		}
 		w.mu.Lock()
 		if p.active[id] == a && (err == nil || recovered) {
 			delete(p.active, id)
 			if err == nil {
 				delete(p.live, id)
+				if s := w.huddles[id]; s != nil {
+					s.endScopedListeners(p)
+				}
+				if w.standalone {
+					delete(w.huddles, id)
+				}
 			}
 		}
 		a.releasing = nil

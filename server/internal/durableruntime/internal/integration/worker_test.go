@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkpolicy"
-	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 // Run with PWK_MOEJS_TEST_BUNDLE pointing to the browser-target worker bundle.
@@ -64,7 +64,7 @@ func testMoeWorkerChat(t *testing.T, bundle, endpoint string) {
 	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	dir := t.TempDir()
 	newWorker := func() *durable.Worker {
-		w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
+		w, err := durable.OpenBundle(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +221,7 @@ func TestMoeWorkerShell(t *testing.T) {
 	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	t.Setenv("BASH_ENV", "")
 
-	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	w, err := durable.OpenBundle(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestMoeWorkerSharedDirectoryInterruptIsolation(t *testing.T) {
 		provider.Close()
 	}()
 	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
-	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	w, err := durable.OpenBundle(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

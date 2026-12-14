@@ -3,8 +3,8 @@ package huddles
 import (
 	"context"
 
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkpolicy"
-	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 // Engine is the worker API used by the huddle handlers.

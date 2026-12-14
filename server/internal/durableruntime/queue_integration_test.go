@@ -75,7 +75,7 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, Pr
 	route := moeFixtureDirectory
 	checkCounts := func(w *Worker, want int) {
 		t.Helper()
-		counts, err := w.PWKPolicy().QueueStatus.QueueCounts(ctx, map[string][]string{route: {id, "unbound"}, moeFixtureProject: {id}})
+		counts, err := BindPolicy(w).QueueStatus.QueueCounts(ctx, map[string][]string{route: {id, "unbound"}, moeFixtureProject: {id}})
 		if err != nil || counts[id] != want || (want == 0 && len(counts) != 0) || (want != 0 && len(counts) != 1) {
 			t.Fatalf("counts: %v, %v; want %d", counts, err, want)
 		}
@@ -126,7 +126,7 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, Pr
 	}
 	appendItem := func(w *Worker, key, content string, auto bool, count, autoCount int) {
 		t.Helper()
-		q, submission, err := w.PWKPolicy().Queue.PromptQueue(ctx, id, route, key, content, auto)
+		q, submission, err := BindPolicy(w).Queue.PromptQueue(ctx, id, route, key, content, auto)
 		if err != nil || submission != "" || q.Count != count || q.AutoSendCount != autoCount {
 			t.Fatalf("append %s: %+v %q %v", key, q, submission, err)
 		}
@@ -143,29 +143,29 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, Pr
 	if first.Revision <= 1 {
 		t.Fatalf("append did not advance revision: %+v", first)
 	}
-	previews, err := w.PWKPolicy().Queue.QueuePreviews(ctx, id, route, 0)
+	previews, err := BindPolicy(w).Queue.QueuePreviews(ctx, id, route, 0)
 	if err != nil || len(previews) != 1 || previews[0] != (pwkpolicy.QueuePreview{ID: draft, Preview: "first draft", Version: 1}) {
 		t.Fatalf("previews: %+v %v", previews, err)
 	}
 	for range 2 { // Retrying an edit after a lost reply must not increment its version again.
-		q, _, err := w.PWKPolicy().Queue.ChangeQueueItem(ctx, id, route, draft, 1, edited, false)
+		q, _, err := BindPolicy(w).Queue.ChangeQueueItem(ctx, id, route, draft, 1, edited, false)
 		if err != nil || q.Count != 1 {
 			t.Fatalf("edit: %+v %v", q, err)
 		}
 	}
-	_, _, err = w.PWKPolicy().Queue.ChangeQueueItem(ctx, id, route, draft, 1, "stale edit", false)
+	_, _, err = BindPolicy(w).Queue.ChangeQueueItem(ctx, id, route, draft, 1, "stale edit", false)
 	checkError(err, "queue_conflict")
 	appendItem(w, draft, original, false, 1, 0)
-	_, _, err = w.PWKPolicy().Queue.PromptQueue(ctx, id, route, draft, "different request", false)
+	_, _, err = BindPolicy(w).Queue.PromptQueue(ctx, id, route, draft, "different request", false)
 	checkError(err, "invalid_request")
 	appendItem(w, recalled, "recall me", false, 2, 0)
 	for range 2 {
-		q, err := w.PWKPolicy().Queue.RecallQueueItem(ctx, id, route, recalled, 1, "recall-request")
+		q, err := BindPolicy(w).Queue.RecallQueueItem(ctx, id, route, recalled, 1, "recall-request")
 		if err != nil || q.Count != 1 {
 			t.Fatalf("recall: %+v %v", q, err)
 		}
 	}
-	_, err = w.PWKPolicy().Queue.QueueItem(ctx, id, route, recalled)
+	_, err = BindPolicy(w).Queue.QueueItem(ctx, id, route, recalled)
 	checkError(err, "not_found")
 	checkCounts(w, 1)
 	if err := w.Release(ctx, id, config); err != nil {
@@ -180,18 +180,18 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, Pr
 	if requests.Load() != before {
 		t.Fatal("persisted counts called the provider")
 	}
-	_, err = w.PWKPolicy().Queue.QueueItem(ctx, id, route, draft)
+	_, err = BindPolicy(w).Queue.QueueItem(ctx, id, route, draft)
 	checkError(err, "not_active")
 	events := make(chan queueCountEvent, 16)
-	stopObserving := w.PWKPolicy().QueueStatus.ObserveQueueCounts(func(uid string, count int) { events <- queueCountEvent{uid, count} })
+	stopObserving := BindPolicy(w).QueueStatus.ObserveQueueCounts(func(uid string, count int) { events <- queueCountEvent{uid, count} })
 	defer stopObserving()
 	sub = subscribe(w, 1)
 	nextQueueCount(t, events, queueCountEvent{id, 1})
-	item, err := w.PWKPolicy().Queue.QueueItem(ctx, id, route, draft)
+	item, err := BindPolicy(w).Queue.QueueItem(ctx, id, route, draft)
 	if err != nil || item != (pwkpolicy.QueueItem{Content: edited, Version: 2}) {
 		t.Fatalf("persisted item: %+v %v", item, err)
 	}
-	q, receipt, err := w.PWKPolicy().Queue.ChangeQueueItem(ctx, id, route, draft, item.Version, "", true)
+	q, receipt, err := BindPolicy(w).Queue.ChangeQueueItem(ctx, id, route, draft, item.Version, "", true)
 	if err != nil || q.Count != 0 || receipt == "" {
 		t.Fatalf("manual send: %+v %q %v", q, receipt, err)
 	}
@@ -199,7 +199,7 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, Pr
 	wait(sub, func(s State) bool { return s.Status == "running" })
 	appendItem(w, automatic, followup, true, 1, 1)
 	nextQueueCount(t, events, queueCountEvent{id, 1})
-	_, _, err = w.PWKPolicy().Queue.ChangeQueueItem(ctx, id, route, automatic, 1, "", true)
+	_, _, err = BindPolicy(w).Queue.ChangeQueueItem(ctx, id, route, automatic, 1, "", true)
 	checkError(err, "busy")
 	queued := PWKState(wait(sub, func(s State) bool { q := PWKState(s).Queue; return q != nil && q.AutoSendCount == 1 })).Queue
 	close(finishFirst)
@@ -211,7 +211,7 @@ func testWorkerPromptQueue(t *testing.T, create func(context.Context, string, Pr
 	if PWKState(final).Queue.Revision <= queued.Revision || final.Messages[0].Content != edited || final.Messages[2].Content != followup {
 		t.Fatalf("after auto-send: %+v (queue %+v)", final, PWKState(final).Queue)
 	}
-	_, replay, err := w.PWKPolicy().Queue.ChangeQueueItem(ctx, id, route, draft, item.Version, "", true)
+	_, replay, err := BindPolicy(w).Queue.ChangeQueueItem(ctx, id, route, draft, item.Version, "", true)
 	if err != nil || replay != receipt {
 		t.Fatalf("send replay: %q %v; want %q", replay, err, receipt)
 	}

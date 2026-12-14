@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 
 	gonanoid "github.com/matoous/go-nanoid/v2"
 	"modernc.org/sqlite"

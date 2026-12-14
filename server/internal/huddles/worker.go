@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 type workerRun struct {

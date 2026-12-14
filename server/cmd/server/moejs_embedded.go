@@ -4,14 +4,10 @@ package main
 
 import (
 	"context"
-	_ "embed"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
-//go:embed moejs-bin/guest.js
-var embeddedMoeJS string
-
-func newServerMoeWorker(ctx context.Context, dataDir string, provider durable.ProviderConfig) (*durable.Worker, error) {
-	return durable.NewEmbeddedMoeWorker(ctx, embeddedMoeJS, dataDir, provider)
+func newServerWorker(ctx context.Context, dataDir string, provider durable.ProviderConfig) (*durable.Worker, error) {
+	return durable.Open(ctx, dataDir, provider)
 }

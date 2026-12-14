@@ -6,9 +6,8 @@ import (
 	"github.com/dector/pwk/server/internal/pwkhistory"
 )
 
-// PWKHistory supplies legacy read projections to PWK.
-// These are not general-purpose conversation reads; use Entries for those.
-func (w *Worker) PWKHistory() pwkhistory.Projections {
+// BindHistory supplies legacy wire projections to the PWK adapter.
+func BindHistory(w *Worker) pwkhistory.Projections {
 	return pwkhistory.Projections{
 		Preview:          w.legacyHistoryPreview,
 		SharedTranscript: w.sharedTranscript,

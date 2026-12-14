@@ -14,6 +14,6 @@ if [[ $(bun --version) != "$expected_bun" ]]; then
 fi
 
 mkdir -p "$root/dist"
-bash "$root/server/bundle-moejs.sh" "$root/server/cmd/server/moejs-bin/guest.js"
+bash "$root/server/bundle-moejs.sh" --check-embed
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go -C "$root/server" build \
   -trimpath -tags 'embedded_moejs purego' -o "$root/dist/pwkd-linux-amd64" ./cmd/server

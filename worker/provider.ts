@@ -6,6 +6,7 @@ import { retryModelStream, type ModelRetry } from "./model-retry.ts";
 import type { RateLimitWindow } from "./state.ts";
 
 export const providerId = "pwk";
+export const standaloneProviderId = "openai-compatible";
 export const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 export class ProviderConfigurationError extends Error {}
 
@@ -143,17 +144,19 @@ function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-export async function discoverWorkerProvider(config: { provider: string; model: string; base_url: string; project_name?: string }, observe?: ProviderObservers, providerId = config.provider) {
+export async function discoverWorkerProvider(config: { provider: string; model: string; base_url: string; project_name?: string; thinking_level?: ModelThinkingLevel }, observe?: ProviderObservers, providerId = config.provider) {
   const { model: modelId, base_url: baseUrl } = config;
+  const standalone = config.provider === standaloneProviderId;
   const { metadata, projectTracking } = await discoverModel(baseUrl, modelId);
-  const project = projectTracking ? config.project_name : undefined;
+  const project = !standalone && projectTracking ? config.project_name : undefined;
   const ruta = object(metadata["ext-ruta"]);
   const efforts: unknown = ruta?.reasoning_efforts;
   const advertisedThinkingLevels = Array.isArray(efforts)
     ? [...new Set(efforts.filter((level): level is ModelThinkingLevel => typeof level === "string" && thinkingLevels.includes(level as ModelThinkingLevel)))]
     : [];
   const extension = ruta ?? object(metadata["ext-pproxy"]);
-  const endpoints = extension?.supported_endpoints;
+  // Standard OpenAI-compatible catalogs need only advertise a model ID.
+  const endpoints = extension?.supported_endpoints ?? (standalone ? ["/v1/chat/completions"] : undefined);
   if (!Array.isArray(endpoints) || endpoints.length === 0 || endpoints.some((endpoint) => typeof endpoint !== "string")) {
     throw new ProviderConfigurationError("Selected model requires a nonempty supported_endpoints array in ext-ruta or legacy ext-pproxy metadata");
   }
@@ -164,14 +167,17 @@ export async function discoverWorkerProvider(config: { provider: string; model: 
     ? extension.input : ["text"];
   const provider = createProvider({
     id: providerId,
-    name: "PWK OpenAI-compatible provider",
+    name: standalone ? "OpenAI-compatible provider" : "PWK OpenAI-compatible provider",
     baseUrl,
     auth: {
       apiKey: {
         name: "PWK provider API key",
         async resolve() {
           const apiKey = process.env.PWK_PROVIDER_API_KEY;
-          return apiKey ? { auth: { apiKey }, source: "PWK_PROVIDER_API_KEY" } : undefined;
+          if (apiKey) return { auth: { apiKey }, source: "PWK_PROVIDER_API_KEY" };
+          // Satisfy the SDK's key requirement without sending a bearer token.
+          if (standalone) return { auth: { apiKey: "unused", headers: { Authorization: null } }, source: "unauthenticated" };
+          return undefined;
         },
       },
     },
@@ -181,7 +187,7 @@ export async function discoverWorkerProvider(config: { provider: string; model: 
       provider: providerId,
       api,
       baseUrl,
-      reasoning: true,
+      reasoning: !standalone || (config.thinking_level !== undefined && config.thinking_level !== "off"),
       thinkingLevelMap: { xhigh: "xhigh", max: "max" },
       input,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

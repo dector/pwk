@@ -8,10 +8,11 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/dector/pwk/server/pkg/go-durable/internal/moe"
+	"github.com/dector/pwk/server/internal/durableruntime/internal/moe"
 )
 
 type listener struct {
+	process *process // set only on activation-scoped listeners
 	updates chan VersionedState
 	done    chan struct{}
 }
@@ -33,6 +34,8 @@ type Worker struct {
 	huddles            map[string]*huddleState
 	next               uint64
 	closed             bool
+	closeDone          chan struct{}
+	standalone         bool
 	onRunError         func(context.Context, string, string, string) error
 	onFinishedReply    func(context.Context, string, uint64) error
 	resolveRecoverySet RecoveryResolver
@@ -43,7 +46,7 @@ type Worker struct {
 	deliveringQueueCounts bool
 }
 
-func newWorker(ctx context.Context, dataDir string, backend *moe.Backend) (*Worker, error) {
+func newWorker(ctx context.Context, dataDir string, backend *moe.Backend, standalone bool) (*Worker, error) {
 	dataDir, err := filepath.Abs(dataDir)
 	if err != nil {
 		return nil, err
@@ -54,6 +57,7 @@ func newWorker(ctx context.Context, dataDir string, backend *moe.Backend) (*Work
 	childCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	w := &Worker{
 		ctx: childCtx, cancel: cancel, dataDir: dataDir,
+		standalone: standalone, closeDone: make(chan struct{}),
 		moe: backend, huddles: make(map[string]*huddleState),
 	}
 	go func() {
@@ -167,8 +171,12 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 	if w.process != p {
 		return nil, &Error{"worker_unavailable", "worker unavailable"}
 	}
+	return w.subscribeLocked(id, nil), nil
+}
+
+func (w *Worker) subscribeLocked(id string, p *process) *Subscription {
 	s := w.stateLocked(id)
-	l := &listener{updates: make(chan VersionedState, 1), done: make(chan struct{})}
+	l := &listener{process: p, updates: make(chan VersionedState, 1), done: make(chan struct{})}
 	initial := VersionedState{Revision: s.revision, State: s.state}
 	s.listeners[l] = true
 	cancel := func() {
@@ -179,7 +187,7 @@ func (w *Worker) Subscribe(ctx context.Context, id string, config Config) (*Subs
 			close(l.done)
 		}
 	}
-	return &Subscription{Snapshot: initial, Updates: l.updates, Done: l.done, Cancel: cancel}, nil
+	return &Subscription{Snapshot: initial, Updates: l.updates, Done: l.done, Cancel: cancel}
 }
 
 func (w *Worker) Continue(ctx context.Context, id string, config Config, requestID, failureID string) (string, error) {

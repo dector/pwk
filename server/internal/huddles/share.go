@@ -14,8 +14,8 @@ import (
 	"net/http"
 	"time"
 
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkhistory"
-	"github.com/dector/pwk/server/pkg/go-durable"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/renderer"

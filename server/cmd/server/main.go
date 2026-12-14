@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/dector/pwk/server/internal/huddles"
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/joho/godotenv"
 )
 
@@ -60,7 +60,7 @@ func run() error {
 	if dataDir == "" {
 		dataDir = ".pwk/engine"
 	}
-	worker, err := newServerMoeWorker(ctx, dataDir, moeProviderConfigFromEnv())
+	worker, err := newServerWorker(ctx, dataDir, moeProviderConfigFromEnv())
 	if err != nil {
 		return err
 	}

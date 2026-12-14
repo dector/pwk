@@ -26,7 +26,6 @@ type InputDraft struct {
 	RequestID string        `json:"requestId,omitempty"`
 	WhenBusy  InputWhenBusy `json:"whenBusy,omitempty"`
 	WhenIdle  InputWhenIdle `json:"-"`
-	Handoff   bool          `json:"handoff,omitempty"` // Grant the built-in tool to this input only.
 }
 
 // SubmissionID is an opaque identifier for an admitted submission.
@@ -42,6 +41,15 @@ func (s Submission) ID() SubmissionID { return s.id }
 
 // Submit admits input without waiting for the run to settle.
 func (c *Conversation) Submit(ctx context.Context, draft InputDraft) (Submission, error) {
+	return c.submit(ctx, wireInputDraft{InputDraft: draft})
+}
+
+type wireInputDraft struct {
+	InputDraft
+	Handoff bool `json:"handoff,omitempty"`
+}
+
+func (c *Conversation) submit(ctx context.Context, draft wireInputDraft) (Submission, error) {
 	cmd := command{HuddleID: c.routeID, Config: &c.config, conversationIdentity: c.identity}
 	switch {
 	case draft.WhenIdle == "" && (draft.WhenBusy == "" || draft.WhenBusy == RejectWhenBusy):

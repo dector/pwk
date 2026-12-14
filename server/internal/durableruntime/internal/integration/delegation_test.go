@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 func TestMoeWorkerDelegation(t *testing.T) {
@@ -89,7 +89,7 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 	}))
 	defer provider.Close()
 	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
-	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	w, err := durable.OpenBundle(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

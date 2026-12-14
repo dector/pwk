@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 // Seed committed history with Bun. No scheduler or provider is needed.
@@ -129,7 +129,7 @@ func testMoeFork(t *testing.T, bundle, bun, kind string) {
 	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	newWorker := func() *durable.Worker {
 		t.Helper()
-		w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
+		w, err := durable.OpenBundle(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}

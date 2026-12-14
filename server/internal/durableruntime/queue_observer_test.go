@@ -29,7 +29,7 @@ func TestQueueCountObserverCoalescesByUIDInOrder(t *testing.T) {
 			close(unblock)
 		}
 	})
-	cancel := w.PWKPolicy().QueueStatus.ObserveQueueCounts(func(uid string, count int) {
+	cancel := BindPolicy(w).QueueStatus.ObserveQueueCounts(func(uid string, count int) {
 		// Acquires Worker.mu; callbacks must not run while holding it.
 		w.LiveRunStatuses()
 		events <- queueCountEvent{uid, count}
@@ -63,7 +63,7 @@ func TestQueueCountInvalidationDiscardsOldPendingEvents(t *testing.T) {
 	events := make(chan queueCountEvent, 8)
 	release := make(chan struct{})
 	defer close(release)
-	cancel := w.PWKPolicy().QueueStatus.ObserveQueueCounts(func(uid string, count int) {
+	cancel := BindPolicy(w).QueueStatus.ObserveQueueCounts(func(uid string, count int) {
 		events <- queueCountEvent{uid, count}
 		if uid == "hold" {
 			<-release

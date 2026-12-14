@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 const handoffPrompt = `Create a handoff for me so I can continue in a fresh huddle instead of compacting this one.
@@ -80,4 +80,15 @@ func (h *Chat) seedHandoff(ctx context.Context, uid string, config durable.Confi
 		Content: "This is a handoff from a previous huddle. Acknowledge it and wait for me before continuing the task.\n\n" + summary,
 	})
 	return err
+}
+
+func (h *Chat) submitHandoff(ctx context.Context, uid string, config durable.Config, requestID string) (durable.SubmissionID, error) {
+	conversation, err := h.engine.OpenConversation(ctx, uid, config)
+	if err != nil {
+		return "", err
+	}
+	submission, err := durable.SubmitHandoff(ctx, conversation, durable.InputDraft{
+		RequestID: requestID, Content: handoffPrompt, WhenBusy: durable.RejectWhenBusy,
+	})
+	return submission.ID(), err
 }

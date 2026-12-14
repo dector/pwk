@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/dector/pwk/server/internal/gitstats"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkpolicy"
-	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {

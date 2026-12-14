@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 type startupPreview struct {

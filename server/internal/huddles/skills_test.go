@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 func TestDiscoverUserSkills(t *testing.T) {

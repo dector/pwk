@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import type { Cursor, EntryId, EntryQuery } from "@earendil-works/pi-durable";
 import { isTone, type Tone } from "./tone.ts";
-import { providerId, thinkingLevels } from "./provider.ts";
+import { providerId, standaloneProviderId, thinkingLevels } from "./provider.ts";
 
 export class CommandError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -22,14 +22,17 @@ export type Config = {
   system_prompt: string;
   thinking_level: ModelThinkingLevel;
 };
+type StandaloneConfig = Pick<Config, "provider" | "model" | "base_url" | "system_prompt" | "thinking_level"> & { cwd?: string };
+
 export type Command = {
+  standalone?: boolean;
   method: "preview" | "prepare" | "activate" | "release" | "configure" | "submit" | "submit_input" | "steer" | "continue" | "interrupt" | "tool_result" | "history_preview" | "scan_entries" | "shared_transcript" | "shell" | "fork" | "prompt_queue" | "queue_counts" | "delegation_result";
   private?: boolean;
   huddleId: string;
   conversationId?: number;
   activationGeneration?: number;
   cwd?: string;
-  config?: Config;
+  config?: Config | StandaloneConfig;
   content?: string;
   inputDraft?: { content: string; requestId?: string; whenBusy?: "reject"; handoff?: boolean };
   tone?: Tone;
@@ -52,27 +55,51 @@ export type Command = {
   delegation?: { output: string; isError: boolean; childUid?: string; retryable?: boolean };
 };
 
-export function parseConfig(input: unknown): Config {
+export function parseConfig(input: unknown): Config;
+export function parseConfig(input: unknown, standalone: true): StandaloneConfig;
+export function parseConfig(input: unknown, standalone = false): Config | StandaloneConfig {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
-  const value = input as Record<string, unknown>;
+  const raw = input as Record<string, unknown>;
   const keys = ["provider", "model", "base_url", "cwd", "project_name", "project_uuid", "directory_key", "tools", "skills", "mode", "system_prompt", "thinking_level"];
-  if (Object.keys(value).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
+  if (Object.keys(raw).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
+  const value: Record<string, unknown> = standalone ? { ...raw,
+    cwd: raw.cwd === "" ? undefined : raw.cwd,
+    system_prompt: raw.system_prompt === undefined ? "" : raw.system_prompt,
+    thinking_level: raw.thinking_level === undefined || raw.thinking_level === "" ? "off" : raw.thinking_level,
+  } : raw;
   for (const key of ["provider", "model", "base_url", "cwd", "system_prompt", "thinking_level"]) {
+    if (standalone && key === "cwd" && value.cwd === undefined) continue;
     if (typeof value[key] !== "string" || (value[key] as string).includes("\0")) throw new CommandError("configuration", `Invalid ${key}`);
   }
-  if (value.provider !== providerId || !thinkingLevels.includes(value.thinking_level as ModelThinkingLevel)) throw new CommandError("configuration", "Unsupported provider or thinking level");
-  if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
-  validateProjectUUID(value.project_uuid);
-  if (value.directory_key !== undefined && (!isDirectoryKey(value.directory_key) || value.project_uuid !== undefined)) {
-    throw new CommandError("configuration", "Invalid or conflicting directory key");
-  }
-  const project = value.project_name;
-  if (project !== undefined && (typeof project !== "string" || !project.length || project.length > 64 || /[^A-Za-z0-9._-]/.test(project))) {
-    throw new CommandError("configuration", "Invalid project_name");
+  if (value.provider !== (standalone ? standaloneProviderId : providerId) || !thinkingLevels.includes(value.thinking_level as ModelThinkingLevel)) throw new CommandError("configuration", "Unsupported provider or thinking level");
+  if (standalone) {
+    if (!(value.model as string).trim()) throw new CommandError("configuration", "Model is required");
+    if (value.cwd !== undefined && !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "cwd must be an absolute path");
+  } else {
+    if (!(value.model as string).trim() || !isAbsolute(value.cwd as string)) throw new CommandError("configuration", "Model and absolute cwd are required");
+    validateProjectUUID(value.project_uuid);
+    if (value.directory_key !== undefined && (!isDirectoryKey(value.directory_key) || value.project_uuid !== undefined)) {
+      throw new CommandError("configuration", "Invalid or conflicting directory key");
+    }
+    const project = value.project_name;
+    if (project !== undefined && (typeof project !== "string" || !project.length || project.length > 64 || /[^A-Za-z0-9._-]/.test(project))) {
+      throw new CommandError("configuration", "Invalid project_name");
+    }
   }
   let url: URL;
   try { url = new URL(value.base_url as string); } catch { throw new CommandError("configuration", "Invalid base_url"); }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new CommandError("configuration", "base_url must be an HTTP(S) URL without credentials, query, or fragment");
+  if (standalone) {
+    if ([value.project_name, value.project_uuid, value.directory_key].some(field => field !== undefined) ||
+        [value.tools, value.skills].some(items => items != null && (!Array.isArray(items) || items.length !== 0))) {
+      throw new CommandError("configuration", "Standalone config does not support projects, tools, or skills");
+    }
+    return {
+      provider: value.provider as string, model: value.model as string, base_url: value.base_url as string,
+      cwd: value.cwd as string | undefined, system_prompt: value.system_prompt as string,
+      thinking_level: value.thinking_level as ModelThinkingLevel,
+    };
+  }
   if (!Array.isArray(value.tools) || value.tools.some((tool) => !["read", "bash", "edit", "write", "worker"].includes(tool))) {
     throw new CommandError("configuration", "tools must be an array containing only read, bash, edit, write, worker");
   }
@@ -112,9 +139,24 @@ function validHuddleId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
 }
 
-export function parse(input: unknown): Command {
+export function parse(input: unknown, allowStandalone = false): Command {
   if (!input || typeof input !== "object") throw new CommandError("invalid_request", "Expected a command object");
   const value = input as Record<string, unknown>;
+  if (value.standalone !== undefined && (!allowStandalone || typeof value.standalone !== "boolean")) {
+    throw new CommandError("invalid_request", "standalone must be a boolean");
+  }
+  const standalone = value.standalone === true;
+  if (standalone) {
+    if (typeof value.huddleId !== "string" || value.huddleId.length !== 64 || !/^[0-9a-f]{64}$/.test(value.huddleId)) {
+      throw new CommandError("invalid_request", "Invalid standalone huddleId");
+    }
+    if (typeof value.method !== "string" || !["activate", "release", "submit_input", "steer", "scan_entries"].includes(value.method)) {
+      throw new CommandError("method_not_found", "Unsupported standalone worker method");
+    }
+    if (value.workspaceKey !== undefined || value.recoveryConfigs !== undefined) {
+      throw new CommandError("invalid_request", "Standalone commands do not support workspace routing or recovery configs");
+    }
+  }
   if (value.method === "queue_counts") {
     const projects = value.queueProjects;
     if (!projects || typeof projects !== "object" || Array.isArray(projects)) throw new CommandError("invalid_request", "Expected queue projects");
@@ -152,7 +194,7 @@ export function parse(input: unknown): Command {
   } else if (value.method === "history_preview" || value.method === "scan_entries" || value.method === "shared_transcript" || value.method === "prompt_queue") {
     validateWorkspaceKey(value.workspaceKey);
   } else {
-    value.config = parseConfig(value.config);
+    value.config = standalone ? parseConfig(value.config, true) : parseConfig(value.config);
   }
   if (value.method === "scan_entries") {
     const scan = value.entryScan as Command["entryScan"];
@@ -169,7 +211,7 @@ export function parse(input: unknown): Command {
     const draft = value.inputDraft as Command["inputDraft"];
     if (!draft || typeof draft !== "object" || Array.isArray(draft) ||
         Object.keys(draft).some(key => key !== "content" && key !== "requestId" && key !== "whenBusy" && key !== "handoff") ||
-        (draft.handoff !== undefined && typeof draft.handoff !== "boolean") ||
+        (draft.handoff !== undefined && typeof draft.handoff !== "boolean") || (standalone && draft.handoff === true) ||
         (draft.whenBusy !== undefined && draft.whenBusy !== "reject")) {
       throw new CommandError("invalid_request", "Invalid input submission draft");
     }

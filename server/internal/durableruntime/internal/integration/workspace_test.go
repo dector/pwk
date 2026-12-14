@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 const moeFixtureProject = "a0b1c2d3-0123-4567-89ab-0123456789ab"
@@ -118,7 +118,7 @@ func TestMoeWorkspaceStorageParity(t *testing.T) {
 	defer provider.Close()
 	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	newWorker := func() *durable.Worker {
-		w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
+		w, err := durable.OpenBundle(ctx, bundle, dir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}

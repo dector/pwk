@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkpolicy"
-	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 type chatCommand struct {
@@ -356,9 +356,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	switch cmd.Type {
 	case "submit":
 		if text == "/handoff" {
-			inputID, err = h.submitInput(callCtx, uid, *huddle.Config, durable.InputDraft{
-				RequestID: cmd.RequestID, Content: handoffPrompt, WhenBusy: durable.RejectWhenBusy, Handoff: true,
-			})
+			inputID, err = h.submitHandoff(callCtx, uid, *huddle.Config, cmd.RequestID)
 		} else if tone := toneTransition(cmd.Tone); tone != nil {
 			if submit := policyOperations(h.engine).SubmitWithTone; submit != nil {
 				submission, err = submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)

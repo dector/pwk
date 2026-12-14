@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/dector/pwk/server/pkg/go-durable/internal/moe"
+	"github.com/dector/pwk/server/internal/durableruntime/internal/moe"
 )
 
 // ProviderConfig configures the worker's default model provider. BaseURL is required.
@@ -32,6 +32,10 @@ func NewMoeWorker(ctx context.Context, bundlePath, dataDir string, provider Prov
 // NewEmbeddedMoeWorker loads a browser-target PWK guest bundle from memory.
 // It requires a data directory.
 func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string, provider ProviderConfig) (*Worker, error) {
+	return openEngine(ctx, source, dataDir, provider, false)
+}
+
+func openEngine(ctx context.Context, source, dataDir string, provider ProviderConfig, standalone bool) (*Worker, error) {
 	if dataDir == "" {
 		return nil, errors.New("engine data directory is required")
 	}
@@ -39,7 +43,7 @@ func NewEmbeddedMoeWorker(ctx context.Context, source, dataDir string, provider 
 	if err != nil {
 		return nil, err
 	}
-	return newWorker(ctx, dataDir, backend)
+	return newWorker(ctx, dataDir, backend, standalone)
 }
 
 // ListModels returns the model IDs advertised by the default provider.

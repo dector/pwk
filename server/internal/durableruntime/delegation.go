@@ -58,3 +58,8 @@ func (w *Worker) beginDelegation(p *process, r reply) {
 		})
 	}()
 }
+
+// SubmitHandoff admits input with a run-scoped grant for PWK's handoff tool.
+func SubmitHandoff(ctx context.Context, c *Conversation, draft InputDraft) (Submission, error) {
+	return c.submit(ctx, wireInputDraft{InputDraft: draft, Handoff: true})
+}

@@ -44,7 +44,8 @@ jobs:
           CGO_ENABLED: '0'
           PWK_MOEJS_TEST_TOOLS: '1'
         run: |
-          export PWK_MOEJS_TEST_BUNDLE="$PWD/server/cmd/server/moejs-bin/guest.js"
+          export PWK_MOEJS_TEST_BUNDLE="$RUNNER_TEMP/pwk-release-guest.js"
+          gzip -dc server/internal/durableruntime/guest.js.gz > "$PWK_MOEJS_TEST_BUNDLE"
           go -C server test -count=1 -tags 'embedded_moejs purego' ./...
           go -C tui test -count=1 -tags feat.gitloom ./...
 

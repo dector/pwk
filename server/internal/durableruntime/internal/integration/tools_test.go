@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 func TestMoeBasicTools(t *testing.T) {
@@ -165,7 +165,7 @@ func TestMoeBasicTools(t *testing.T) {
 	dataDir, cwd := t.TempDir(), t.TempDir()
 	newWorker := func() *durable.Worker {
 		t.Helper()
-		w, err := durable.NewMoeWorker(ctx, bundle, dataDir, providerConfig)
+		w, err := durable.OpenBundle(ctx, bundle, dataDir, providerConfig)
 		if err != nil {
 			t.Fatal(err)
 		}

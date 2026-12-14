@@ -7,18 +7,19 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/dector/pwk/server/internal/durableruntime/internal/moe"
 	"github.com/dector/pwk/server/internal/pwkhistory"
 	"github.com/dector/pwk/server/internal/pwkpolicy"
-	"github.com/dector/pwk/server/pkg/go-durable/internal/moe"
 )
 
 type command struct {
-	Method     string      `json:"method"`
-	HuddleID   string      `json:"huddleId"`
-	CWD        string      `json:"cwd,omitempty"`
-	Config     *Config     `json:"config,omitempty"`
-	Content    string      `json:"content,omitempty"`
-	InputDraft *InputDraft `json:"inputDraft,omitempty"`
+	Standalone bool            `json:"standalone,omitempty"`
+	Method     string          `json:"method"`
+	HuddleID   string          `json:"huddleId"`
+	CWD        string          `json:"cwd,omitempty"`
+	Config     *Config         `json:"config,omitempty"`
+	Content    string          `json:"content,omitempty"`
+	InputDraft *wireInputDraft `json:"inputDraft,omitempty"`
 	*pwkpolicy.ToneTransition
 	conversationIdentity
 	RequestID       string              `json:"requestId,omitempty"`
@@ -193,6 +194,9 @@ func (w *Worker) receive(p *process, r reply) {
 		return
 	default:
 	}
+	if w.standalone && r.Event != "state" {
+		return
+	}
 	if r.Event == "delegate" || r.Event == "create_handoff" {
 		w.beginDelegation(p, r)
 		return
@@ -285,7 +289,9 @@ func (w *Worker) fail(p *process, err error) {
 	close(p.done)
 	// A queue transaction may have committed without a publication. The last
 	// live counts (including counts for dormant huddles) cannot seed a cache.
-	w.enqueueQueueCountLocked("", 0)
+	if !w.standalone {
+		w.enqueueQueueCountLocked("", 0)
+	}
 	for _, cancel := range p.delegations {
 		cancel()
 	}
@@ -302,6 +308,7 @@ func (w *Worker) fail(p *process, err error) {
 		state.Error = "worker unavailable"
 		state.Retry = nil
 		w.publishLocked(s, state)
+		s.endScopedListeners(p)
 	}
 	w.mu.Unlock()
 	p.guest.Interrupt()
@@ -329,6 +336,7 @@ func (w *Worker) call(ctx context.Context, p *process, c command) (reply, error)
 	p.pending[id] = ch
 	w.mu.Unlock()
 	defer func() { w.mu.Lock(); delete(p.pending, id); w.mu.Unlock() }()
+	c.Standalone = w.standalone
 	data, err := json.Marshal(c)
 	if err != nil {
 		return reply{}, err
@@ -398,9 +406,13 @@ func (w *Worker) Close() error {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
+		if w.standalone {
+			<-w.closeDone
+		}
 		return nil
 	}
 	w.closed = true
+	defer close(w.closeDone)
 	w.queueObserver = nil
 	p := w.process
 	for _, s := range w.huddles {
@@ -416,6 +428,10 @@ func (w *Worker) Close() error {
 		case <-p.stopped:
 		case <-time.After(2 * time.Second):
 			w.fail(p, errors.New("engine shutdown"))
+			if w.standalone {
+				// Close must release storage before callers can reopen it.
+				<-p.stopped
+			}
 		}
 	}
 	w.cancel()

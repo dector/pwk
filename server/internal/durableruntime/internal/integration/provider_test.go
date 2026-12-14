@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	core "github.com/dector/pwk/server/internal/durableruntime"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 // Exercise the real Fetch bridge and Go activation/recovery exchange without
@@ -103,7 +104,7 @@ export function shutdown() { hostClosed(); }
 `, otherJSON)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	w, err := durable.NewEmbeddedMoeWorker(ctx, source, t.TempDir(), providerConfig)
+	w, err := core.NewEmbeddedMoeWorker(ctx, source, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ func TestMoeSavedProviderURLWithGuest(t *testing.T) {
 	providerConfig := durable.ProviderConfig{BaseURL: current.URL + "/v1", Model: "fixture", APIKey: "fake-only"}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	w, err := durable.NewMoeWorker(ctx, bundle, t.TempDir(), providerConfig)
+	w, err := durable.OpenBundle(ctx, bundle, t.TempDir(), providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

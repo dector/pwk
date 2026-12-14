@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 // Seed the persisted state of a placed input and a cut-off request without
@@ -155,7 +155,7 @@ func TestMoeWorkspaceRecovery(t *testing.T) {
 	}))
 	defer provider.Close()
 	providerConfig := durable.ProviderConfig{BaseURL: provider.URL + "/v1", Model: "launch-model", APIKey: "fake-only"}
-	w, err := durable.NewMoeWorker(ctx, bundle, dir, providerConfig)
+	w, err := durable.OpenBundle(ctx, bundle, dir, providerConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

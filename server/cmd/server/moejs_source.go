@@ -4,16 +4,14 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
-func newServerMoeWorker(ctx context.Context, dataDir string, provider durable.ProviderConfig) (*durable.Worker, error) {
-	bundle := os.Getenv("PWK_MOEJS_BUNDLE")
-	if bundle == "" {
-		return nil, errors.New("set PWK_MOEJS_BUNDLE or use ror server to build and load the moejs bundle")
+func newServerWorker(ctx context.Context, dataDir string, provider durable.ProviderConfig) (*durable.Worker, error) {
+	if bundle := os.Getenv("PWK_MOEJS_BUNDLE"); bundle != "" {
+		return durable.OpenBundle(ctx, bundle, dataDir, provider)
 	}
-	return durable.NewMoeWorker(ctx, bundle, dataDir, provider)
+	return durable.Open(ctx, dataDir, provider)
 }

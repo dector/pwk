@@ -6,8 +6,8 @@ import (
 	"github.com/dector/pwk/server/internal/pwkpolicy"
 )
 
-// PWKPolicy returns the PWK-specific bindings on this worker.
-func (w *Worker) PWKPolicy() pwkpolicy.Operations[Config] {
+// BindPolicy supplies typed wire operations to the PWK adapter.
+func BindPolicy(w *Worker) pwkpolicy.Operations[Config] {
 	return pwkpolicy.Operations[Config]{
 		SubmitWithTone: w.submitWithTone,
 		Queue: pwkpolicy.QueueOperations{

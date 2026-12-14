@@ -44,14 +44,21 @@ type database struct {
 func (d database) close() error { return errors.Join(d.conn.Close(), d.db.Close()) }
 
 var (
-	huddleID     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-	projectKey   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	directoryKey = regexp.MustCompile(`^dir-[0-9a-f]{64}$`)
+	conversationKey = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	huddleID        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	projectKey      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	directoryKey    = regexp.MustCompile(`^dir-[0-9a-f]{64}$`)
 )
 
 // Keep the host ABI at four strings. The reserved prefix distinguishes a
 // workspace key from an otherwise identical legacy huddle ID.
 func databasePath(dataDir, key string) (string, error) {
+	if id, ok := strings.CutPrefix(key, "conversation:"); ok {
+		if !conversationKey.MatchString(id) {
+			return "", errors.New("invalid conversation key")
+		}
+		return filepath.Join(dataDir, "conversations", id, "session.sqlite"), nil
+	}
 	if route, ok := strings.CutPrefix(key, "workspace:"); ok {
 		switch {
 		case projectKey.MatchString(route):

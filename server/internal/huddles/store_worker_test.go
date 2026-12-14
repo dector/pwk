@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 func TestWorkerStoreHistoryAndResult(t *testing.T) {

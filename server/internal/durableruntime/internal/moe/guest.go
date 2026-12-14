@@ -20,10 +20,10 @@ import (
 	"github.com/MoeForge/moejs/node"
 	"github.com/MoeForge/moejs/webapi"
 
+	"github.com/dector/pwk/server/internal/durableruntime/internal/moe/shell"
+	"github.com/dector/pwk/server/internal/durableruntime/internal/moe/sqlstore"
+	"github.com/dector/pwk/server/internal/durableruntime/internal/moe/toolfs"
 	"github.com/dector/pwk/server/internal/jsbridge"
-	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/shell"
-	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/sqlstore"
-	"github.com/dector/pwk/server/pkg/go-durable/internal/moe/toolfs"
 )
 
 //go:embed boot.js

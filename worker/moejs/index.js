@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/
 import { OutputBuffer } from "@earendil-works/chord/output";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
-import { ConversationBusy, ConversationIdle, Harness, InboxDoc, LiveDoc, ProviderDoc, ROOT_CONVERSATION_ID, UsageDoc, createRegistry, createSession, configure, defineDoc } from "@earendil-works/pi-durable";
+import { ConversationBusy, ConversationIdle, Harness, InboxDoc, LiveDoc, ProviderDoc, ROOT_CONVERSATION_ID, UsageDoc, createRegistry, createSession, configure } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { DelegationBridge } from "../delegation.ts";
@@ -15,24 +15,20 @@ import { defaultModelConfig, discoverWorkerProvider, ProviderConfigurationError 
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "../protocol.ts";
 import { runFailureText, snapshot } from "../state.ts";
 import { readTone, submitWithTone } from "../tone.ts";
-import { discoverActivationStages, planRecoveryStages, recoveryBindings } from "./pwk-recovery.js";
+import { discoverActivationStages } from "./pwk-recovery.js";
+import { bindHuddle, boundConversationId, planPwkActivation, readPwkHistory, readWorkspace, rejectConflict } from "./pwk-storage.js";
 import { moeShellExec } from "./shell.js";
-import { database, databaseExists, readOnlyDatabase, workspaceStore } from "./sqlite.js";
+import { database, databaseExists, readExisting, readOnlyDatabase, workspaceStore } from "./sqlite.js";
 import { createMoeToolEnv, moeFileTools } from "./tools.js";
 
 const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 const shellShutdown = new AbortController();
 const bashTool = createBashTool();
 const huddles = new Map();
+const huddleKey = (id, standalone) => standalone ? `conversation:${id}` : id;
 const workspaces = new Map();
 const lanes = new Map();
 const workspaceLanes = new Map();
-// Same session document as Bun. The binding is committed with its conversation.
-const Bindings = defineDoc({
-  kind: "pwk.huddles", version: 1, scope: "session", initial: () => ({ ids: {} }),
-  checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 32,
-});
-const bindingKey = id => `huddle:${id}`;
 let closing = false;
 let pending = 0;
 // Go pins handles to one guest process, so generations only need to be unique here.
@@ -103,7 +99,7 @@ function agent({ workerTools }, config, provider) {
   return {
     model: { provider, modelId: config.model },
     cwd: config.cwd,
-    ...agentTools(workerTools, config),
+    ...(workerTools ? agentTools(workerTools, config) : { extensions: [], tools: [] }),
     thinkingLevel: config.thinking_level, instructions: config.system_prompt || null,
   };
 }
@@ -121,20 +117,22 @@ function contextTokens(huddle, tail) {
   return huddle.contextEstimate.tokens;
 }
 async function publish(id, huddle, view = huddle.watch.value) {
-  if (view !== huddle.watch.value || huddles.get(id) !== huddle) return;
+  if (view !== huddle.watch.value || huddles.get(huddle.key) !== huddle) return;
   const { models, root, harness } = huddle;
   const tail = view.entries.at(-1)?.id;
   const [tokens, tone] = await Promise.all([
     tail === undefined ? 0 : contextTokens(huddle, tail),
-    readTone(harness, root.id),
+    huddle.standalone ? undefined : readTone(harness, root.id),
   ]);
-  if (view !== huddle.watch.value || huddles.get(id) !== huddle) return;
+  if (view !== huddle.watch.value || huddles.get(huddle.key) !== huddle) return;
   const { model } = huddle.config;
   const contextWindow = models.getModel(huddle.provider, model)?.contextWindow;
   const usage = contextWindow && tokens !== undefined ? { tokens, contextWindow } : undefined;
   const state = snapshot(view, usage, Boolean(huddle.sharedRoute));
-  state.tone = tone;
-  state.queue = huddle.queueState;
+  if (!huddle.standalone) {
+    state.tone = tone;
+    state.queue = huddle.queueState;
+  }
   if (state.status === "running") state.retry = huddle.retry;
   if (huddle.rateLimits?.model === model) state.rateLimits = huddle.rateLimits;
   if (huddle.levels.length) state.thinkingLevels = { model, levels: huddle.levels };
@@ -154,7 +152,7 @@ function workspaceReady(huddle) {
 }
 async function startWatch(id, huddle) {
   const { watch } = huddle;
-  const queueWatch = promptQueueWatch(id, huddle, context, queueOutput(id, huddle),
+  const queueWatch = huddle.standalone ? undefined : promptQueueWatch(id, huddle, context, queueOutput(id, huddle),
     error => console.warn(`Could not auto-send queued prompt: ${safeError(error)}`));
   if (queueWatch) await queueWatch.initialize();
   const initial = await publish(id, huddle);
@@ -163,25 +161,26 @@ async function startWatch(id, huddle) {
     if (call.kind !== "value") return;
     const live = call.value.docs[LiveDoc.definition.kind];
     const state = await publish(id, huddle, call.value);
+    if (huddle.standalone) return;
     const autoSendAfterRun = trackQueueRuns?.(live, state);
     const handoffEnded = huddle.handoff && !live?.run?.inputs.includes(huddle.handoff.submissionId);
     if ((!handoffEnded && !autoSendAfterRun) || closing || !workspaceReady(huddle)) return;
     // Release stops the watch on this lane, so the watch must not await it.
-    inLane(lanes, id, async () => {
-      if (closing || huddles.get(id) !== huddle) return;
+    inLane(lanes, huddle.key, async () => {
+      if (closing || huddles.get(huddle.key) !== huddle) return;
       await retireHandoff(huddle);
       if (autoSendAfterRun) await autoSendAfterRun();
     }).catch(() => hostFatal("could not finish huddle run cleanup"));
   });
   watch.closed.then(end => {
-    if (!closing && huddles.get(id) === huddle && ["failed", "listener_error"].includes(end.kind)) hostFatal("durable watch failed");
+    if (!closing && huddles.get(huddle.key) === huddle && ["failed", "listener_error"].includes(end.kind)) hostFatal("durable watch failed");
   });
 }
 function discover(id, config, getHuddle, providerId) {
   validate(config);
   function update(fn) {
     const huddle = getHuddle?.();
-    if (!huddle || huddles.get(id) !== huddle || huddle.config.model !== config.model) return;
+    if (!huddle || huddles.get(huddle.key) !== huddle || huddle.config.model !== config.model) return;
     fn(huddle);
     publish(id, huddle).catch(() => hostFatal("could not publish provider state"));
   }
@@ -207,57 +206,19 @@ function staleConversation() {
 function conversationIdentity(huddle) {
   return { conversationId: huddle.root.id, activationGeneration: huddle.activationGeneration };
 }
-async function readBindings(storage) {
-  const record = await storage.findDocument({ kind: Bindings.definition.kind, scope: { kind: "session" } }, "current", context);
-  if (!record) return {};
-  const binding = await storage.document(record.id, "current", context);
-  const ids = binding?.value.ids;
-  if (!ids || typeof ids !== "object" || Array.isArray(ids)) {
-    throw new CommandError("configuration", "Invalid workspace huddle bindings");
-  }
-  return ids;
-}
-async function boundConversationId(storage, id, ids = undefined) {
-  ids ??= await readBindings(storage);
-  const key = bindingKey(id);
-  if (!Object.hasOwn(ids, key)) return undefined;
-  const conversationId = ids[key];
-  if (!Number.isSafeInteger(conversationId) || !await storage.conversation(conversationId, context)) {
-    throw new CommandError("configuration", "Workspace huddle binding is missing its conversation");
-  }
-  return conversationId;
-}
-async function readExisting(store, fn) {
-  const db = database(store, false);
-  if (!db) return undefined;
-  // Match Bun: the storage opener can migrate the schema, but browsing never
-  // constructs a Harness, configures an agent, or resumes work.
-  const storage = await SqliteStorage.open(db);
-  try { return await fn(storage, db); }
-  finally { await storage.close(context); }
-}
-async function readWorkspace(route, fn) {
-  const active = workspaces.get(route);
-  return active ? fn(active.storage, active.db) : readExisting(workspaceStore(route), fn);
-}
-function rejectConflict(legacy, boundId) {
-  if (legacy && boundId !== undefined) {
-    throw new CommandError("configuration", "Huddle has both legacy and workspace histories; cannot choose between them");
-  }
-}
-async function openWorkspace(store, create) {
+async function openWorkspace(store, create, standalone) {
   const db = database(store, create);
   if (!db) throw new CommandError("configuration", "Huddle database disappeared during activation");
   const storage = await SqliteStorage.open(db);
   const models = createModels();
   try {
     const registry = createRegistry();
-    const huddleIds = new Map();
-    const workerTools = makeWorkerTools(huddleIds);
-    registry.install(workerTools);
+    const huddleIds = standalone ? undefined : new Map();
+    const workerTools = huddleIds && makeWorkerTools(huddleIds);
+    if (workerTools) registry.install(workerTools);
     const harness = await Harness.open(storage, {
       models, registry,
-      env: ({ cwd }) => cwd === undefined ? undefined : createMoeToolEnv({
+      env: standalone ? undefined : ({ cwd }) => cwd === undefined ? undefined : createMoeToolEnv({
         cwd, call: hostToolFS, exec: moeShellExec(cwd),
       }),
       settings: { compaction: { enabled: false }, retry: { enabled: false } },
@@ -269,7 +230,7 @@ async function openWorkspace(store, create) {
     throw error;
   }
 }
-async function stageHuddle(workspace, id, stage, sharedRoute) {
+async function stageHuddle(workspace, id, stage, { sharedRoute, standalone }) {
   const { harness, models, storage } = workspace;
   const { config, boundId, providerId, discovery: { provider, advertisedThinkingLevels: levels } } = stage;
   const settings = agent(workspace, config, providerId);
@@ -283,63 +244,47 @@ async function stageHuddle(workspace, id, stage, sharedRoute) {
     await root.configure(settings, context);
   } else {
     root = await harness.createConversation({ ownership: { kind: "ownerless" }, agent: settings,
-      async init(tx, conversationId) { (await tx.doc(Bindings)).ids[bindingKey(id)] = conversationId; },
+      init: bindHuddle(id),
     }, context);
   }
   const watch = await root.watch(context, { min: 200, max: 200 });
-  workspace.huddleIds.set(root.id, id);
+  workspace.huddleIds?.set(root.id, id);
   models.setProvider(provider);
-  return { config, workspace, models, storage, harness, root, conversation: root, watch, levels, provider: providerId, sharedRoute,
+  return { key: huddleKey(id, standalone), config, workspace, models, storage, harness, root, conversation: root, watch,
+    levels, provider: providerId, sharedRoute, standalone,
     activationGeneration: ++nextActivationGeneration };
 }
-async function activate({ huddleId: id, config, recoveryConfigs }) {
-  const route = workspaceKey(config);
-  const active = huddles.get(id);
+async function activate({ huddleId: id, config, recoveryConfigs, standalone }) {
+  const key = huddleKey(id, standalone);
+  const active = huddles.get(key);
   if (active) {
     requireConfig(active, config);
     await publish(id, active);
     return conversationIdentity(active);
   }
   validate(config);
-  const legacy = databaseExists(id);
-  const sharedRoute = legacy ? undefined : route;
-  const existing = sharedRoute ? workspaces.get(sharedRoute) : undefined;
-  let boundId;
-  let affected = new Map();
-  if (route) await readWorkspace(route, async (storage, db) => {
-    const ids = await readBindings(storage);
-    boundId = await boundConversationId(storage, id, ids);
-    rejectConflict(legacy, boundId);
-    if (sharedRoute && !existing) {
-      affected = await recoveryBindings(db, ids, async (other, conversationId) => {
-        await boundConversationId(storage, other, ids);
-        rejectConflict(databaseExists(other), conversationId);
-      });
-    }
-  });
-  const plan = planRecoveryStages(id, affected, recoveryConfigs, sharedRoute);
+  const plan = standalone
+    ? { store: key, create: true, stages: new Map([[id, { config }]]) }
+    : await planPwkActivation(workspaces, id, config, recoveryConfigs);
   if (plan.recoveryHuddles) return plan;
-
-  const { stages } = plan;
-  stages.set(id, { config, boundId });
+  const { stages, store, create, sharedRoute, existing } = plan;
   // Discover all saved models before opening the scheduler. Failed discovery
   // should not consume a restart or partially reconfigure the workspace.
   await discoverActivationStages(stages, id, sharedRoute, discover);
 
-  const store = sharedRoute ? workspaceStore(sharedRoute) : id;
-  const workspace = existing ?? await openWorkspace(store, !legacy && boundId === undefined);
+  const workspace = existing ?? await openWorkspace(store, create, standalone);
   const { harness, models } = workspace;
   try {
     if (sharedRoute && !existing) {
       workspace.promptQueue = new PromptQueue(workspace.db);
       await workspace.promptQueue.initialize();
     }
-    for (const [uid, stage] of stages) stage.huddle = await stageHuddle(workspace, uid, stage, sharedRoute);
+    for (const [uid, stage] of stages) stage.huddle = await stageHuddle(workspace, uid, stage, { sharedRoute, standalone });
     // Another route may have tried to activate a recovered ID in parallel.
-    if ([...stages.keys()].some(uid => huddles.has(uid))) {
+    if ([...stages.values()].some(({ huddle }) => huddles.has(huddle.key))) {
       throw new CommandError("configuration", "Workspace huddle is already active");
     }
-    for (const [uid, { huddle }] of stages) huddles.set(uid, huddle);
+    for (const { huddle } of stages.values()) huddles.set(huddle.key, huddle);
     for (const [uid, { huddle }] of stages) await startWatch(uid, huddle);
     if (!existing) {
       // Resume is session-wide: all configs, providers, delegation bindings,
@@ -349,10 +294,10 @@ async function activate({ huddleId: id, config, recoveryConfigs }) {
     }
     return conversationIdentity(stages.get(id).huddle);
   } catch (error) {
-    for (const [uid, { huddle }] of stages) {
+    for (const { huddle } of stages.values()) {
       if (!huddle) continue;
-      if (huddles.get(uid) === huddle) huddles.delete(uid);
-      workspace.huddleIds.delete(huddle.root.id);
+      if (huddles.get(huddle.key) === huddle) huddles.delete(huddle.key);
+      workspace.huddleIds?.delete(huddle.root.id);
       await huddle.watch.stop().catch(() => {});
       models.deleteProvider(huddle.provider);
     }
@@ -360,16 +305,16 @@ async function activate({ huddleId: id, config, recoveryConfigs }) {
     throw error;
   }
 }
-async function release(id, huddle) {
+async function release(huddle) {
   if (!huddle) return;
   const { harness, root, watch, sharedRoute, models, provider, workspace } = huddle;
   const { tasks, submissions } = await harness.inspect(context);
   if (tasks.some(({ record }) => record.conversationId === root.id) || submissions.some(item => item.conversationId === root.id)) {
-    throw new CommandError("busy", "Huddle is busy");
+    throw new CommandError("busy", huddle.standalone ? "Conversation is busy" : "Huddle is busy");
   }
   await watch.stop();
-  huddles.delete(id);
-  workspace.huddleIds.delete(root.id);
+  huddles.delete(huddle.key);
+  workspace.huddleIds?.delete(root.id);
   if (sharedRoute) {
     models.deleteProvider(provider);
     if ([...huddles.values()].some(other => other.sharedRoute === sharedRoute)) return;
@@ -377,29 +322,22 @@ async function release(id, huddle) {
   }
   await harness.close(context);
 }
-async function read(id, route, fn, fallback) {
-  const active = huddles.get(id);
+async function read({ huddleId: id, workspaceKey: route, standalone }, fn, fallback) {
+  const key = huddleKey(id, standalone);
+  const active = huddles.get(key);
   if (active) {
     requireRoute(active, route);
     return fn(active.storage, active.root.id);
   }
-  if (route) {
-    const legacy = databaseExists(id);
-    const result = await readWorkspace(route, async storage => {
-      const boundId = await boundConversationId(storage, id);
-      rejectConflict(legacy, boundId);
-      if (boundId !== undefined) return fn(storage, boundId);
-    });
-    if (result !== undefined) return result;
-  }
-  return (await readExisting(id, storage => fn(storage, ROOT_CONVERSATION_ID))) ?? fallback;
+  if (standalone) return (await readExisting(key, storage => fn(storage, ROOT_CONVERSATION_ID))) ?? fallback;
+  return readPwkHistory(workspaces, id, route, fn, fallback);
 }
 async function readToolResult({ huddleId, config, entryId }) {
   const numericId = parseEntryId(entryId);
   if (numericId === undefined) throw new CommandError("not_found", "Tool result not found");
 
   const route = workspaceKey(config);
-  const result = await read(huddleId, route, async (storage, id) => {
+  const result = await read({ huddleId, workspaceKey: route }, async (storage, id) => {
     // Scoped reads include inherited entries only up to the fork point.
     const found = route ? await storage.entry(id, numericId, context) : await storage.entry(numericId, context);
     const entry = found?.entry;
@@ -422,7 +360,7 @@ async function createFork({ huddleId, destinationId, config, entryId, role }) {
   if (!route) throw new CommandError("fork_unsupported", "This huddle does not support forks");
   const legacySource = databaseExists(huddleId);
   const legacyDestination = databaseExists(destinationId);
-  const selection = await readWorkspace(route, async storage => {
+  const selection = await readWorkspace(workspaces, route, async storage => {
     const sourceId = await boundConversationId(storage, huddleId);
     rejectConflict(legacySource, sourceId);
     const destination = await boundConversationId(storage, destinationId);
@@ -448,7 +386,7 @@ async function createFork({ huddleId, destinationId, config, entryId, role }) {
   const options = {
     ownership: { kind: "ownerless" },
     agent: agent(active ?? { workerTools: makeWorkerTools(new Map()) }, config, `pwk:${destinationId}`),
-    async init(tx, id) { (await tx.doc(Bindings)).ids[bindingKey(destinationId)] = id; },
+    init: bindHuddle(destinationId),
   };
   if (!active) await commitColdFork(route, sourceId, point.at, options);
   else if (point.at === undefined) await active.harness.createConversation(options, context);
@@ -532,14 +470,14 @@ async function runShell(huddle, script, isPrivate) {
 }
 
 async function execute(command) {
-  const { huddleId: id, config, method, requestId, content, tone, toneInstruction } = command;
+  const { huddleId: id, config, method, requestId, content, tone, toneInstruction, standalone } = command;
   if (method === "preview") return { config: parseConfig({ ...defaultModelConfig(), cwd: command.cwd,
     tools: [], skills: [], system_prompt: "", thinking_level: "off", mode: "mini" }) };
   if (method === "prepare") { await discover(id, config); return {}; }
   if (method === "activate") return activate(command);
   if (method === "queue_counts") return { queueCounts: await queueCounts(command.queueProjects) };
-  if (method === "history_preview") return { historyPreview: await read(id, command.workspaceKey, historyPreviewWithMessagePresence, { hasMessages: false }) };
-  const huddle = huddles.get(id);
+  if (method === "history_preview") return { historyPreview: await read(command, historyPreviewWithMessagePresence, { hasMessages: false }) };
+  const huddle = huddles.get(huddleKey(id, standalone));
   // Check under the command lane, before reading or admitting work. A durable
   // ID can be reused after release, and a scoped read must not fall back.
   const scoped = command.activationGeneration !== undefined;
@@ -549,7 +487,7 @@ async function execute(command) {
   }
   if (method === "scan_entries") {
     const { query, limit, cursor } = command.entryScan;
-    const entryPage = await read(id, command.workspaceKey, async (storage, conversationId) => {
+    const entryPage = await read(command, async (storage, conversationId) => {
       if (await storage.conversation(conversationId, context)) {
         return storage.scanEntries({ ...query, conversationId }, limit, cursor, context);
       }
@@ -558,7 +496,7 @@ async function execute(command) {
     });
     return { entryPage: entryPage ?? { items: [] } };
   }
-  if (method === "shared_transcript") return { transcript: await read(id, command.workspaceKey, sharedTranscript, []) };
+  if (method === "shared_transcript") return { transcript: await read(command, sharedTranscript, []) };
   if (method === "tool_result") return { toolResult: await readToolResult(command) };
   if (method === "fork") return { forkDraft: await createFork(command) };
   // Do not admit work (which implicitly resumes Durable) during staging.
@@ -568,7 +506,7 @@ async function execute(command) {
   if (huddle && config) requireRoute(huddle, workspaceKey(config));
   if (method === "release") {
     if (huddle) requireConfig(huddle, config);
-    await release(id, huddle);
+    await release(huddle);
     return {};
   }
   if (huddle?.handoff) await retireHandoff(huddle);
@@ -645,7 +583,7 @@ async function execute(command) {
     ...(method === "steer" ? { whenBusy: "steer", whenIdle: "reject" } : { whenBusy: "reject" }),
   };
   const submission = await huddle.root.submit({ type: "input", ...draft }, context);
-  updateQueueAfterAdmission(huddle, method);
+  if (!standalone) updateQueueAfterAdmission(huddle, method);
   return { submissionId: String(submission.id) };
 }
 
@@ -665,7 +603,7 @@ export function call(raw, complete) {
   let command;
   try {
     if (closing) throw new CommandError("worker_unavailable", "Engine is closing");
-    command = parse(raw);
+    command = parse(raw, true);
     // Interrupt may hold the parent's lane while the tool waits for this reply.
     if (command.method === "delegation_result") {
       delegation.complete(command.huddleId, command.requestId, command.delegation);
@@ -675,9 +613,9 @@ export function call(raw, complete) {
 
   pending++;
   const readsHistory = command.method === "history_preview" || command.method === "scan_entries" || command.method === "shared_transcript";
-  const route = readsHistory ? command.workspaceKey : command.config && workspaceKey(command.config);
+  const route = command.standalone ? undefined : readsHistory ? command.workspaceKey : command.config && workspaceKey(command.config);
   const sharedLane = route && (readsHistory || command.method === "tool_result" || command.method === "activate" || command.method === "release" || command.method === "fork");
-  inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : command.huddleId, () => {
+  inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : huddleKey(command.huddleId, command.standalone), () => {
     const run = async () => {
       let reply;
       try {

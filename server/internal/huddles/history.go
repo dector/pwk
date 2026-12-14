@@ -7,9 +7,9 @@ import (
 	"strings"
 	"unicode"
 
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkhistory"
 	"github.com/dector/pwk/server/internal/pwkpolicy"
-	"github.com/dector/pwk/server/pkg/go-durable"
 )
 
 const historyTextLimit = 640

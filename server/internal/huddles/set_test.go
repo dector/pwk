@@ -3,7 +3,7 @@ package huddles
 import (
 	"testing"
 
-	"github.com/dector/pwk/server/pkg/go-durable"
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 func TestSetModelIDPreservesProviderPrefix(t *testing.T) {

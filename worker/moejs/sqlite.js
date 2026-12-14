@@ -1,3 +1,6 @@
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
+
 export const workspaceStore = route => `workspace:${route}`;
 
 function hostDatabase(store, op, statement = "", params = []) {
@@ -59,4 +62,14 @@ export function database(store, create = true) {
     }),
     close: () => queue(() => { sql("close", ""); closed = true; }),
   };
+}
+
+export async function readExisting(store, fn) {
+  const db = database(store, false);
+  if (!db) return undefined;
+  // Match Bun: the storage opener can migrate the schema, but browsing never
+  // constructs a Harness, configures an agent, or resumes work.
+  const storage = await SqliteStorage.open(db);
+  try { return await fn(storage, db); }
+  finally { await storage.close(context); }
 }
