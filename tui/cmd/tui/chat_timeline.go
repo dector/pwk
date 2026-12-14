@@ -20,7 +20,7 @@ func openTimeline(m *model) tea.Cmd {
 	c.palette = nil
 	c.closeQueue()
 	if !c.timeline {
-		c.timeline, c.timelineSelection = true, 0
+		c.timeline, c.timelineSelection, c.timelineScroll = true, 0, 0
 	}
 	return nil
 }
@@ -58,6 +58,12 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 		if key.IsRepeat || c.forking != nil {
 			return nil
 		}
+	case "up":
+		c.timelineScroll--
+		return nil
+	case "down":
+		c.timelineScroll++
+		return nil
 	case "j":
 		delta = 1
 	case "k":
@@ -97,7 +103,9 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	if selected == count {
 		selected = 0
 	}
-	c.timelineSelection = selected
+	if c.timelineSelection != selected {
+		c.timelineSelection, c.timelineScroll = selected, 0
+	}
 	return nil
 }
 
@@ -173,10 +181,4 @@ func (m model) renderTimelineDialog(s *screen, background string) string {
 	}
 	popup := lipgloss.NewLayer(strings.Join(rows, "\n")).X((s.width - width) / 2).Y((height - len(rows)) / 2).Z(1)
 	return lipgloss.NewCompositor(lipgloss.NewLayer(background), popup).Render()
-}
-
-const timelinePreviewRows = 3
-
-func timelineEllipsis(width int) string {
-	return "..."[:min(width, 3)]
 }

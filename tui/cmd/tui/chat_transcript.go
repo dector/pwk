@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -42,7 +41,6 @@ type transcriptMessageRows struct {
 type transcriptMessageKey struct {
 	role, content string
 	number        int
-	previewRows   int
 	selected      bool
 }
 
@@ -156,9 +154,9 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			appendRows([]string{""}, nil)
 		}
 	}
-	selected, previewRows := 0, 0
+	selected := 0
 	if c.timeline {
-		selected, previewRows = c.timelineSelected(c.timelineMessageCount()), timelinePreviewRows
+		selected = c.timelineSelected(c.timelineMessageCount())
 	}
 	messageNumber := 0
 	appendMessage := func(rows []string, placement *transcriptPlacement, padding int) {
@@ -246,20 +244,16 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 		switch {
 		case message.Role == "user" || len(reply) > 0:
 			messageNumber++
-			key := transcriptMessageKey{message.Role, message.Content, messageNumber, previewRows, messageNumber == selected}
+			key := transcriptMessageKey{message.Role, message.Content, messageNumber, messageNumber == selected}
 			rows := cached.body.render(key, func() []string {
 				style := messageNumberStyle
 				if key.selected {
 					style = timelineNumberStyle
 				}
 				if message.Role == "user" {
-					return s.userMessageLines(message.Content, messageNumber, mainWidth, style, previewRows)
+					return s.userMessageLines(message.Content, messageNumber, mainWidth, style)
 				}
-				block := s.numberMessage(reply, messageNumber, mainWidth, style)
-				if previewRows > 0 && len(block) > previewRows {
-					block = append(slices.Clone(block[:previewRows]), timelineEllipsis(mainWidth))
-				}
-				return block
+				return s.numberMessage(reply, messageNumber, mainWidth, style)
 			})
 			if message.Role == "user" {
 				appendMessage(rows, &cached.body.placement, userPadding)

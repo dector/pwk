@@ -88,6 +88,9 @@ func (m model) chatBodyView() tea.View {
 			messageRows := selectedEnd - selectedFirst
 			start = clamp(selectedFirst-max(0, (room-messageRows)/2), 0, maxTop)
 		}
+		// Clamp the offset too, so reversing at either edge takes one keypress.
+		c.timelineScroll = clamp(c.timelineScroll, -start, maxTop-start)
+		start += c.timelineScroll
 		end = min(len(lines), start+room)
 	}
 	badge, badgeCol := "", 0

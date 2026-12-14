@@ -51,7 +51,7 @@ func TestTranscriptReusesUnchangedRows(t *testing.T) {
 func TestTranscriptCacheMatchesFreshRender(t *testing.T) {
 	t.Setenv("TERM", "xterm-kitty")
 	c := &chatScreen{motto: "Hello", ghost: "Ghost text", followFinishedID: 9, state: chatState{Messages: []chatMessage{
-		{Role: "user", Content: strings.Repeat("Prompt\n", 8), Timestamp: 1, ToneChange: pwkapi.ToneTell},
+		{Role: "user", Content: strings.Repeat("Prompt\n", 8) + "End of prompt", Timestamp: 1, ToneChange: pwkapi.ToneTell},
 		{Role: "assistant", Thinking: "Plan", Content: "   ", Timestamp: 2},
 		{Role: "shell", Content: "Public shell", Timestamp: 3},
 		{Role: "assistant", ID: "stream:reply", Content: "| column A | column B |\n| --- | --- |\n| data A | data B |", Timestamp: 4},
@@ -77,8 +77,8 @@ func TestTranscriptCacheMatchesFreshRender(t *testing.T) {
 			t.Fatalf("peek unexpectedly tracks a reply: %+v", reply)
 		}
 		if c.timeline && c.timelineSelection == 1 {
-			if first < 0 || end-first != timelinePreviewRows+1 || !strings.Contains(rows[first], "[1]") || !strings.Contains(rows[end-1], "...") {
-				t.Fatalf("timeline selection should cover the numbered prompt and its ellipsis, got [%d:%d] in %q", first, end, rows)
+			if first < 0 || end-first != 9 || !strings.Contains(rows[first], "[1]") || !strings.Contains(rows[end-1], "End of prompt") {
+				t.Fatalf("timeline selection should cover the full numbered prompt, got [%d:%d] in %q", first, end, rows)
 			}
 			if styled && !strings.Contains(rows[first], timelineNumberStyle.String()+"[1]") {
 				t.Fatalf("selected number is missing its highlight: %q", rows[first])

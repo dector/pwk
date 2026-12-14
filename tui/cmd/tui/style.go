@@ -153,7 +153,7 @@ func (s *screen) numberMessage(lines []string, number, width int, numberStyle an
 	return append(strings.Split(first, "\n"), lines[1:]...)
 }
 
-func (s *screen) userMessageLines(text string, number, width int, numberStyle ansi.Style, maxLines int) []string {
+func (s *screen) userMessageLines(text string, number, width int, numberStyle ansi.Style) []string {
 	inner := width
 	var prefix, blankRow string
 	var lines []string
@@ -185,8 +185,6 @@ func (s *screen) userMessageLines(text string, number, width int, numberStyle an
 	}
 	numberPrefix := messageNumberPrefix(number, inner)
 	parts := strings.Split(text, "\n")
-	bodyLines := 0
-body:
 	for i, line := range parts {
 		line = plain(line)
 		if i == 0 {
@@ -208,19 +206,12 @@ body:
 				wrapped = marker + wrapped
 			}
 			wrapped = ansi.Truncate(wrapped, inner, "…")
-			bodyLines++
 			if i == 0 && j == 0 && s.styled && numberPrefix != "" {
 				// Restore only the foreground so the block keeps its background.
 				wrapped = numberStyle.String() + numberPrefix +
 					ansi.NewStyle().ForegroundColor(userMessageForeground).String() + strings.TrimPrefix(wrapped, numberPrefix)
 			}
 			appendRow(wrapped)
-			if maxLines > 0 && bodyLines == maxLines {
-				if j+1 < len(rows) || i+1 < len(parts) {
-					appendRow(timelineEllipsis(inner))
-				}
-				break body
-			}
 		}
 	}
 	if s.styled {
