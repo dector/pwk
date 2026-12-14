@@ -66,8 +66,8 @@ type timelineToolCounts struct {
 	total, succeeded, failed int
 }
 
-func timelineToolRows(b *transcriptBlock[timelineToolCounts], s *screen, calls []toolCall, width int) []string {
-	counts := timelineToolCounts{total: len(calls)}
+func (counts *timelineToolCounts) add(calls []toolCall) {
+	counts.total += len(calls)
 	for _, call := range calls {
 		switch call.Status {
 		case "succeeded":
@@ -76,6 +76,9 @@ func timelineToolRows(b *transcriptBlock[timelineToolCounts], s *screen, calls [
 			counts.failed++
 		}
 	}
+}
+
+func timelineToolRows(b *transcriptBlock[timelineToolCounts], s *screen, counts timelineToolCounts, width int) []string {
 	return b.render(counts, func() []string {
 		text := fmt.Sprintf("Tools: %d (%d succeeded, %d failed)", counts.total, counts.succeeded, counts.failed)
 		rows := strings.Split(ansi.Wrap(text, max(1, width), ""), "\n")
@@ -242,6 +245,16 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			}
 		}
 	}
+	var toolCounts timelineToolCounts
+	var toolGroup *transcriptBlock[timelineToolCounts] // Cache on the first tool-bearing entry in the group.
+	flushTimelineTools := func() {
+		if toolGroup == nil {
+			return
+		}
+		appendRows(timelineToolRows(toolGroup, s, toolCounts, mainWidth), &toolGroup.placement)
+		appendGap()
+		toolCounts, toolGroup = timelineToolCounts{}, nil
+	}
 	userPadding := 0
 	if s.styled {
 		userPadding = 1
@@ -269,6 +282,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 
 		switch {
 		case message.Role == "user" || len(reply) > 0:
+			flushTimelineTools()
 			messageNumber++
 			key := transcriptMessageKey{message.Role, message.Content, messageNumber, messageNumber == selected}
 			rows := cached.body.render(key, func() []string {
@@ -308,9 +322,10 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 		cached.tools = resizeTranscriptCache(cached.tools, len(message.ToolCalls))
 		if c.timeline {
 			if message.Role == "assistant" && len(message.ToolCalls) > 0 {
-				b := &cached.timelineTools
-				appendRows(timelineToolRows(b, s, message.ToolCalls, mainWidth), &b.placement)
-				appendGap()
+				if toolGroup == nil {
+					toolGroup = &cached.timelineTools
+				}
+				toolCounts.add(message.ToolCalls)
 			}
 		} else {
 			for i, call := range message.ToolCalls {
@@ -319,7 +334,9 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			}
 		}
 	}
-	if !c.timeline {
+	if c.timeline {
+		flushTimelineTools()
+	} else {
 		appendLocalEntries(1<<63 - 1)
 		if c.ghost != "" {
 			appendLabeledEntry(&t.ghost, "[system notice · ghost]", c.ghost)
