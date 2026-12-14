@@ -115,6 +115,7 @@ func (b *Backend) allow(req *http.Request) error {
 			origin := u.Scheme + "://" + host
 			for _, endpoint := range [...]struct{ method, suffix string }{
 				{"GET", "/models"}, {"POST", "/chat/completions"}, {"POST", "/responses"},
+				{"GET", "/tools"}, {"POST", "/tools/web-search"}, {"POST", "/tools/web-fetch"},
 			} {
 				if prefix, ok := strings.CutSuffix(u.Path, endpoint.suffix); ok && req.Method == endpoint.method && b.hasProvider(origin+prefix) {
 					return nil

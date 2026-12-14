@@ -42,6 +42,9 @@ func TestMoeProviderAllowlist(t *testing.T) {
 		allowed      bool
 	}{
 		{"GET", "/v1/models", true}, {"POST", "/v1/chat/completions", true}, {"POST", "/v1/responses", true},
+		{"GET", "/v1/tools", true}, {"POST", "/v1/tools/web-search", true}, {"POST", "/v1/tools/web-fetch", true},
+		{"GET", "/v1/tools?format=openapi", false}, {"POST", "/v1/tools/other", false}, {"GET", "/v1/tools/web-fetch", false},
+		{"GET", "http://example.test/v1/tools", false}, {"POST", "/v1/tools/%77eb-fetch", false},
 		{"GET", "/v1/chat/completions", false}, {"POST", "/v1/../v1/responses", false}, {"POST", "/v1/responses?extra=1", false},
 		{"POST", "/v1/%72esponses", false}, {"POST", "http://example.test/v1/responses", false},
 	} {

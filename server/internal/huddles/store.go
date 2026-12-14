@@ -231,7 +231,7 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Huddle, error) {
 	return huddle, err
 }
 
-var configurableTools = []string{"read", "bash", "edit", "write", "grep", "find", "ls", "worker", "codemode"}
+var configurableTools = []string{"read", "bash", "edit", "write", "grep", "find", "ls", "worker", "codemode", "web_search", "web_fetch"}
 
 // AddTools atomically updates only created huddles, including when Start races it.
 func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Huddle, error) {

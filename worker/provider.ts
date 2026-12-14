@@ -55,8 +55,12 @@ async function discoverModel(baseUrl: string, modelId: string) {
     if (!Array.isArray(data)) throw new ProviderConfigurationError("Model discovery response must contain a data array");
     const matches = data.map(object).filter((entry) => entry?.id === modelId);
     if (matches.length !== 1) throw new ProviderConfigurationError("Selected model must appear exactly once in provider /models");
-    const capabilities = object(object(list?.["ext-ruta"])?.capabilities);
-    return { metadata: matches[0]!, projectTracking: capabilities?.project_tracking === true };
+    const ruta = object(list?.["ext-ruta"]);
+    const capabilities = object(ruta?.capabilities);
+    // TODO(tech-debt): Move Ruta capability discovery and credentialed tool
+    // transport to the Go host. Pass resolved capabilities to the worker
+    // instead of interpreting proxy metadata here.
+    return { metadata: matches[0]!, projectTracking: capabilities?.project_tracking === true, toolsURL: ruta?.tools_url };
   } catch (error) {
     if (error instanceof ProviderConfigurationError) throw error;
     // Never expose transport messages, URLs, response bodies, or credentials.
@@ -147,7 +151,7 @@ function positiveInteger(value: unknown, fallback: number): number {
 export async function discoverWorkerProvider(config: { provider: string; model: string; base_url: string; project_name?: string; thinking_level?: ModelThinkingLevel }, observe?: ProviderObservers, providerId = config.provider) {
   const { model: modelId, base_url: baseUrl } = config;
   const standalone = config.provider === standaloneProviderId;
-  const { metadata, projectTracking } = await discoverModel(baseUrl, modelId);
+  const { metadata, projectTracking, toolsURL } = await discoverModel(baseUrl, modelId);
   const project = !standalone && projectTracking ? config.project_name : undefined;
   const ruta = object(metadata["ext-ruta"]);
   const efforts: unknown = ruta?.reasoning_efforts;
@@ -200,5 +204,5 @@ export async function discoverWorkerProvider(config: { provider: string; model: 
       "openai-responses": observedApi(openAIResponsesApi(), observe, true, project),
     },
   });
-  return { provider, advertisedThinkingLevels };
+  return { provider, advertisedThinkingLevels, toolsURL: standalone ? undefined : toolsURL };
 }

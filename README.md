@@ -69,7 +69,8 @@ open. Use the title the agent reports to find and open the new huddle.
 Use `/tool +<name>` to enable a tool and `/tool -<name>` to disable it.
 `/t` is an alias. Both work before `/start` and in idle, started huddles.
 Configurable tools: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`,
-`worker`, and `codemode`. The `/+tool <name>` command still works before start.
+`worker`, `codemode`, `web_search`, and `web_fetch`. The `/+tool <name>` command
+still works before start.
 
 ## Read-only discovery tools
 
@@ -89,6 +90,19 @@ paths outside the workspace within the server user's OS permissions. Codemode
 has no direct filesystem access, but its calls inherit the enabled tools'
 permissions. If `bash` is enabled, it also runs with the server user's
 filesystem permissions.
+
+## Web search and fetch (opt-in)
+
+Use `/t +web_search` or `/t +web_fetch` to opt in separately. Use the `-`
+form to turn them off. Neither tool is in Bare or Basic. Ruta must have a
+provider configured for that tool and allow it for PWK's client key. PWK uses
+`PWK_PROVIDER_API_KEY`; upstream search/fetch keys stay in Ruta.
+
+PWK checks availability when opening a huddle with a web tool enabled or when
+enabling one in a running huddle. A tool that Ruta doesn't advertise stays
+hidden from the model. If permissions change, toggle the tool off and back on
+to refresh discovery. Ruta checks access again on every call. Only public web
+content is supported; PWK sends the query or URL to Ruta, not to the target site.
 
 ## Codemode (opt-in)
 

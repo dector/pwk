@@ -21,6 +21,7 @@ import { bindHuddle, boundConversationId, planPwkActivation, readPwkHistory, rea
 import { moeShellExec } from "./shell.js";
 import { database, databaseExists, readExisting, readOnlyDatabase, workspaceStore } from "./sqlite.js";
 import { createMoeToolEnv, moeFileTools } from "./tools.js";
+import { createWebTools, discoverWebTools, isWebTool } from "./web-tools.js";
 
 const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 const shellShutdown = new AbortController();
@@ -49,13 +50,16 @@ function safeError(error) {
 function makeWorkerTools(huddleIds) {
   return {
     name: moeFileTools.name,
-    tools: [...moeFileTools.tools, bashTool, delegation.tool(id => huddleIds.get(id)),
+    tools: [...moeFileTools.tools, bashTool, ...createWebTools(id => huddles.get(huddleIds.get(id))),
+      delegation.tool(id => huddleIds.get(id)),
       delegation.handoffTool(id => huddleIds.get(id), id => huddles.get(id)?.handoff)],
   };
 }
-function agentTools(workerTools, config, handoff = false) {
+function agentTools(workerTools, config, webTools, handoff = false) {
+  if (!workerTools) return { extensions: [], tools: [] };
   const extensions = config.tools.length || handoff ? [workerTools] : [];
-  const tools = workerTools.tools.filter(tool => config.tools.includes(tool.name) || (handoff && tool.name === "handoff"));
+  const tools = workerTools.tools.filter(tool => (config.tools.includes(tool.name) && (!isWebTool(tool.name) || webTools?.has(tool.name))) ||
+    (handoff && tool.name === "handoff"));
   if (config.tools.includes("codemode")) {
     extensions.push(codemode);
     tools.push(...codemode.tools);
@@ -74,7 +78,7 @@ async function submitHandoff(huddle, { requestId, content }) {
       const live = await tx.doc(LiveDoc, root.id);
       const inbox = await tx.doc(InboxDoc, root.id);
       if (live.run || live.compactions?.length || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
-      await configure(tx, root.id, agentTools(workspace.workerTools, config, true));
+      await configure(tx, root.id, agentTools(workspace.workerTools, config, huddle.webTools, true));
       const submissionId = await root.admit(tx, { type: "input", requestId, content, whenBusy: "reject" });
       // Publish before the commit wakes the model. The tool also checks the
       // committed run's inputs, so this grant cannot outlive its own turn.
@@ -94,16 +98,16 @@ async function retireHandoff(huddle) {
   const retired = await root.commit(async tx => {
     const live = await tx.doc(LiveDoc, root.id);
     if (live.run?.inputs.includes(grant.submissionId)) return false;
-    await configure(tx, root.id, agentTools(workspace.workerTools, config));
+    await configure(tx, root.id, agentTools(workspace.workerTools, config, huddle.webTools));
     return true;
   }, context);
   if (retired) huddle.handoff = undefined;
 }
-function agent({ workerTools }, config, provider) {
+function agent({ workerTools }, config, provider, webTools) {
   return {
     model: { provider, modelId: config.model },
     cwd: config.cwd,
-    ...(workerTools ? agentTools(workerTools, config) : { extensions: [], tools: [] }),
+    ...agentTools(workerTools, config, webTools),
     thinkingLevel: config.thinking_level, instructions: config.system_prompt || null,
   };
 }
@@ -239,8 +243,8 @@ async function openWorkspace(store, create, standalone) {
 }
 async function stageHuddle(workspace, id, stage, { sharedRoute, standalone }) {
   const { harness, models, storage } = workspace;
-  const { config, boundId, providerId, discovery: { provider, advertisedThinkingLevels: levels } } = stage;
-  const settings = agent(workspace, config, providerId);
+  const { config, boundId, providerId, webTools, discovery: { provider, advertisedThinkingLevels: levels, toolsURL } } = stage;
+  const settings = agent(workspace, config, providerId, webTools);
   let root;
   if (!sharedRoute) {
     root = await harness.root(context, { agent: settings });
@@ -258,7 +262,7 @@ async function stageHuddle(workspace, id, stage, { sharedRoute, standalone }) {
   workspace.huddleIds?.set(root.id, id);
   models.setProvider(provider);
   return { key: huddleKey(id, standalone), config, workspace, models, storage, harness, root, conversation: root, watch,
-    levels, provider: providerId, sharedRoute, standalone,
+    levels, provider: providerId, sharedRoute, standalone, toolsURL, webTools,
     activationGeneration: ++nextActivationGeneration };
 }
 async function activate({ huddleId: id, config, recoveryConfigs, standalone }) {
@@ -278,6 +282,9 @@ async function activate({ huddleId: id, config, recoveryConfigs, standalone }) {
   // Discover all saved models before opening the scheduler. Failed discovery
   // should not consume a restart or partially reconfigure the workspace.
   await discoverActivationStages(stages, id, sharedRoute, discover);
+  await Promise.all([...stages.values()].map(async stage => {
+    stage.webTools = await discoverWebTools(stage.config, stage.discovery.toolsURL);
+  }));
 
   const workspace = existing ?? await openWorkspace(store, create, standalone);
   const { harness, models } = workspace;
@@ -530,12 +537,15 @@ async function execute(command) {
     const toolsOnly = toolsChanged && config.model === old.model && config.thinking_level === old.thinking_level;
     if (toolsOnly) validate(config);
     const discovered = toolsOnly ? undefined : await discover(id, config, () => huddle, huddle.provider);
+    const toolsURL = discovered ? discovered.toolsURL : huddle.toolsURL;
+    const refreshWebTools = config.tools?.some(name => isWebTool(name) && (discovered !== undefined || !old.tools.includes(name)));
+    const webTools = refreshWebTools ? await discoverWebTools(config, toolsURL) : huddle.webTools;
     await huddle.root.commit(async tx => {
       const live = await tx.doc(LiveDoc, huddle.root.id);
       const inbox = await tx.doc(InboxDoc, huddle.root.id);
       if (live.run || live.compactions?.length || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
       await configure(tx, huddle.root.id, {
-        ...(toolsChanged ? agentTools(huddle.workspace.workerTools, config) : {}),
+        ...(toolsChanged || refreshWebTools ? agentTools(huddle.workspace.workerTools, config, webTools) : {}),
         ...(toolsOnly ? {} : { model: { provider: huddle.provider, modelId: config.model }, thinkingLevel: config.thinking_level }),
       });
     }, context);
@@ -545,6 +555,8 @@ async function execute(command) {
     }
     if (config.model !== old.model) huddle.rateLimits = undefined;
     huddle.config = config;
+    huddle.toolsURL = toolsURL;
+    huddle.webTools = webTools;
     await publish(id, huddle);
     return {};
   }

@@ -503,7 +503,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	} else if text == "/help" {
 		kind = "help"
 	} else if parts[0] == "/+tool" {
-		const supported = "read|bash|edit|write|grep|find|ls|worker|codemode"
+		const supported = "read|bash|edit|write|grep|find|ls|worker|codemode|web_search|web_fetch"
 		if len(parts) != 2 || !slices.Contains(strings.Split(supported, "|"), parts[1]) {
 			c.notice = "Usage: /+tool <" + supported + ">"
 			return nil
