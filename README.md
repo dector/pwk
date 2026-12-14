@@ -83,6 +83,22 @@ has no direct filesystem access, but its calls inherit the enabled tools'
 permissions. If `bash` is enabled, it also runs with the server user's
 filesystem permissions.
 
+## Codemode (opt-in)
+
+In a new huddle, use `/+tool codemode` before `/start`. Enable the tools you
+want scripts to call separately, for example `/+tool read`. Bare and Basic
+are unchanged. To try it, ask: “Use Codemode to read a file in this directory
+and return only its first line.”
+
+Scripts run in a separate JavaScript runtime with time and memory limits and
+no direct host access. Nested tools keep their normal permissions, including
+host filesystem access for `read` and shell access for `bash`. Enabling
+Codemode does not enable extra model or image-generation tools.
+
+After a restart, journaled nested results are replayed without running the
+tools again. An in-flight tool that is unsafe to retry, such as `bash`, is
+reported as interrupted and may already have produced side effects.
+
 ## Git Loom
 
 When built with Git Loom, the TUI sends its Linux boot ID when opening or

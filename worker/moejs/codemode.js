@@ -111,4 +111,5 @@ function launch(data, events) {
 }
 
 const sandbox = new CodemodeSandboxBase({ timeoutMs: 60_000 }, launch);
-export const codemode = createCodemodeExtension({ sandbox });
+// Opting in to scripting does not opt in to extra model calls or image generation.
+export const codemode = createCodemodeExtension({ sandbox, models: false });

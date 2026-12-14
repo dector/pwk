@@ -174,3 +174,15 @@ func TestPreviewPromptUsesNormalAcknowledgement(t *testing.T) {
 		t.Fatalf("acknowledgment should clear the sent draft, got pending %+v, draft %q", c.pending, c.draft)
 	}
 }
+
+func TestPreviewCanOptIntoCodemode(t *testing.T) {
+	const input = "/+tool codemode"
+	c := &chatScreen{
+		conn: &pwkapi.ChatConn{}, ready: true,
+		huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "created"}},
+		draft:  input, cursor: len(input),
+	}
+	if cmd := c.sendChatInput("enter", input, false); cmd == nil || c.pending == nil || c.pending.Type != "add_tool" || c.pending.Tool != "codemode" || c.pending.startsHuddle {
+		t.Fatalf("expected opt-in without starting, got %+v (notice %q)", c.pending, c.notice)
+	}
+}

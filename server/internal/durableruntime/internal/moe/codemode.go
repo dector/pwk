@@ -72,6 +72,10 @@ func codemodeNative(ctx context.Context, loop *eventloop.Loop) moejs.NativeFunc 
 				// do not dispatch calls queued by a script that ran out of budget.
 				session.messages = nil
 				session.cancel()
+				// An InterruptedError returned to NewPromise stops the guest
+				// loop instead of rejecting the promise. Never pass an error
+				// carrying sandbox runtime state across the bridge.
+				err = codemodeTurnError(err)
 			}
 			output, _ := json.Marshal(session.messages)
 			session.messages = nil
@@ -86,6 +90,19 @@ func codemodeNative(ctx context.Context, loop *eventloop.Loop) moejs.NativeFunc 
 		}()
 		return promise, nil
 	})
+}
+
+func codemodeTurnError(err error) error {
+	switch {
+	case errors.Is(err, moejs.ErrMemoryLimit):
+		return errors.New("Codemode memory limit exceeded")
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("Codemode turn time limit exceeded")
+	case errors.Is(err, context.Canceled):
+		return errors.New("Codemode turn canceled")
+	default:
+		return errors.New(err.Error())
+	}
 }
 
 type codemodeSession struct {
@@ -127,9 +144,12 @@ func (s *codemodeSession) start(input, source, bootstrap string) error {
 		if err != nil {
 			return err
 		}
+		// The Go session holds the API (and through it, pending sandbox
+		// promises) across turns. Include it in the runtime's heap accounting.
+		s.runtime.AddLiveRoots(func(add func(moejs.Value)) { add(s.api) })
 		// Keep the implementation and limit identity separate from QuickJS's.
 		// Update the moejs version here when the dependency changes.
-		fingerprint := fmt.Sprintf("pwk-moe-codemode-v1 moejs/0.2.0-alpha.1 %x heap=%d turn=%s",
+		fingerprint := fmt.Sprintf("pwk-moe-codemode-v2 moejs/0.2.0-alpha.1 %x heap=%d turn=%s",
 			sha256.Sum256([]byte(bootstrap)), codemodeMemory, codemodeTurnTime)
 		started, _ := json.Marshal(map[string]string{"type": "started", "fingerprint": fingerprint})
 		s.messages = append(s.messages, started)

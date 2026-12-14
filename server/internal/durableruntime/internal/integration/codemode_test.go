@@ -49,6 +49,7 @@ func testMoeCodemodeRoundTrip(t *testing.T, discovery bool) {
 for (const name of ["bash", "write", "edit", "worker", "codemode"]) {
   if (name in tools) throw new Error("unexpected nested tool: " + name);
 }
+if (typeof models !== "undefined") throw new Error("unexpected model helper");
 const declaration = await api("read");
 if (typeof declaration !== "string" || !declaration.includes("path")) throw new Error("missing read declaration");
 `

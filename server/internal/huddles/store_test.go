@@ -4,7 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
 func TestMigrateHuddleStore(t *testing.T) {
@@ -59,5 +62,43 @@ func TestMigrateHuddleStore(t *testing.T) {
 				t.Fatalf("expected no legacy tables, got %d: %v", legacyTables, err)
 			}
 		})
+	}
+}
+
+func TestCodemodeOptInBeforeStart(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "pwk.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	cwd := t.TempDir()
+	cfg := durable.Config{CWD: cwd, Mode: "mini", Model: "test-model", Tools: []string{"read"}}
+	huddle, err := store.Create(ctx, "Codemode opt-in", cwd, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(huddle.Config.Tools, []string{"read"}) {
+		t.Fatalf("Codemode must not be added by default: %+v", huddle.Config.Tools)
+	}
+	chat := &Chat{store: store}
+	add := func() any {
+		var reply any
+		chat.processCommand(ctx, huddle.UID, chatCommand{Type: "add_tool", RequestID: "codemode-opt-in", Tool: "codemode"}, func(frame any) { reply = frame })
+		return reply
+	}
+	if reply := add(); reply != (ackFrame{Type: "ack", RequestID: "codemode-opt-in"}) {
+		t.Fatalf("could not opt in to Codemode: %+v", reply)
+	}
+	saved, err := store.Get(ctx, huddle.UID)
+	if err != nil || saved.Lifecycle != "created" || !slices.Equal(saved.Config.Tools, []string{"read", "codemode"}) {
+		t.Fatalf("unexpected opt-in config: %+v, %v", saved, err)
+	}
+	if _, err := store.Start(ctx, huddle.UID, *saved.Config); err != nil {
+		t.Fatal(err)
+	}
+	reply := add()
+	if frame, ok := reply.(errorFrame); !ok || frame.Code != "config_frozen" {
+		t.Fatalf("tool selection should be frozen after start: %+v", reply)
 	}
 }

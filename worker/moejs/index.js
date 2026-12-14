@@ -58,7 +58,6 @@ function agentTools(workerTools, config, handoff = false) {
   const tools = workerTools.tools.filter(tool => config.tools.includes(tool.name) || (handoff && tool.name === "handoff"));
   if (config.tools.includes("codemode")) {
     extensions.push(codemode);
-    // The extension also supplies internal helpers that only scripts can call.
     tools.push(...codemode.tools);
   }
   return { extensions, tools };
