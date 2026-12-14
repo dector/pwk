@@ -40,6 +40,7 @@ func Register(mux *http.ServeMux, store *Store, e Engine, options RegisterOption
 		mux.HandleFunc("GET /huddles/status", h.status.connect)
 		activity, stopActivity := newActivityStatus(h.status.ctx, store, e)
 		h.status.activity = activity
+		h.status.previewSource, _ = e.(previewStateSource)
 		closeStatus = func() {
 			h.status.close()
 			stopActivity()

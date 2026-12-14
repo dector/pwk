@@ -43,6 +43,7 @@ type Worker struct {
 	createHandoff      func(context.Context, string, string, string) DelegationResult
 
 	runStatusObserver     chan<- struct{}
+	liveStateObservers    map[string]map[chan struct{}]struct{}
 	queueObserver         *queueCountObserver
 	deliveringQueueCounts bool
 }
@@ -139,7 +140,7 @@ func (w *Worker) stateLocked(id string) *huddleState {
 	}
 	return s
 }
-func (w *Worker) publishLocked(s *huddleState, state State) {
+func (w *Worker) publishLocked(uid string, s *huddleState, state State) {
 	if state.Messages == nil {
 		state.Messages = []Message{}
 	}
@@ -148,6 +149,7 @@ func (w *Worker) publishLocked(s *huddleState, state State) {
 	}
 	s.state = state
 	s.revision++
+	w.liveStateChangedLocked(uid)
 	update := VersionedState{Revision: s.revision, State: state}
 	for l := range s.listeners {
 		select {

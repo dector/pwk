@@ -76,12 +76,18 @@ func (m model) historyConversationLines(s *screen, width, rows int, wide bool) [
 	case m.preview.err != nil:
 		return []string{"", s.muted("Preview unavailable · Ctrl+R to retry")}
 	}
-	first, last := m.preview.First, m.preview.Last
+	first, last, latest := m.preview.First, m.preview.Last, m.preview.Activity
+	if live := m.preview.live; live != nil {
+		latest = live.Activity
+		if live.Last != nil && m.selectedHuddleWorking() {
+			last = live.Last
+		}
+	}
 	if last == nil {
 		first, last = nil, first
 	}
 	var activity []string
-	if latest := m.preview.Activity; latest != nil && m.selectedHuddleWorking() {
+	if latest != nil && m.selectedHuddleWorking() {
 		if latest.ToolCall != nil {
 			activity = s.toolSummaryLines(*latest.ToolCall, width)
 		} else {

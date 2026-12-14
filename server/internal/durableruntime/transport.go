@@ -257,7 +257,7 @@ func (w *Worker) receive(p *process, r reply) {
 				default:
 				}
 			}
-			w.publishLocked(s, r.State.decode())
+			w.publishLocked(r.HuddleID, s, r.State.decode())
 		}
 	}
 }
@@ -309,7 +309,7 @@ func (w *Worker) fail(p *process, err error) {
 		state.Status = "failed"
 		state.Error = "worker unavailable"
 		state.Retry = nil
-		w.publishLocked(s, state)
+		w.publishLocked(id, s, state)
 		s.endScopedListeners(p)
 	}
 	w.mu.Unlock()

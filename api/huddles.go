@@ -128,6 +128,13 @@ func (c *Client) HistoryPreview(ctx context.Context, uid string) (HistoryPreview
 
 // GitStats returns nil, nil if Git stats are unavailable. Set sidebar to
 // request the worktree summary used inside the chat sidebar.
+// HistoryExcerpts reads committed preview text without including live activity.
+func (c *Client) HistoryExcerpts(ctx context.Context, uid string) (HistoryPreview, error) {
+	var preview HistoryPreview
+	_, err := c.request(ctx, http.MethodGet, huddlePath(uid)+"/history-preview?activity=false", nil, &preview, 16<<10, http.StatusOK)
+	return preview, err
+}
+
 func (c *Client) GitStats(ctx context.Context, uid string, sidebar bool) (*GitStats, error) {
 	path := huddlePath(uid) + "/git-stats"
 	if sidebar {

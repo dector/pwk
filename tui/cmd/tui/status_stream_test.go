@@ -83,7 +83,7 @@ func TestStatusStreamReconnectsAndStops(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runStatusStream(ctx, client, func(msg tea.Msg) { messages <- msg })
+		runStatusStream(ctx, client, nil, func(msg tea.Msg) { messages <- msg })
 	}()
 	next := func() tea.Msg {
 		t.Helper()

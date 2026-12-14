@@ -31,12 +31,13 @@ type queueSubscriber struct {
 // queueStatus keeps the last known counts and fans out absolute worker updates.
 // A seed is loaded lazily, once for all clients; there is no periodic DB read.
 type queueStatus struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	stop     func()
-	projects func(context.Context) (map[string][]string, error)
-	source   pwkpolicy.QueueStatusOperations
-	activity *activityStatus
+	ctx           context.Context
+	cancel        context.CancelFunc
+	stop          func()
+	projects      func(context.Context) (map[string][]string, error)
+	source        pwkpolicy.QueueStatusOperations
+	activity      *activityStatus
+	previewSource previewStateSource
 
 	mu         sync.Mutex
 	counts     map[string]int // nil until seeded
@@ -181,7 +182,12 @@ func (h *queueStatus) connect(w http.ResponseWriter, r *http.Request) {
 	defer conn.CloseNow()
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
-	ctx = conn.CloseRead(ctx)
+	conn.SetReadLimit(1024)
+	watches := make(chan previewWatch, 1)
+	go func() {
+		defer cancel()
+		readPreviewWatches(ctx, conn, watches)
+	}()
 	client := &queueSubscriber{updates: make(chan queueDelta, 64), cancel: cancel}
 	counts, err := h.subscribe(ctx, client)
 	if err != nil {
@@ -217,6 +223,10 @@ func (h *queueStatus) connect(w http.ResponseWriter, r *http.Request) {
 	}{counts, statusActivityFrame{activity}}); err != nil {
 		return
 	}
+	preview := previewSubscription{source: h.previewSource}
+	defer preview.stop()
+	var previewTick <-chan time.Time
+	var previewChanges <-chan struct{}
 	// Keep idle sockets alive through proxies and reap dead peers. This does
 	// not touch SQLite or send application frames.
 	heartbeat := time.NewTicker(20 * time.Second)
@@ -231,6 +241,27 @@ func (h *queueStatus) connect(w http.ResponseWriter, r *http.Request) {
 			}
 		case activity := <-activityUpdates:
 			if writeFrame(ctx, conn, statusActivityFrame{activity}) != nil {
+				return
+			}
+		case watch := <-watches:
+			preview.selectHuddle(watch)
+			previewTick, previewChanges = nil, preview.changes
+			if preview.publish(ctx, conn) != nil {
+				return
+			}
+		case <-previewChanges:
+			// Stop waking on each token while the batch is pending.
+			previewChanges = nil
+			preview.timer = time.NewTimer(previewUpdateDelay)
+			previewTick = preview.timer.C
+		case <-previewTick:
+			preview.timer, previewTick = nil, nil
+			select {
+			case <-preview.changes:
+			default:
+			}
+			previewChanges = preview.changes
+			if preview.publish(ctx, conn) != nil {
 				return
 			}
 		case <-heartbeat.C:

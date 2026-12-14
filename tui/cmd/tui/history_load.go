@@ -19,7 +19,9 @@ type historySelection struct {
 	request     uint64
 	cancel      context.CancelFunc
 	refreshing  bool
-	tickPending bool
+	watch       pwkapi.PreviewWatch
+	live        *pwkapi.StatusPreview
+	triedCommit string
 	err         error
 }
 
@@ -39,7 +41,7 @@ type historyPreviewLoaded struct {
 
 func (m *model) loadHistoryPreview() tea.Cmd {
 	m.preview.stop()
-	m.preview.historyPreview, m.preview.err = historyPreview{}, nil
+	m.preview.historyPreview, m.preview.err, m.preview.triedCommit = historyPreview{}, nil, ""
 	return m.requestHistoryPreview(false)
 }
 
@@ -53,6 +55,9 @@ func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.preview.cancel = cancel
 	m.preview.refreshing = refresh
+	if m.preview.live != nil {
+		m.preview.triedCommit = m.preview.live.Commit
+	}
 	m.preview.request++
 	request := m.preview.request
 	client := m.client
@@ -69,7 +74,7 @@ func (m *model) requestHistoryPreview(refresh bool) tea.Cmd {
 			}
 		}
 		result := historyPreviewLoaded{request: request}
-		result.preview, result.err = client.HistoryPreview(ctx, uid)
+		result.preview, result.err = client.HistoryExcerpts(ctx, uid)
 		return result
 	}
 }
@@ -140,18 +145,37 @@ func (m *model) loadDraftHistories() tea.Cmd {
 	}
 }
 
-type historyPreviewTick struct{}
-
-func (m model) canPollHistoryPreview() bool {
-	return m.client != nil && m.err == nil && m.chat == nil && m.form == nil && !m.loading && !m.draftRecovery &&
-		m.gitloom == nil && m.selectedHuddleWorking() && m.huddles[m.selected].Lifecycle != "created" &&
-		m.historyLayout().previewRows > 0
+func (m *model) syncHistoryPreviewWatch() {
+	if m.previewWatch == nil {
+		return
+	}
+	var uid string
+	if m.err == nil && m.chat == nil && m.form == nil && !m.loading && !m.draftRecovery &&
+		m.gitloom == nil && m.selected < len(m.huddles) && m.huddles[m.selected].Lifecycle != "created" &&
+		m.historyLayout().previewRows > 0 {
+		uid = m.selectedHuddleUID()
+	}
+	if uid == m.preview.watch.UID {
+		return
+	}
+	m.preview.watch = pwkapi.PreviewWatch{UID: uid, WatchID: m.preview.watch.WatchID + 1}
+	m.preview.live, m.preview.triedCommit = nil, ""
+	m.previewWatch.set(m.preview.watch)
 }
 
-func (m *model) scheduleHistoryPreviewPoll() tea.Cmd {
-	if m.preview.tickPending || m.preview.cancel != nil || !m.canPollHistoryPreview() {
+func (m *model) applyHistoryPreviewUpdate(update *pwkapi.StatusPreview) tea.Cmd {
+	if update.PreviewWatch != m.preview.watch || m.chat != nil || m.selectedHuddleUID() != update.UID {
 		return nil
 	}
-	m.preview.tickPending = true
-	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return historyPreviewTick{} })
+	m.preview.live = update
+	return m.refreshCommittedPreview()
+}
+
+func (m *model) refreshCommittedPreview() tea.Cmd {
+	live := m.preview.live
+	if live == nil || live.Commit == "" || live.Commit == m.preview.Commit || live.Commit == m.preview.triedCommit {
+		return nil
+	}
+	// If a read is in flight, its completion compares against the latest commit.
+	return m.requestHistoryPreview(true)
 }

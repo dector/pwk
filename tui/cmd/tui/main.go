@@ -97,6 +97,7 @@ type model struct {
 	archiving           bool
 	settingHeadless     bool
 	preview             historySelection
+	previewWatch        *previewWatchSelection
 	git                 gitStatsSelection
 	workingHuddles      map[string]bool
 	failedHuddles       map[string]bool
@@ -278,12 +279,14 @@ func run() error {
 		width:            80,
 		height:           24,
 	}
+	selection := &previewWatchSelection{changed: make(chan struct{}, 1)}
+	m.previewWatch = selection
 	statusCtx, stopStatus := context.WithCancel(context.Background())
 	program := tea.NewProgram(m, tea.WithContext(statusCtx))
 	statusDone := make(chan struct{})
 	go func() {
 		defer close(statusDone)
-		runStatusStream(statusCtx, client, program.Send)
+		runStatusStream(statusCtx, client, selection, program.Send)
 	}()
 	result, err := program.Run()
 	stopStatus()

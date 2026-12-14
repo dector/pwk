@@ -18,6 +18,7 @@ type historyPreview struct {
 	First       *historyExcerptView `json:"first,omitempty"`
 	Last        *historyExcerptView `json:"last,omitempty"`
 	HasMessages *bool               `json:"hasMessages,omitempty"`
+	Commit      string              `json:"commit,omitempty"`
 	Activity    *historyActivity    `json:"activity,omitempty"`
 }
 
@@ -44,12 +45,25 @@ type committedHistoryEngine interface {
 	LiveState(string) durable.State
 }
 
-func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey string) (historyPreview, error) {
+func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey string, withActivity bool) (historyPreview, error) {
+	// Capture the commit before reading storage: never tag older excerpts with
+	// a commit that arrived while the read was in flight.
+	var state durable.State
+	if source, ok := engine.(interface{ LiveState(string) durable.State }); ok {
+		state = source.LiveState(id)
+	}
+	project := func(preview historyPreview) historyPreview {
+		preview.Commit = latestPreviewCommit(state)
+		if withActivity {
+			return historyWithActivity(preview, state)
+		}
+		return preview
+	}
 	if history, ok := engine.(committedHistoryEngine); ok {
 		reader := history.CommittedHistory(id, workspaceKey)
 		preview, err := committedHistoryPreview(ctx, reader)
 		if err == nil {
-			return historyWithActivity(preview, history.LiveState(id)), nil
+			return project(preview), nil
 		}
 		var engineErr *durable.Error
 		if !errors.As(err, &engineErr) || engineErr.Code != "entry_page_too_large" {
@@ -74,7 +88,7 @@ func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey str
 		Last:        projectedExcerpt(projected.Last),
 		HasMessages: projected.HasMessages,
 	}
-	return historyWithActivity(preview, fallback.LiveState(id)), nil
+	return project(preview), nil
 }
 
 func projectedExcerpt(excerpt *pwkhistory.Excerpt) *historyExcerptView {
@@ -209,6 +223,16 @@ func historyExcerpt(role, text string) *historyExcerptView {
 		return nil
 	}
 	return &historyExcerptView{Role: role, Text: excerpt.String()}
+}
+
+func latestPreviewCommit(state durable.State) string {
+	for i := len(state.Messages) - 1; i >= 0; i-- {
+		m := state.Messages[i]
+		if (m.Role == "user" || m.Role == "assistant") && !strings.HasPrefix(m.ID, "stream:") {
+			return m.ID
+		}
+	}
+	return ""
 }
 
 func historyWithActivity(preview historyPreview, state durable.State) historyPreview {

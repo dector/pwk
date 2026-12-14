@@ -34,7 +34,7 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 	if huddle.Config != nil {
 		workspaceKey = huddle.Config.WorkspaceKey()
 	}
-	preview, err := readHistoryPreview(ctx, h.engine, huddle.UID, workspaceKey)
+	preview, err := readHistoryPreview(ctx, h.engine, huddle.UID, workspaceKey, r.URL.Query().Get("activity") != "false")
 	if r.Context().Err() != nil {
 		return
 	}

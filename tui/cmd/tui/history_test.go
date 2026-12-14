@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -204,17 +205,22 @@ func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(pwkapi.ProtocolVersionHeader, pwkapi.ProtocolVersion)
-		if r.URL.Path != "/huddles/one/history-preview" {
+		if r.URL.Path != "/huddles/one/history-preview" || r.URL.Query().Get("activity") != "false" {
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
-		io.WriteString(w, `{"first":{"role":"user","text":"Prompt"},"last":{"role":"assistant","text":"Latest reply"},"activity":{"toolCall":{"name":"read","status":"running","arguments":{"path":"file"}}}}`)
+		io.WriteString(w, `{"first":{"role":"user","text":"Prompt"},"last":{"role":"assistant","text":"Latest reply"},"commit":"2:0"}`)
 	}))
 	defer server.Close()
 	m := model{serverURL: server.URL, client: testAPIClient(t, server.URL), width: 100, height: 24,
 		huddles: []huddle{{wireHuddle: wireHuddle{UID: "one", Lifecycle: "started"}}},
 	}
 	m.preview.Last = &historyExcerpt{Role: "assistant", Text: "Prior reply"}
-	updated, refresh := m.Update(pwkapi.StatusUpdate{Activity: &pwkapi.HuddleActivity{Working: []string{"one"}}})
+	m.preview.watch = pwkapi.PreviewWatch{UID: "one", WatchID: 1}
+	updated, _ := m.Update(pwkapi.StatusUpdate{Activity: &pwkapi.HuddleActivity{Working: []string{"one"}}})
+	live := pwkapi.StatusPreview{PreviewWatch: m.preview.watch, Commit: "2:0", Activity: &pwkapi.HistoryActivity{
+		ToolCall: &pwkapi.ToolCall{Name: "read", Status: "running", Arguments: map[string]json.RawMessage{"path": json.RawMessage(`"file"`)}},
+	}}
+	updated, refresh := updated.Update(pwkapi.StatusUpdate{Preview: &live})
 	m = updated.(model)
 	if view := m.View().Content; !strings.Contains(view, "Prior reply") || strings.Contains(view, "Loading preview") {
 		t.Fatalf("background refresh should keep the old preview visible:\n%s", view)
@@ -230,7 +236,10 @@ func TestHistoryPreviewRefreshesWorkingActivity(t *testing.T) {
 	}
 	check(16, "· read file")
 	check(4, "· read file")
-	m.preview.Activity = &pwkapi.HistoryActivity{Thinking: "**Checking results**"}
+	thinking := live
+	thinking.Activity = &pwkapi.HistoryActivity{Thinking: "**Checking results**"}
+	updated, _ = m.Update(pwkapi.StatusUpdate{Preview: &thinking})
+	m = updated.(model)
 	check(16, "· Checking results")
 	updated, _ = m.Update(pwkapi.StatusUpdate{Activity: &pwkapi.HuddleActivity{}})
 	if view := updated.(model).View().Content; strings.Contains(view, "Checking results") {

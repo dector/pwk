@@ -250,6 +250,7 @@ func (w *Worker) Configure(ctx context.Context, id string, oldConfig, newConfig 
 }
 
 func (w *Worker) liveMembershipChangedLocked(id string) {
+	w.liveStateChangedLocked(id)
 	if s := w.huddles[id]; s != nil && runBadge(s.state.Status) != "" {
 		w.runStatusesChangedLocked()
 	}

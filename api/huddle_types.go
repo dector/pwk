@@ -86,6 +86,7 @@ type HistoryPreview struct {
 	Last        *HistoryExcerpt  `json:"last"`
 	Activity    *HistoryActivity `json:"activity"`
 	HasMessages *bool            `json:"hasMessages"`
+	Commit      string           `json:"commit"`
 }
 
 type DraftVersion struct {

@@ -28,9 +28,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if tick := updated.scheduleDraftWrites(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
-		if tick := updated.scheduleHistoryPreviewPoll(); tick != nil {
-			cmd = tea.Batch(cmd, tick)
-		}
+		updated.syncHistoryPreviewWatch()
 		return updated, cmd
 	}
 	return next, cmd
@@ -261,12 +259,6 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return m, tea.Batch(cmds...)
-	case historyPreviewTick:
-		m.preview.tickPending = false
-		if m.canPollHistoryPreview() {
-			cmd := m.requestHistoryPreview(true)
-			return m, cmd
-		}
 	case pwkapi.StatusUpdate:
 		cmd := m.applyStatusUpdate(msg)
 		return m, cmd
@@ -281,6 +273,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.err == nil || !refreshing {
 				m.preview.historyPreview, m.preview.err = msg.preview, msg.err
 			}
+			cmd := m.refreshCommittedPreview()
+			return m, cmd
 		}
 	case gitStatsLoaded:
 		if msg.request == m.git.request && m.git.cancel != nil {

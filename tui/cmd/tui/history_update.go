@@ -38,8 +38,6 @@ func (m model) applyChatActivity(c *chatScreen) {
 }
 
 func (m *model) applyHuddleActivity(activity *pwkapi.HuddleActivity) tea.Cmd {
-	uid := m.selectedHuddleUID()
-	wasWorking, hadAttention := m.workingHuddles[uid], m.historyAttention[uid]
 	m.historyActivityView = activity
 	m.workingHuddles, m.failedHuddles = statusIDs(activity.Working), statusIDs(activity.Failed)
 	m.historyAttention = statusIDs(activity.Attention)
@@ -65,14 +63,6 @@ func (m *model) applyHuddleActivity(activity *pwkapi.HuddleActivity) tea.Cmd {
 	}
 	if m.err == nil && m.inActiveView() && m.applyHistoryFilter() {
 		return m.loadHistorySelection()
-	}
-	working := m.workingHuddles[uid]
-	if m.form == nil && (working != wasWorking || (!hadAttention && m.historyAttention[uid])) {
-		if !working {
-			// An in-flight preview may predate the final reply.
-			m.preview.stop()
-		}
-		return m.requestHistoryPreview(true)
 	}
 	return nil
 }
