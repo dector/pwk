@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -32,10 +33,11 @@ type transcriptPlacement struct {
 }
 
 type transcriptMessageRows struct {
-	body     transcriptBlock[transcriptMessageKey]
-	thinking transcriptBlock[string]
-	tone     transcriptBlock[chatTone]
-	tools    []transcriptBlock[transcriptToolKey]
+	body          transcriptBlock[transcriptMessageKey]
+	thinking      transcriptBlock[string]
+	tone          transcriptBlock[chatTone]
+	tools         []transcriptBlock[transcriptToolKey]
+	timelineTools transcriptBlock[timelineToolCounts]
 }
 
 type transcriptMessageKey struct {
@@ -58,6 +60,30 @@ func transcriptToolRows(b *transcriptBlock[transcriptToolKey], s *screen, call t
 		b.set(transcriptToolKey{call.Name, call.Status, string(a["timeout"]), string(a["path"]), string(a["command"])}, s.toolSummaryLines(call, width))
 	}
 	return b.rows
+}
+
+type timelineToolCounts struct {
+	total, succeeded, failed int
+}
+
+func timelineToolRows(b *transcriptBlock[timelineToolCounts], s *screen, calls []toolCall, width int) []string {
+	counts := timelineToolCounts{total: len(calls)}
+	for _, call := range calls {
+		switch call.Status {
+		case "succeeded":
+			counts.succeeded++
+		case "failed", "interrupted":
+			counts.failed++
+		}
+	}
+	return b.render(counts, func() []string {
+		text := fmt.Sprintf("Tools: %d (%d succeeded, %d failed)", counts.total, counts.succeeded, counts.failed)
+		rows := strings.Split(ansi.Wrap(text, max(1, width), ""), "\n")
+		for i, row := range rows {
+			rows[i] = s.muted(row)
+		}
+		return rows
+	})
 }
 
 type transcriptBannerKey struct {
@@ -257,7 +283,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			})
 			if message.Role == "user" {
 				appendMessage(rows, &cached.body.placement, userPadding)
-				if !c.timeline && validTone(message.ToneChange) {
+				if validTone(message.ToneChange) {
 					tone := cached.tone.render(message.ToneChange, func() []string {
 						return []string{s.muted(ansi.Truncate("Tone: "+toneLabel(message.ToneChange), mainWidth, "…"))}
 					})
@@ -280,7 +306,13 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			cached.body = transcriptBlock[transcriptMessageKey]{}
 		}
 		cached.tools = resizeTranscriptCache(cached.tools, len(message.ToolCalls))
-		if !c.timeline {
+		if c.timeline {
+			if message.Role == "assistant" && len(message.ToolCalls) > 0 {
+				b := &cached.timelineTools
+				appendRows(timelineToolRows(b, s, message.ToolCalls, mainWidth), &b.placement)
+				appendGap()
+			}
+		} else {
 			for i, call := range message.ToolCalls {
 				b := &cached.tools[i]
 				appendEntry(transcriptToolRows(b, s, call, mainWidth), &b.placement)
