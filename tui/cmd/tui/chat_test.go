@@ -324,7 +324,7 @@ func TestTranscriptSeparatesOnlyUserBlocksAndReplies(t *testing.T) {
 	for i, row := range rows {
 		rows[i] = strings.TrimRight(row, " ")
 	}
-	want := "\n> [1] First prompt\n\n[2] First reply\n\n> [3] Second prompt\n\n· Plan\n· Then act\n✓ read\n✓ edit\n· Recheck\n\n[4] Second reply\n\nAnother paragraph\n\n✓ write\n"
+	want := "\n> [1] First prompt\n\n  [2]\nFirst reply\n\n> [3] Second prompt\n\n· Plan\n· Then act\n✓ read\n✓ edit\n· Recheck\n\n  [4]\nSecond reply\n\nAnother paragraph\n\n✓ write\n"
 	if !strings.Contains(strings.Join(rows, "\n"), want) {
 		t.Fatalf("expected a single separator around user blocks and replies, and no gaps around thinking and tools:\n%s", view)
 	}

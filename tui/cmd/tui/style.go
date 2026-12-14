@@ -134,39 +134,39 @@ func isolateStyledLines(text string) string {
 	return rows.String()
 }
 
-func (s *screen) numberMessage(lines []string, number, width int, numberStyle ansi.Style) []string {
-	prefix := messageNumberPrefix(number, width)
-	if prefix == "" {
+func (s *screen) userMessagePrefix(width int) string {
+	if s.styled {
+		// Shrink the side padding on narrow terminals to leave room for wide characters.
+		return strings.Repeat(" ", min(1, max(0, (width-2)/2)))
+	}
+	if width >= 4 {
+		return "> "
+	}
+	return ""
+}
+
+func (s *screen) assistantMessageLines(lines []string, number, width int, numberStyle ansi.Style) []string {
+	indent := len(s.userMessagePrefix(width))
+	label := fmt.Sprintf("[%d]", number)
+	if indent+len(label) > width {
 		return lines
 	}
 	if s.styled {
-		prefix = numberStyle.Styled(strings.TrimSuffix(prefix, " ")) + " "
+		label = numberStyle.Styled(label)
 	}
-	// Glamour pads some lines. Don't wrap that padding onto a new row.
-	first := prefix + lines[0]
-	if ansi.StringWidth(strings.TrimRight(ansi.Strip(first), " ")) <= width {
-		first = ansi.Truncate(first, width, "")
-	} else {
-		first = isolateStyledLines(ansi.Hardwrap(first, width, true))
-	}
-	// The markdown cache owns lines, so only decorate a fresh slice.
-	return append(strings.Split(first, "\n"), lines[1:]...)
+	// Keep the cached Markdown at full width and prepend the label on a fresh row.
+	return append([]string{strings.Repeat(" ", indent) + label}, lines...)
 }
 
 func (s *screen) userMessageLines(text string, number, width int, numberStyle ansi.Style) []string {
-	inner := width
-	var prefix, blankRow string
+	prefix := s.userMessagePrefix(width)
+	inner := width - len(prefix)
+	var blankRow string
 	var lines []string
 	if s.styled {
-		// Shrink the side padding on narrow terminals to leave room for wide characters.
-		padding := min(1, max(0, (width-2)/2))
-		inner -= 2 * padding
-		prefix = strings.Repeat(" ", padding)
+		inner -= len(prefix)
 		blankRow = userMessageStyle.Styled(strings.Repeat(" ", width))
 		lines = append(lines, blankRow)
-	} else if width >= 4 {
-		prefix = "> "
-		inner -= len(prefix)
 	}
 	appendRow := func(text string) {
 		row := prefix + text

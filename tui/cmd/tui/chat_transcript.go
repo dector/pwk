@@ -301,7 +301,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 				if message.Role == "user" {
 					return s.userMessageLines(message.Content, messageNumber, mainWidth, style)
 				}
-				return s.numberMessage(reply, messageNumber, mainWidth, style)
+				return s.assistantMessageLines(reply, messageNumber, mainWidth, style)
 			})
 			if message.Role == "user" {
 				appendMessage(rows, &cached.body.placement, userPadding)
