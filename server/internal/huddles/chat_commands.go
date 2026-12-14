@@ -80,6 +80,12 @@ func huddleCommands(huddle Huddle) []helpCommand {
 		{Command: "/set reason <level>", Description: "Change the reasoning level"},
 		{Command: "/set mod <model> <reason>", Description: "Change model and reasoning together"},
 	}
+	if huddle.Lifecycle == "created" || huddle.Lifecycle == "started" {
+		usage := toolToggleUsage()
+		commands = append(commands,
+			helpCommand{Command: "/tool " + usage, Description: "Enable (+) or disable (-) a tool while idle"},
+			helpCommand{Command: "/t " + usage, Description: "Alias for /tool"})
+	}
 	if huddle.Lifecycle == "created" {
 		commands = append(commands,
 			helpCommand{Command: "/start", Description: "Start without sending a prompt (the first plain prompt also starts the huddle)"},
@@ -90,9 +96,7 @@ func huddleCommands(huddle Huddle) []helpCommand {
 	if huddle.Lifecycle == "started" {
 		commands = append(commands,
 			helpCommand{Command: "/handoff", Description: "Move task context to a fresh top-level huddle"},
-			helpCommand{Command: "/worker <prompt>", Description: "Run a task in a sub-huddle and wait for its answer"},
-			helpCommand{Command: "/t +worker", Description: "Enable the model's worker tool while idle"},
-			helpCommand{Command: "/t -worker", Description: "Disable the model's worker tool while idle"})
+			helpCommand{Command: "/worker <prompt>", Description: "Run a task in a sub-huddle and wait for its answer"})
 	}
 	if huddle.Lifecycle == "started" && huddle.Config != nil && slices.Contains(huddle.Config.Tools, "bash") {
 		commands = append(commands,
@@ -248,12 +252,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			switch fields[0] {
 			case "/mode":
 				cmd.Type = "mode"
-			case "/t":
-				cmd.Type = "toggle_worker_tool"
+			case "/t", "/tool":
+				cmd.Type = "toggle_tool"
 			}
 		}
 	}
-	if cmd.Type == "set" || cmd.Type == "mode" || cmd.Type == "toggle_preset" || cmd.Type == "toggle_worker_tool" {
+	if cmd.Type == "set" || cmd.Type == "mode" || cmd.Type == "toggle_preset" || cmd.Type == "toggle_tool" {
 		h.setSettings(callCtx, uid, huddle, cmd, send)
 		return
 	}

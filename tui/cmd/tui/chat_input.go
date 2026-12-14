@@ -517,7 +517,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		kind = "add_basic"
 	} else if text == "/start" {
 		kind = "start"
-	} else if strings.HasPrefix(text, "/") && parts[0] != "/mode" && c.huddle.Lifecycle == "created" {
+	} else if strings.HasPrefix(text, "/") && c.huddle.Lifecycle == "created" && !slices.Contains([]string{"/mode", "/t", "/tool"}, parts[0]) {
 		c.notice = "Choose Start in the Ctrl+, menu or type /start. Draft kept."
 		return nil
 	}

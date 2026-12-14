@@ -64,10 +64,17 @@ stopping point, and remaining work. No shell access is needed. The receiving
 agent is asked to acknowledge the summary and wait. The original huddle stays
 open. Use the title the agent reports to find and open the new huddle.
 
+## Changing tools
+
+Use `/tool +<name>` to enable a tool and `/tool -<name>` to disable it.
+`/t` is an alias. Both work before `/start` and in idle, started huddles.
+Configurable tools: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`,
+`worker`, and `codemode`. The `/+tool <name>` command still works before start.
+
 ## Read-only discovery tools
 
-Before starting a huddle, use `/+tool grep`, `/+tool find`, or `/+tool ls` to
-opt in. The Basic preset is unchanged. `grep` searches file contents and
+Use `/t +grep`, `/t +find`, or `/t +ls` to opt in.
+The Basic preset is unchanged. `grep` searches file contents and
 returns paths and line numbers. `find` matches file globs, includes dotfiles,
 and reads `.gitignore`, `.ignore`, and `.rgignore` rules in the search tree and
 its ancestors. It does not read Git's global excludes or `.git/info/exclude`.
@@ -85,8 +92,8 @@ filesystem permissions.
 
 ## Codemode (opt-in)
 
-In a new huddle, use `/+tool codemode` before `/start`. Enable the tools you
-want scripts to call separately, for example `/+tool read`. Bare and Basic
+Use `/t +codemode` to opt in and `/t -codemode` to turn it off. Enable the
+tools you want scripts to call separately, for example `/t +read`. Bare and Basic
 are unchanged. To try it, ask: “Use Codemode to read a file in this directory
 and return only its first line.”
 

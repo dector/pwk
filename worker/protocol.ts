@@ -107,13 +107,14 @@ export function parseConfig(input: unknown, standalone = false): Config | Standa
   if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
   const mode = value.mode === undefined ? "mini" : value.mode;
   if (mode !== "mini" && mode !== "normal") throw new CommandError("configuration", "Invalid mode");
-  // The server resolves the skills at start and includes their catalog in system_prompt.
+  // The server snapshots the skill catalog in system_prompt at start.
+  // Turning off read does not change that snapshot or grant access to skills.
   if (!Array.isArray(value.skills) || value.skills.some((name) => typeof name !== "string" || name.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name))) {
     throw new CommandError("configuration", "skills must be an array of valid skill names");
   }
   if (new Set(value.skills).size !== value.skills.length) throw new CommandError("configuration", "Duplicate skills are not supported");
-  if (value.skills.length && (mode !== "normal" || !value.tools.includes("read"))) {
-    throw new CommandError("configuration", "Skills require normal mode and the read tool");
+  if (value.skills.length && mode !== "normal") {
+    throw new CommandError("configuration", "Skills require normal mode");
   }
   return Object.fromEntries(keys.map((key) => [key, key === "mode" ? mode : value[key]])) as Config;
 }

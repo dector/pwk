@@ -175,6 +175,18 @@ func TestPreviewPromptUsesNormalAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestPreviewForwardsToolAliasesWithoutStarting(t *testing.T) {
+	for _, input := range []string{"/t +codemode", "/tool -read"} {
+		c := &chatScreen{
+			conn: &pwkapi.ChatConn{}, ready: true,
+			huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "created"}},
+		}
+		if cmd := c.sendChatInput("enter", input, false); cmd == nil || c.pending == nil || c.pending.Type != "submit" || c.pending.Content != input || c.pending.startsHuddle {
+			t.Fatalf("%s: expected tool command without starting, got %+v (notice %q)", input, c.pending, c.notice)
+		}
+	}
+}
+
 func TestPreviewCanOptIntoCodemode(t *testing.T) {
 	const input = "/+tool codemode"
 	c := &chatScreen{

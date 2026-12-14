@@ -20,7 +20,7 @@ const (
 	userSkillsDir       = ".agents/skills"
 	maxSkillFrontmatter = 16 << 10
 	maxSkillCatalog     = 64 << 10
-	skillCatalogIntro   = "\n\nAvailable skills: use the read tool on a listed SKILL.md when its description matches the task. Skills do not grant tool permissions.\n"
+	skillCatalogIntro   = "\n\nAvailable skills: if the read tool is enabled, use it on a listed SKILL.md when its description matches the task. Skills do not grant tool permissions.\n"
 )
 
 var skillNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)

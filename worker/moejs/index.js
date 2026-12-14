@@ -525,12 +525,8 @@ async function execute(command) {
   if (!huddle) throw new CommandError("not_active", "Activate the huddle first");
   if (method === "configure") {
     const old = huddle.config;
-    const otherTools = tools => JSON.stringify(tools.filter(tool => tool !== "worker"));
-    if (otherTools(config.tools) !== otherTools(old.tools)) {
-      throw new CommandError("configuration", "Only the worker tool can change after start");
-    }
     requireConfig(huddle, { ...config, model: old.model, thinking_level: old.thinking_level, tools: old.tools });
-    const toolsChanged = config.tools.includes("worker") !== old.tools.includes("worker");
+    const toolsChanged = JSON.stringify(config.tools) !== JSON.stringify(old.tools);
     const toolsOnly = toolsChanged && config.model === old.model && config.thinking_level === old.thinking_level;
     if (toolsOnly) validate(config);
     const discovered = toolsOnly ? undefined : await discover(id, config, () => huddle, huddle.provider);

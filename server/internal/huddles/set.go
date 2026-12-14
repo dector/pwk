@@ -142,6 +142,36 @@ func (s *Store) saveConfigNotice(ctx context.Context, uid, requestID string, con
 	return tx.Commit()
 }
 
+func toolToggleUsage() string {
+	choices := make([]string, 0, 2*len(configurableTools))
+	for _, tool := range configurableTools {
+		choices = append(choices, "+"+tool, "-"+tool)
+	}
+	return "<" + strings.Join(choices, "|") + ">"
+}
+
+func toggleTool(content string, old durable.Config) (durable.Config, string, error) {
+	fields := strings.Fields(content)
+	if len(fields) == 2 {
+		arg := fields[1]
+		tool := arg[1:]
+		if slices.Contains(configurableTools, tool) {
+			next := old
+			switch arg[0] {
+			case '+':
+				if !slices.Contains(old.Tools, tool) {
+					next.Tools = append(slices.Clone(old.Tools), tool)
+				}
+				return next, "Tool enabled: " + tool, nil
+			case '-':
+				next.Tools = slices.DeleteFunc(slices.Clone(old.Tools), func(name string) bool { return name == tool })
+				return next, "Tool disabled: " + tool, nil
+			}
+		}
+	}
+	return old, "", &durable.Error{Code: "configuration", Message: "Usage: /tool " + toolToggleUsage() + " (alias: /t)"}
+}
+
 func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd chatCommand, send func(any)) {
 	exists, err := h.store.hasNotice(ctx, uid, cmd.RequestID)
 	if err != nil {
@@ -171,26 +201,8 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		}
 		next, err = selectMode(cmd.Content, old)
 		notice = "Mode: " + next.Mode
-	case "toggle_worker_tool":
-		if huddle.Lifecycle != "started" {
-			send(engineError(cmd.RequestID, &durable.Error{Code: "not_started", Message: "Use /start before toggling the worker tool"}))
-			return
-		}
-		fields := strings.Fields(cmd.Content)
-		if len(fields) != 2 || (fields[1] != "+worker" && fields[1] != "-worker") {
-			send(engineError(cmd.RequestID, &durable.Error{Code: "configuration", Message: "Usage: /t +worker or /t -worker"}))
-			return
-		}
-		next = old
-		if fields[1] == "+worker" {
-			if !slices.Contains(old.Tools, "worker") {
-				next.Tools = append(slices.Clone(old.Tools), "worker")
-			}
-			notice = "Worker tool enabled"
-		} else {
-			next.Tools = slices.DeleteFunc(slices.Clone(old.Tools), func(tool string) bool { return tool == "worker" })
-			notice = "Worker tool disabled"
-		}
+	case "toggle_tool":
+		next, notice, err = toggleTool(cmd.Content, old)
 	default:
 		fields := strings.Fields(cmd.Content)
 		if len(fields) == 2 && fields[0] == "/set" && fields[1] == "default" {
@@ -214,7 +226,7 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		send(noticeFrame{Type: "notice", RequestID: cmd.RequestID, Content: settingsSummary(old) + "\n" + setUsage, Persistent: false})
 		return
 	}
-	if cmd.Type != "mode" {
+	if cmd.Type != "mode" && (cmd.Type != "toggle_tool" || huddle.Lifecycle == "started") {
 		defer h.prepareActivity(uid)()
 		if huddle.Lifecycle == "started" {
 			err = h.engine.Configure(ctx, uid, old, next)

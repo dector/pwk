@@ -105,11 +105,8 @@ return file.split("\n")[0];`
 				reject("decode request: %v", err)
 				return
 			}
-			if round > 2 {
-				reject("expected only two model requests")
-				return
-			}
-			if round == 1 {
+			switch round {
+			case 1:
 				var names []string
 				found := false
 				for _, tool := range request.Tools {
@@ -129,7 +126,7 @@ return file.split("\n")[0];`
 					reject("expected tools %v, got %v", want, names)
 					return
 				}
-			} else {
+			case 2:
 				var results []string
 				for _, message := range request.Messages {
 					if strings.Contains(message.Content, omit) {
@@ -148,6 +145,14 @@ return file.split("\n")[0];`
 					reject("expected one successful Codemode result with the fixture heading, got %q", results)
 					return
 				}
+			case 3:
+				if discovery || len(request.Tools) != 0 {
+					reject("expected no tools after disabling them, got %+v", request.Tools)
+					return
+				}
+			default:
+				reject("unexpected model request %d", round)
+				return
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
 			chunk := func(delta, finish string) {
@@ -181,18 +186,31 @@ return file.split("\n")[0];`
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Mode, cfg.Model, cfg.Tools = "normal", "sol", selected
+	cfg.Mode, cfg.Model = "normal", "sol"
+	cfg.Tools, cfg.Skills = []string{"read"}, []string{"fixture"}
+	if discovery {
+		cfg.Tools = selected
+	}
 	const huddle = "codemode-round-trip"
 	sub, err := worker.Subscribe(ctx, huddle, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sub.Cancel()
+	if !discovery {
+		next := cfg
+		next.Tools = selected
+		if err := worker.Configure(ctx, huddle, cfg, next); err != nil {
+			t.Fatalf("enable Codemode after start: %v", err)
+		}
+		cfg = next
+	}
 	if _, err := worker.SubmitInput(ctx, huddle, cfg, durable.InputDraft{
 		RequestID: "codemode-turn", Content: "Return the fixture heading using Codemode.", WhenBusy: durable.RejectWhenBusy,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	var firstReply uint64
 	for {
 		select {
 		case frame := <-sub.Updates:
@@ -200,13 +218,30 @@ return file.split("\n")[0];`
 			if state.Status == "failed" {
 				t.Fatalf("model turn failed: %s", state.Error)
 			}
-			if state.Status != "idle" || state.FinishedReplyID == 0 {
+			if state.Status != "idle" || state.FinishedReplyID <= firstReply {
 				continue
 			}
-			if last := len(state.Messages) - 1; last < 0 || state.Messages[last].Role != "assistant" || state.Messages[last].Content != reply || posts.Load() != 2 {
+			wantPosts := int32(2)
+			if firstReply != 0 {
+				wantPosts = 3
+			}
+			if last := len(state.Messages) - 1; last < 0 || state.Messages[last].Role != "assistant" || state.Messages[last].Content != reply || posts.Load() != wantPosts {
 				t.Fatalf("unexpected finished turn after %d model requests: %+v", posts.Load(), state)
 			}
-			return
+			if discovery || firstReply != 0 {
+				return
+			}
+			firstReply = state.FinishedReplyID
+			next := cfg
+			next.Tools = []string{}
+			if err := worker.Configure(ctx, huddle, cfg, next); err != nil {
+				t.Fatalf("disable read and Codemode after start: %v", err)
+			}
+			if _, err := worker.SubmitInput(ctx, huddle, next, durable.InputDraft{
+				RequestID: "no-tools-turn", Content: "Reply without tools.", WhenBusy: durable.RejectWhenBusy,
+			}); err != nil {
+				t.Fatal(err)
+			}
 		case <-sub.Done:
 			t.Fatal("subscription closed before the model finished")
 		case <-ctx.Done():

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -229,13 +231,13 @@ func (s *Store) Rename(ctx context.Context, uid, title string) (Huddle, error) {
 	return huddle, err
 }
 
+var configurableTools = []string{"read", "bash", "edit", "write", "grep", "find", "ls", "worker", "codemode"}
+
 // AddTools atomically updates only created huddles, including when Start races it.
 func (s *Store) AddTools(ctx context.Context, uid string, tools ...string) (Huddle, error) {
 	for _, tool := range tools {
-		switch tool {
-		case "read", "bash", "edit", "write", "grep", "find", "ls", "worker", "codemode":
-		default:
-			return Huddle{}, &durable.Error{Code: "invalid_command", Message: "unsupported tool; available: read, bash, edit, write, grep, find, ls, worker, codemode"}
+		if !slices.Contains(configurableTools, tool) {
+			return Huddle{}, &durable.Error{Code: "invalid_command", Message: "unsupported tool; available: " + strings.Join(configurableTools, ", ")}
 		}
 	}
 	encoded, err := json.Marshal(tools)
