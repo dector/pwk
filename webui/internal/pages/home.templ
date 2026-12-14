@@ -16,6 +16,7 @@ templ Home(huddles []apiv2.HuddleListItem, filters SessionFilters, problem strin
 			<title>PWK Web UI</title>
 			<link rel="stylesheet" href="/assets/base.css"/>
 			<script type="module" src="/assets/datastar-1.0.5.js"></script>
+			<script type="module" src="/assets/projects.js"></script>
 			<style>
 				main { max-width: 72rem; }
 				h1 { margin: 0 0 0.75rem; }
@@ -191,7 +192,7 @@ templ sessionBrowser(groups []projectGroup) {
 }
 
 templ projectSessions(group projectGroup) {
-	<details class="project">
+	<details class="project" data-project-key={ url.PathEscape(group.key) }>
 		<summary>
 			{ group.name }
 			<span class="project-count">

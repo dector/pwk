@@ -8,29 +8,25 @@ import (
 )
 
 type projectGroup struct {
+	key     string
 	name    string
 	huddles []apiv2.HuddleListItem
 }
 
 func groupByProjectOrDirectory(huddles []apiv2.HuddleListItem) []projectGroup {
-	type groupKey struct {
-		projectID string
-		cwd       string
-	}
 	var groups []projectGroup
-	indices := make(map[groupKey]int)
+	indices := make(map[string]int)
 	for _, huddle := range huddles {
-		var key groupKey
-		var name string
+		var key, name string
 		if huddle.Project != nil {
-			key.projectID = huddle.Project.ID
+			key = "project:" + huddle.Project.ID
 			name = strings.TrimSpace(huddle.Project.Name)
 			if name == "" {
-				name = key.projectID
+				name = huddle.Project.ID
 			}
 		} else {
-			key.cwd = huddle.Location.CWD
-			name = key.cwd
+			key = "directory:" + huddle.Location.CWD
+			name = huddle.Location.CWD
 			if name == "" {
 				name = "Unknown working directory"
 			}
@@ -39,7 +35,7 @@ func groupByProjectOrDirectory(huddles []apiv2.HuddleListItem) []projectGroup {
 		if !exists {
 			idx = len(groups)
 			indices[key] = idx
-			groups = append(groups, projectGroup{name: name})
+			groups = append(groups, projectGroup{key: key, name: name})
 		}
 		// Keep the API order, as the TUI's normal list does.
 		groups[idx].huddles = append(groups[idx].huddles, huddle)
