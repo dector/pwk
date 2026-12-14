@@ -31,7 +31,7 @@ func Transcript(transcript pwkapi.Transcript, problem string) templ.Component {
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Transcript · PWK Web UI</title><style>\n\t\t\t\thtml { color-scheme: dark; background: #111; color: #eee; font-family: system-ui, sans-serif; }\n\t\t\t\tmain { max-width: 52rem; margin-inline: auto; padding: 2rem 1rem; }\n\t\t\t\ta, summary { color: #bbb; }\n\t\t\t\th1 { font-size: 1.5rem; overflow-wrap: anywhere; }\n\t\t\t\th2 { margin: 0 0 0.5rem; font-size: 1rem; }\n\t\t\t\tarticle, details { margin: 0 0 0.75rem; padding: 0.85rem 1rem; border: 1px solid #363636; border-radius: 0.5rem; background: #1a1a1a; }\n\t\t\t\tsummary { cursor: pointer; overflow-wrap: anywhere; }\n\t\t\t\tp, pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n\t\t\t\tpre { margin-top: 0.75rem; }\n\t\t\t</style></head><body><main><a href=\"/\">All sessions</a><h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Transcript · PWK Web UI</title><link rel=\"stylesheet\" href=\"/assets/base.css\"><style>\n\t\t\t\tmain { max-width: 52rem; }\n\t\t\t\th1 { margin: 0.75rem 0 1.25rem; }\n\t\t\t\th2 { margin: 0 0 0.4rem; font-size: 0.875rem; }\n\t\t\t\th2, summary { color: var(--muted); }\n\t\t\t\tarticle, details { border-block-start: 1px solid var(--line); }\n\t\t\t\tarticle { padding-block: 0.9rem; }\n\t\t\t\tsummary { padding-block: 0.6rem; cursor: pointer; overflow-wrap: anywhere; }\n\t\t\t\tsummary:hover { background: var(--hover); }\n\t\t\t\tp, pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n\t\t\t\tpre { padding: 0.35rem 0.75rem 0.75rem; font-size: 0.875rem; }\n\t\t\t</style></head><body><main><a href=\"/\">All sessions</a><h1>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -39,7 +39,7 @@ func Transcript(transcript pwkapi.Transcript, problem string) templ.Component {
 			var templ_7745c5c3_Var2 string
 			templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(transcript.Title)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 29, Col: 24}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 31, Col: 24}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 			if templ_7745c5c3_Err != nil {
@@ -68,7 +68,7 @@ func Transcript(transcript pwkapi.Transcript, problem string) templ.Component {
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(problem)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 37, Col: 17}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 39, Col: 17}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -144,7 +144,7 @@ func transcriptEntry(entry pwkapi.TranscriptEntry) templ.Component {
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Text)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 61, Col: 19}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 63, Col: 19}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 			if templ_7745c5c3_Err != nil {
@@ -162,7 +162,7 @@ func transcriptEntry(entry pwkapi.TranscriptEntry) templ.Component {
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(toolLabel(entry))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 65, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 67, Col: 31}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 			if templ_7745c5c3_Err != nil {
@@ -175,7 +175,7 @@ func transcriptEntry(entry pwkapi.TranscriptEntry) templ.Component {
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(entry.Text)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 66, Col: 21}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/transcript.templ`, Line: 68, Col: 21}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 			if templ_7745c5c3_Err != nil {

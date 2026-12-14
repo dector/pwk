@@ -9,16 +9,18 @@ templ Transcript(transcript pwkapi.Transcript, problem string) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>Transcript · PWK Web UI</title>
+			<link rel="stylesheet" href="/assets/base.css"/>
 			<style>
-				html { color-scheme: dark; background: #111; color: #eee; font-family: system-ui, sans-serif; }
-				main { max-width: 52rem; margin-inline: auto; padding: 2rem 1rem; }
-				a, summary { color: #bbb; }
-				h1 { font-size: 1.5rem; overflow-wrap: anywhere; }
-				h2 { margin: 0 0 0.5rem; font-size: 1rem; }
-				article, details { margin: 0 0 0.75rem; padding: 0.85rem 1rem; border: 1px solid #363636; border-radius: 0.5rem; background: #1a1a1a; }
-				summary { cursor: pointer; overflow-wrap: anywhere; }
+				main { max-width: 52rem; }
+				h1 { margin: 0.75rem 0 1.25rem; }
+				h2 { margin: 0 0 0.4rem; font-size: 0.875rem; }
+				h2, summary { color: var(--muted); }
+				article, details { border-block-start: 1px solid var(--line); }
+				article { padding-block: 0.9rem; }
+				summary { padding-block: 0.6rem; cursor: pointer; overflow-wrap: anywhere; }
+				summary:hover { background: var(--hover); }
 				p, pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-				pre { margin-top: 0.75rem; }
+				pre { padding: 0.35rem 0.75rem 0.75rem; font-size: 0.875rem; }
 			</style>
 		</head>
 		<body>

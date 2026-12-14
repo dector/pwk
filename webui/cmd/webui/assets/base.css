@@ -1,0 +1,33 @@
+:root {
+	color-scheme: dark;
+	--background: #24262a;
+	--text: #c9cbd1;
+	--muted: #a4a9b2;
+	--line: #3e4249;
+	--hover: #2d3036;
+	--selected: #343c47;
+	--accent: #adbed7;
+	background: var(--background);
+	color: var(--text);
+	font: 1rem/1.5 system-ui, sans-serif;
+}
+
+body { margin: 0; }
+
+main {
+	margin-inline: auto;
+	padding: 2rem 1rem;
+}
+
+h1 {
+	font-size: 1.5rem;
+	font-weight: 650;
+	overflow-wrap: anywhere;
+}
+
+a { color: var(--accent); }
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
