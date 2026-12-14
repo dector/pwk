@@ -21,6 +21,7 @@ type chatPaletteLevel struct {
 	section      string
 	items        []chatAction
 	itemsForChat func(*chatScreen) []chatAction
+	modelGroup   string
 }
 
 var blackoutAction = chatAction{label: "Blackout", hotkey: "b", run: toggleBlackout}
@@ -109,15 +110,16 @@ func applyChatSetting(input string) func(*model) tea.Cmd {
 }
 
 type chatPalette struct {
-	chat      *chatScreen
-	levels    []*chatPaletteLevel
-	index     int
-	searching bool
-	query     string
-	archiving bool
-	share     *chatShareMenu
-	models    *chatModelCatalog
-	custom    *customModelDialog
+	chat            *chatScreen
+	levels          []*chatPaletteLevel
+	index           int
+	searching       bool
+	query           string
+	archiving       bool
+	share           *chatShareMenu
+	models          *chatModelCatalog
+	modelGroupQuery string
+	custom          *customModelDialog
 }
 
 func (p *chatPalette) level() *chatPaletteLevel {
@@ -140,11 +142,25 @@ func (p *chatPalette) items() []chatAction {
 		if item.available != nil && (p.chat == nil || !item.available(p.chat)) {
 			continue
 		}
-		if strings.Contains(strings.ToLower(item.label), query) {
+		if item.matchesQuery(query) {
 			matches = append(matches, item)
 		}
 	}
 	return matches
+}
+
+func (item chatAction) matchesQuery(query string) bool {
+	if strings.Contains(strings.ToLower(item.label), query) {
+		return true
+	}
+	if item.submenu != nil && item.submenu.modelGroup != "" {
+		for _, variant := range item.submenu.items {
+			if strings.Contains(strings.ToLower(variant.label), query) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p *chatPalette) setQuery(query string) {
@@ -187,6 +203,8 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		switch {
 		case p.searching:
 			p.searching = false
+		case p.level().modelGroup != "":
+			p.backFromModelGroup()
 		case len(p.levels) > 1:
 			p.levels = p.levels[:len(p.levels)-1]
 			p.resetSelection()
@@ -224,7 +242,7 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 			_, n := utf8.DecodeLastRuneInString(p.query)
 			p.setQuery(p.query[:len(p.query)-n])
 			return nil
-		case "up", "down", "enter":
+		case "up", "down", "enter", "right":
 		default:
 			if key.Text != "" {
 				p.setQuery(p.query + plain(key.Text))
@@ -245,6 +263,13 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		for tries := 1; tries < len(items) && items[p.index].isDisabled(p.chat); tries++ {
 			moveMenuSelection(pressed, &p.index, len(items))
 		}
+		return nil
+	}
+	if submenu := items[p.index].submenu; submenu != nil && submenu.modelGroup != "" &&
+		(pressed == "l" || pressed == "right") {
+		p.modelGroupQuery = p.query
+		p.levels = append(p.levels, submenu)
+		p.resetSelection()
 		return nil
 	}
 	switch pressed {
@@ -271,7 +296,7 @@ func (m *model) selectPaletteAction(palette **chatPalette, item chatAction) tea.
 		return nil
 	}
 	submenu := item.submenu
-	if submenu != nil {
+	if submenu != nil && submenu.modelGroup == "" {
 		p.levels = append(p.levels, submenu)
 		p.resetSelection()
 		if submenu == &chatModelsActions {
@@ -375,7 +400,10 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 		v.confirmation = []string{"Anyone with the link can see new turns.", "Prompts and tool data may hold secrets."}
 		return v.render(s, height, background)
 	}
-	for _, item := range p.items() {
+	for i, item := range p.items() {
+		if i == p.index && item.submenu != nil && item.submenu.modelGroup != "" {
+			v.extraHint = "l/→ Variants · / Search"
+		}
 		v.items = append(v.items, menuItem{
 			label: item.label, hotkey: item.hotkey, group: item.group, italic: item.italic,
 			opensMenu: item.submenu != nil,
@@ -385,7 +413,10 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	if p.searching || p.query != "" {
 		v.search = &menuSearch{query: p.query, editing: p.searching}
 	} else {
-		v.showHints, v.extraHint = true, "/ Search"
+		v.showHints = true
+		if v.extraHint == "" {
+			v.extraHint = "/ Search"
+		}
 	}
 	return v.render(s, height, background)
 }

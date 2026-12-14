@@ -43,8 +43,9 @@ func (m model) updateChatModels(msg chatModelsLoaded) {
 		return
 	}
 	p := m.chat.palette
+	level := p.level()
 	var selected chatAction
-	if p.level() == &chatModelsActions {
+	if level == &chatModelsActions || level.modelGroup != "" {
 		if items := p.items(); p.index < len(items) {
 			selected = items[p.index]
 		}
@@ -53,13 +54,32 @@ func (m model) updateChatModels(msg chatModelsLoaded) {
 	if msg.err != nil {
 		p.models.status = "Server models unavailable"
 	}
-	if selected.label != "" {
-		for i, item := range p.items() {
-			if item.modelName == selected.modelName && (item.modelName != "" ||
-				item.label == selected.label && item.hotkey == selected.hotkey) {
-				p.index = i
+	if level.modelGroup != "" {
+		for _, item := range p.models.items() {
+			if item.submenu != nil && item.submenu.modelGroup == level.modelGroup {
+				p.levels[len(p.levels)-1] = item.submenu
 				break
 			}
+		}
+		if p.level() == level {
+			p.backFromModelGroup()
+			return
+		}
+	}
+	if selected.label != "" {
+		if i := slices.IndexFunc(p.items(), func(item chatAction) bool {
+			if selected.submenu != nil && selected.submenu.modelGroup != "" {
+				return item.submenu != nil && item.submenu.modelGroup == selected.submenu.modelGroup
+			}
+			if selected.modelName == "" {
+				return item.modelName == "" && item.label == selected.label && item.hotkey == selected.hotkey
+			}
+			if item.submenu != nil && item.submenu.modelGroup != "" {
+				return item.submenu.modelGroup == chatModelBase(selected.modelName)
+			}
+			return item.modelName == selected.modelName
+		}); i >= 0 {
+			p.index = i
 		}
 	}
 }
@@ -95,7 +115,7 @@ func (catalog *chatModelCatalog) items() []chatAction {
 		if label == "" {
 			label = name
 		}
-		models = append(models, chatAction{label: label, modelName: name, run: applyChatSetting(command)})
+		models = append(models, chatAction{label: label, modelName: id, run: applyChatSetting(command)})
 	}
 	for _, label := range catalog.configured {
 		label = strings.TrimSpace(label)
@@ -109,6 +129,7 @@ func (catalog *chatModelCatalog) items() []chatAction {
 		add(id, id, true)
 	}
 	slices.SortStableFunc(models, compareChatModels)
+	models = groupChatModels(models)
 	for i := range models {
 		if i < 9 {
 			models[i].hotkey = string('1' + rune(i))
@@ -122,6 +143,67 @@ func (catalog *chatModelCatalog) items() []chatAction {
 		m.chat.palette.custom = &customModelDialog{}
 		return nil
 	}})
+}
+
+func chatModelBase(id string) string {
+	base, suffix, _ := strings.Cut(id, "+")
+	if base == "" || suffix == "" {
+		return id
+	}
+	return base
+}
+
+// Keep each group where its first member appeared in the sorted list, but
+// prefer the exact base ID when choosing the group's default.
+func groupChatModels(models []chatAction) []chatAction {
+	families := make(map[string][]chatAction)
+	for _, item := range models {
+		base := chatModelBase(item.modelName)
+		families[base] = append(families[base], item)
+	}
+	var rows []chatAction
+	for _, item := range models {
+		base := chatModelBase(item.modelName)
+		variants := families[base]
+		delete(families, base)
+		switch len(variants) {
+		case 0:
+			continue
+		case 1:
+			rows = append(rows, item)
+			continue
+		}
+		if i := slices.IndexFunc(variants, func(variant chatAction) bool {
+			return variant.modelName == base
+		}); i > 0 {
+			bare := variants[i]
+			copy(variants[1:i+1], variants[:i])
+			variants[0] = bare
+		}
+		label := strings.TrimPrefix(base, "pwk/")
+		if label == "" {
+			label = base
+		}
+		rows = append(rows, chatAction{
+			label: label, modelName: variants[0].modelName, run: variants[0].run,
+			submenu: &chatPaletteLevel{section: label, items: variants, modelGroup: base},
+		})
+	}
+	return rows
+}
+
+func (p *chatPalette) backFromModelGroup() {
+	group := p.level().modelGroup
+	p.levels = p.levels[:len(p.levels)-1]
+	p.resetSelection()
+	p.setQuery(p.modelGroupQuery)
+	p.modelGroupQuery = ""
+	for i, item := range p.items() {
+		if item.submenu != nil && item.submenu.modelGroup == group {
+			p.index = i
+			break
+		}
+	}
 }
 
 func compareChatModels(a, b chatAction) int {
