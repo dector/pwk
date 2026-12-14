@@ -29,21 +29,3 @@ func (s *Store) updateAttention(ctx context.Context, query, uid string, id uint6
 	}
 	return count > 0, err
 }
-
-func (s *Store) attentionHuddles(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT uid FROM huddles WHERE deleted_at IS NULL AND finished_reply_id > seen_reply_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}

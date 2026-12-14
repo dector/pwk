@@ -2,7 +2,6 @@ package pwkapi
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -41,34 +40,6 @@ func (c *Client) GetHuddle(ctx context.Context, uid string) (Huddle, error) {
 		err = fmt.Errorf("huddle identity mismatch")
 	}
 	return huddle, err
-}
-
-// WorkingHuddles requests activity, attention, queue, and child counts.
-// Deprecated: use ConnectStatus.
-func (c *Client) WorkingHuddles(ctx context.Context) (WorkingHuddles, error) {
-	return c.workingHuddles(ctx, "/huddles/working?attention=true&queue=true&children=true")
-}
-
-// WorkingHuddlesWithoutQueue requests the same data without asking for queue counts.
-// Deprecated: use ConnectStatus.
-func (c *Client) WorkingHuddlesWithoutQueue(ctx context.Context) (WorkingHuddles, error) {
-	return c.workingHuddles(ctx, "/huddles/working?attention=true&children=true")
-}
-
-func (c *Client) workingHuddles(ctx context.Context, path string) (WorkingHuddles, error) {
-	var payload json.RawMessage
-	_, err := c.request(ctx, http.MethodGet, path, nil, &payload, 1<<20, http.StatusOK)
-	if err != nil {
-		return WorkingHuddles{}, err
-	}
-	var result WorkingHuddles
-	// Older servers return only the working IDs.
-	if payload[0] == '[' {
-		err = json.Unmarshal(payload, &result.Working)
-	} else if err = json.Unmarshal(payload, &result); err == nil && result.Attention == nil {
-		err = fmt.Errorf("working huddles response is missing needs_attention")
-	}
-	return result, err
 }
 
 func (c *Client) CreateHuddle(ctx context.Context, input CreateHuddleRequest) (Huddle, error) {

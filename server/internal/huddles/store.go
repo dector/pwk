@@ -321,33 +321,6 @@ func (s *Store) SetArchived(ctx context.Context, uid string, archived bool) (Hud
 	return huddle, err
 }
 
-func (s *Store) childCounts(ctx context.Context, working []string) (total, running map[string]int, err error) {
-	workingJSON, err := json.Marshal(working)
-	if err != nil {
-		return nil, nil, err
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT parent_uid, count(*), count(*) FILTER (WHERE uid IN (SELECT value FROM json_each(?)))
-		FROM huddles WHERE deleted_at IS NULL AND parent_uid IS NOT NULL GROUP BY parent_uid`, string(workingJSON))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	total, running = make(map[string]int), make(map[string]int)
-	for rows.Next() {
-		var uid string
-		var count, active int
-		if err := rows.Scan(&uid, &count, &active); err != nil {
-			return nil, nil, err
-		}
-		total[uid] = count
-		if active > 0 {
-			running[uid] = active
-		}
-	}
-	return total, running, rows.Err()
-}
-
 func (s *Store) queueProjects(ctx context.Context) (map[string][]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT uid, COALESCE(NULLIF(json_extract(config, '$.project_uuid'), ''),

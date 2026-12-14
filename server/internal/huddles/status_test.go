@@ -2,7 +2,6 @@ package huddles
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -31,7 +30,7 @@ func (s *queueStatusStub) operations() pwkpolicy.QueueStatusOperations {
 }
 
 type queueStatusTestEngine struct {
-	workingTestEngine
+	Engine
 	queue *queueStatusStub
 }
 
@@ -39,69 +38,39 @@ func (e queueStatusTestEngine) PWKPolicy() pwkpolicy.Operations[durable.Config] 
 	return pwkpolicy.Operations[durable.Config]{QueueStatus: e.queue.operations()}
 }
 
-func TestQueuePollingOptIn(t *testing.T) {
+func (queueStatusTestEngine) LiveRunStatuses() map[string]string {
+	return map[string]string{"running": "running"}
+}
+
+func TestRegisteredStatusWebSocketQueueSnapshot(t *testing.T) {
 	store, err := Open(t.Context(), ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	for _, tc := range []struct {
-		name          string
-		allow, ask    bool
-		wantQueueRead bool
-	}{
-		{name: "off by default", ask: true},
-		{name: "opted in", allow: true, ask: true, wantQueueRead: true},
-		{name: "not requested", allow: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var reads atomic.Int32
-			engine := queueStatusTestEngine{queue: &queueStatusStub{
-				read: func(context.Context, map[string][]string) (map[string]int, error) {
-					reads.Add(1)
-					return map[string]int{"running": 2}, nil
-				},
-			}}
-			mux := http.NewServeMux()
-			defer Register(mux, store, engine, RegisterOptions{AllowQueuePolling: tc.allow})()
-			path := "/huddles/working?attention=true&children=true"
-			if tc.ask {
-				path += "&queue=true"
-			}
-			var status struct {
-				Working     []string       `json:"working"`
-				Attention   []string       `json:"needs_attention"`
-				ChildCounts map[string]int `json:"child_counts"`
-				QueueCounts map[string]int `json:"queue_counts"`
-			}
-			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &status) != nil || len(status.Working) != 1 || status.Working[0] != "running" || status.Attention == nil || status.ChildCounts == nil {
-				t.Fatalf("expected normal working status, got %d %s", w.Code, w.Body)
-			}
-			if tc.wantQueueRead {
-				if reads.Load() != 1 || status.QueueCounts["running"] != 2 {
-					t.Fatalf("expected queue counts, got %d reads and %s", reads.Load(), w.Body)
-				}
-			} else if reads.Load() != 0 || status.QueueCounts != nil {
-				t.Fatalf("expected no queue counts, got %d reads and %s", reads.Load(), w.Body)
-			}
-
-			if !tc.allow {
-				server := httptest.NewServer(mux)
-				defer server.Close()
-				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-				defer cancel()
-				conn, _, err := websocket.Dial(ctx, server.URL+"/huddles/status", nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer conn.CloseNow()
-				if err := wsjson.Read(ctx, conn, &status); err != nil || status.QueueCounts["running"] != 2 || reads.Load() != 1 {
-					t.Fatalf("expected a WebSocket queue snapshot, got %v, %v (%d reads)", status.QueueCounts, err, reads.Load())
-				}
-			}
-		})
+	var reads atomic.Int32
+	engine := queueStatusTestEngine{queue: &queueStatusStub{
+		read: func(context.Context, map[string][]string) (map[string]int, error) {
+			reads.Add(1)
+			return map[string]int{"running": 2}, nil
+		},
+	}}
+	mux := http.NewServeMux()
+	defer Register(mux, store, engine)()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, server.URL+"/huddles/status", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	var status struct {
+		QueueCounts map[string]int `json:"queue_counts"`
+	}
+	if err := wsjson.Read(ctx, conn, &status); err != nil || status.QueueCounts["running"] != 2 || reads.Load() != 1 {
+		t.Fatalf("expected a WebSocket queue snapshot, got %v, %v (%d reads)", status.QueueCounts, err, reads.Load())
 	}
 }
 

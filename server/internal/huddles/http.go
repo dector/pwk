@@ -12,28 +12,18 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 )
 
 type handler struct {
-	store           *Store
-	engine          Engine
-	status          *queueStatus
-	pollQueueCounts func(context.Context, map[string][]string) (map[string]int, error)
-}
-
-// RegisterOptions configures optional HTTP features.
-type RegisterOptions struct {
-	AllowQueuePolling bool
+	store  *Store
+	engine Engine
+	status *queueStatus
 }
 
 // Register installs the HTTP routes and returns a function to close the status sockets.
-func Register(mux *http.ServeMux, store *Store, e Engine, options RegisterOptions) func() {
+func Register(mux *http.ServeMux, store *Store, e Engine) func() {
 	h := &handler{store: store, engine: e}
 	status := policyOperations(e).QueueStatus
-	if options.AllowQueuePolling {
-		h.pollQueueCounts = status.QueueCounts
-	}
 	closeStatus := func() {}
 	if status.QueueCounts != nil && status.ObserveQueueCounts != nil {
 		h.status = newQueueStatus(store.queueProjects, status)
@@ -48,7 +38,6 @@ func Register(mux *http.ServeMux, store *Store, e Engine, options RegisterOption
 	}
 	mux.HandleFunc("POST /huddles", h.create)
 	mux.HandleFunc("GET /huddles", h.list)
-	mux.HandleFunc("GET /huddles/working", h.workingHuddles)
 	mux.HandleFunc("GET /huddles/{uid}", h.get)
 	mux.HandleFunc("GET /huddles/{uid}/share", h.shareStatus)
 	mux.HandleFunc("PUT /huddles/{uid}/share", h.enableShare)
@@ -242,55 +231,6 @@ func huddleRunLists(statuses map[string]string) (working, failed []string) {
 	slices.Sort(working)
 	slices.Sort(failed)
 	return working, failed
-}
-
-// Deprecated: use the /huddles/status WebSocket.
-func (h *handler) workingHuddles(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Deprecation", "@1797206400") // 2026-12-14 UTC
-	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Query().Get("attention") != "true" {
-		working, _ := huddleRunLists(h.engine.LiveRunStatuses())
-		writeJSON(w, http.StatusOK, working)
-		return
-	}
-	attention, err := h.store.attentionHuddles(r.Context())
-	if err != nil {
-		internalError(w, err)
-		return
-	}
-	working, failed := huddleRunLists(h.engine.LiveRunStatuses())
-	status := struct {
-		Working            []string        `json:"working"`
-		Failed             []string        `json:"failed"`
-		Attention          []string        `json:"needs_attention"`
-		QueueCounts        *map[string]int `json:"queue_counts,omitempty"`
-		ChildCounts        *map[string]int `json:"child_counts,omitempty"`
-		ChildRunningCounts *map[string]int `json:"child_running_counts,omitempty"`
-	}{Working: working, Failed: failed, Attention: attention}
-	if r.URL.Query().Get("children") == "true" {
-		total, running, err := h.store.childCounts(r.Context(), status.Working)
-		if err != nil {
-			slog.Debug("load sub-huddle counts", "error", err)
-		} else {
-			status.ChildCounts, status.ChildRunningCounts = &total, &running
-		}
-	}
-	if read := h.pollQueueCounts; read != nil && r.URL.Query().Get("queue") == "true" {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		projects, err := h.store.queueProjects(ctx)
-		if err == nil {
-			var counts map[string]int
-			counts, err = read(ctx, projects)
-			if err == nil && counts != nil {
-				status.QueueCounts = &counts
-			}
-		}
-		if err != nil {
-			slog.Debug("load huddle queue counts", "error", err)
-		}
-	}
-	writeJSON(w, http.StatusOK, status)
 }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request) {

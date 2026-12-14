@@ -80,17 +80,17 @@ upgrade request. The server replies with `PWK-Same-Boot: true` only on a match;
 it never exposes its own boot ID. The Go client's `DialChat` omits the header.
 Clients that want to share a boot ID can use `DialChatWithBootID` instead.
 
-## Live queue badges
+## Live huddle status
 
 The TUI opens one server-wide WebSocket at `GET /huddles/status`, separate
-from chat sockets. It receives a `{"queue_counts":{}}` snapshot followed by
-`{"uid":"…","count":0}` updates; a zero count clears the badge. On reconnect
-it replaces its counts with the new snapshot. The TUI requests queue counts
-via HTTP only when the stream is unavailable. The server ignores that fallback
-by default. Set `PWK_ENABLE_QUEUE_POLLING=1` on the server to allow legacy
-clients to poll for queue counts, or update those clients to use the WebSocket.
-Working status, attention, and sub-huddle counts still use
-`GET /huddles/working` regardless of this flag.
+from chat sockets. It receives a snapshot of queue counts and huddle activity
+(running and failed status, unread replies, and sub-huddle counts), followed by
+live updates. A queue count of zero clears the badge. On reconnect, the TUI
+replaces its status with the new snapshot. There is no HTTP polling fallback.
+
+The TUI also watches the selected huddle's preview activity over this socket.
+`GET /huddles/{uid}/history-preview` is still used to load committed excerpts
+and on-demand previews. Go clients can open the status stream with `ConnectStatus`.
 
 ## Preview presets
 

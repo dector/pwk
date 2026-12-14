@@ -42,7 +42,7 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 	}
 	e := &historyTestEngine{}
 	mux := http.NewServeMux()
-	Register(mux, store, e, RegisterOptions{})
+	Register(mux, store, e)
 	get := func(uid string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/huddles/"+uid+"/history-preview", nil))
@@ -62,22 +62,6 @@ func TestHistoryPreviewEndpoint(t *testing.T) {
 	if w.Code != http.StatusOK || e.requested != huddle.UID || w.Header().Get("Cache-Control") != "no-store" ||
 		json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.First == nil || preview.First.Text != "First prompt" {
 		t.Fatalf("started huddle: got %d %q, engine called for %q", w.Code, w.Body, e.requested)
-	}
-}
-
-type workingTestEngine struct{ Engine }
-
-func (workingTestEngine) LiveRunStatuses() map[string]string {
-	return map[string]string{"running": "running"}
-}
-
-func TestWorkingHuddlesEndpoint(t *testing.T) {
-	mux := http.NewServeMux()
-	Register(mux, nil, workingTestEngine{}, RegisterOptions{})
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/huddles/working", nil))
-	if w.Code != http.StatusOK || w.Body.String() != "[\"running\"]\n" || w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("expected an uncached list of working IDs, got %d %q %v", w.Code, w.Body.String(), w.Header())
 	}
 }
 
