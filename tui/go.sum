@@ -56,8 +56,8 @@ github.com/cyphar/filepath-securejoin v0.6.1/go.mod h1:A8hd4EnAeyujCJRrICiOWqjS1
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/dector/git-loom v0.0.0-20261213132742-76995264d1d9 h1:3q7j2D636OPmuOZ8/dEF/XqnPPs6iUuQ5ugtXNS741o=
-github.com/dector/git-loom v0.0.0-20261213132742-76995264d1d9/go.mod h1:+a08rmRNidSXKoUWyQr9ednBAAPqrn6dFHY6Ln2Jc48=
+github.com/dector/git-loom v0.0.0-20261215210600-7c0675395df3 h1:vm40JhTyB6vie98lteHqiyjrscrV5kjcoNZ/hbcp9O4=
+github.com/dector/git-loom v0.0.0-20261215210600-7c0675395df3/go.mod h1:+a08rmRNidSXKoUWyQr9ednBAAPqrn6dFHY6Ln2Jc48=
 github.com/dector/i v0.0.0-20261215194552-8c10c8bc8381 h1:h8ToPMCMa/U3m2p7Nt3sbocgIkdqWR9ohyMIQRkXCmg=
 github.com/dector/i v0.0.0-20261215194552-8c10c8bc8381/go.mod h1:RN9MuC14RpOrtOZyGF0HPovqRyRt3mO1YOovMRIbU6E=
 github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c h1:Io2vrid5baiNChM4S8CKvbdGTU62+XOIETvARDSPJvw=
