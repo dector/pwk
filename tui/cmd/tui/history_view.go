@@ -25,8 +25,9 @@ type historyLayout struct {
 	entryRows     int
 	largeLogo     bool
 	showMotto     bool
-	projectName   string
-	logoTextStart int // Nonzero when the wordmark and project name sit beside a left-aligned logo.
+	contextLabel  string
+	contextIsPath bool
+	logoTextStart int // Nonzero when the wordmark and context label sit beside a left-aligned logo.
 }
 
 func (m model) historyLayout() historyLayout {
@@ -37,7 +38,11 @@ func (m model) historyLayout() historyLayout {
 	}
 	if m.inCurrentHistory() && !m.showAllRepos && !m.showActiveOnly &&
 		!m.draftsOnly && !m.includeDraftOnly && !m.headlessOnly && !m.showHeadless {
-		l.projectName = m.localProjectName
+		l.contextLabel = m.localProjectName
+		if l.contextLabel == "" {
+			l.contextLabel = m.launchDir
+			l.contextIsPath = true
+		}
 	}
 	if m.height != 1 {
 		l.headerRows = 1
@@ -52,7 +57,7 @@ func (m model) historyLayout() historyLayout {
 		if l.largeLogo {
 			l.headerRows += mainPageGraphic.rows - 1
 			start := mainPageGraphic.cols + len(historyBrandGap)
-			if l.projectName != "" && l.listWidth > start+historyWordmarkWidth+len(historyBrandGap) {
+			if l.contextLabel != "" && l.listWidth > start+historyWordmarkWidth+len(historyBrandGap) {
 				l.logoTextStart = start
 				if l.showMotto {
 					l.headerRows-- // The motto shares the last logo row.
@@ -161,12 +166,25 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 		line = ansi.Truncate(line, width, "…")
 		return strings.Repeat(" ", max(0, width-ansi.StringWidth(line))/2) + line
 	}
-	projectLabel := func(room int) string {
-		if l.projectName == "" || room <= len(historyBrandGap) {
+	contextLabel := func(room int) string {
+		width := room - len(historyBrandGap)
+		if l.contextLabel == "" || width <= 0 {
 			return ""
 		}
-		name := ansi.Truncate(l.projectName, room-len(historyBrandGap), "…")
-		return strings.Repeat(" ", room-ansi.StringWidth(name)) + s.muted(name)
+		label := l.contextLabel
+		if !l.contextIsPath {
+			label = ansi.Truncate(label, width, "…")
+		} else if size := ansi.StringWidth(label); size > width {
+			// If the cut lands inside a wide glyph, move it past that glyph.
+			for drop := size - width + 1; ; drop++ {
+				suffix := ansi.TruncateLeft(label, drop, "")
+				if ansi.StringWidth(suffix) < width {
+					label = "…" + suffix
+					break
+				}
+			}
+		}
+		return strings.Repeat(" ", room-ansi.StringWidth(label)) + s.muted(label)
 	}
 	firstRowWidth := l.listWidth
 	if l.listWidth == m.width {
@@ -180,9 +198,9 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 	if l.largeLogo {
 		groupWidth := mainPageGraphic.cols + len(historyBrandGap) + historyWordmarkWidth
 		if l.logoTextStart != 0 {
-			label := projectLabel(firstRowWidth - groupWidth)
+			label := contextLabel(firstRowWidth - groupWidth)
 			if label == "" {
-				label = projectLabel(l.listWidth - groupWidth)
+				label = contextLabel(l.listWidth - groupWidth)
 			}
 			header = mainPageGraphic.slotRows(s, "", m.kittyMainLogoReady, m.kittyLogoFailed)
 			header[0] += historyBrandGap + title + label
@@ -198,7 +216,7 @@ func (m model) historyHeader(s *screen, l historyLayout) []string {
 		if l.headerRows == 1 && detail != "" {
 			title += s.muted(" · " + detail)
 		}
-		if label := projectLabel(firstRowWidth - ansi.StringWidth(title)); label != "" {
+		if label := contextLabel(firstRowWidth - ansi.StringWidth(title)); label != "" {
 			header = append(header, title+label)
 			mottoStart, mottoEnd = ansi.StringWidth(logo)+1, firstRowWidth
 		} else {

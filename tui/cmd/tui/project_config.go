@@ -28,9 +28,8 @@ var (
 )
 
 // localProjectName checks the launch directory before falling back to the Git root.
-func localProjectName(repoRoot string) string {
-	cwd, err := os.Getwd()
-	if err != nil {
+func localProjectName(cwd, repoRoot string) string {
+	if cwd == "" {
 		return ""
 	}
 	home, _ := os.UserHomeDir()

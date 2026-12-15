@@ -51,6 +51,7 @@ type model struct {
 	showHeadless        bool
 	headlessOnly        bool
 	repoRoot            string
+	launchDir           string
 	localProjectName    string
 	showAllRepos        bool
 	noRepoNotice        bool
@@ -272,12 +273,14 @@ features:
 		return err
 	}
 	repoRoot := currentRepoRoot()
+	cwd, _ := os.Getwd()
 	m := model{
 		config:           config,
 		serverURL:        serverURL,
 		historyMotto:     pickStartupMotto(),
 		repoRoot:         repoRoot,
-		localProjectName: localProjectName(repoRoot),
+		launchDir:        plain(homeRelativePath(cwd)),
+		localProjectName: localProjectName(cwd, repoRoot),
 		client:           client,
 		draftStore:       store,
 		loading:          true,
