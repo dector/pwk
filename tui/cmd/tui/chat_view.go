@@ -218,6 +218,9 @@ func (m model) footerLines() (string, string) {
 			status = "connecting"
 		}
 	}
+	if c.modelUnavailable() {
+		status = "Read-only · Ctrl+, → Models"
+	}
 	if c.activity == "preparing" {
 		status = "preparing"
 	}
@@ -241,7 +244,7 @@ func (m model) footerLines() (string, string) {
 		statusParts = append(statusParts, modelRetryStatus(*c.state.Retry, time.Now()))
 	} else if resetAt := c.state.UsageLimitResetAtUnix; resetAt > 0 {
 		statusParts = append(statusParts, usageLimitStatus(resetAt, time.Now(), m.config.displayLocation()))
-	} else if c.state.Error != "" {
+	} else if c.state.Error != "" && !c.modelUnavailable() {
 		statusParts = append(statusParts, c.state.Error)
 	}
 	if c.canContinue() {
@@ -252,6 +255,9 @@ func (m model) footerLines() (string, string) {
 	}
 	status = strings.Join(statusParts, " · ")
 	notice := c.notice
+	if notice == "" && c.modelUnavailable() {
+		notice = c.state.Error
+	}
 	if q := c.queueView; q != nil && q.notice != "" {
 		notice = q.notice
 	}

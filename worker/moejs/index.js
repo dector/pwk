@@ -11,7 +11,7 @@ import { forkPoint } from "../fork.ts";
 import { historyPreviewWithMessagePresence, sharedTranscript } from "../history.ts";
 import { executePromptQueue, interruptWithQueuePause, promptQueueWatch, updateQueueAfterAdmission } from "../prompt-queue-command.ts";
 import { PromptQueue, readQueueCounts } from "../prompt-queue.ts";
-import { defaultModelConfig, discoverWorkerProvider, ProviderConfigurationError } from "../provider.ts";
+import { defaultModelConfig, discoverWorkerProvider, ModelUnavailableError, ProviderConfigurationError } from "../provider.ts";
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "../protocol.ts";
 import { runFailureText, snapshot } from "../state.ts";
 import { readTone, submitWithTone } from "../tone.ts";
@@ -610,7 +610,8 @@ function inLane(map, key, fn) {
 
 function errorReply(error) {
   const code = error instanceof ConversationBusy ? "busy" : error instanceof ConversationIdle ? "idle"
-    : error instanceof CommandError ? error.code : error instanceof ProviderConfigurationError ? "configuration" : "engine_error";
+    : error instanceof CommandError ? error.code : error instanceof ModelUnavailableError ? "model_unavailable"
+    : error instanceof ProviderConfigurationError ? "configuration" : "engine_error";
   return { ok: false, code, error: safeError(error) };
 }
 

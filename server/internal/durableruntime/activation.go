@@ -2,6 +2,7 @@ package durable
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 )
@@ -225,6 +226,10 @@ func (w *Worker) release(ctx context.Context, id string, config Config, expected
 func (w *Worker) Configure(ctx context.Context, id string, oldConfig, newConfig Config) error {
 	p, _, err := w.activate(ctx, id, oldConfig)
 	if err != nil {
+		var engineErr *Error
+		if errors.As(err, &engineErr) && engineErr.Code == "model_unavailable" {
+			return &Error{"saved_model_unavailable", engineErr.Message}
+		}
 		return err
 	}
 	newConfig.Tools = slices.Clone(newConfig.Tools)

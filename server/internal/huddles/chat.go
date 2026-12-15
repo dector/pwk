@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -298,7 +299,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	send(activityFrame{Type: "activity", Activity: activity})
 	h.mu.Unlock()
-	go h.readCommands(ctx, cancel, conn, uid, peek, send)
+	var readOnly atomic.Bool
+	go h.readCommands(ctx, cancel, conn, uid, peek, &readOnly, send)
 	var sub *durable.Subscription
 	defer func() {
 		if sub != nil {
@@ -345,8 +347,11 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 				sub.Snapshot = durable.VersionedState{}
 			}
 		}
+		var engineErr *durable.Error
+		unavailable := sub == nil && huddle.Config != nil && errors.As(err, &engineErr) && engineErr.Code == "model_unavailable"
+		readOnly.Store(unavailable)
 		unlock()
-		if err != nil {
+		if err != nil && !unavailable {
 			return err
 		}
 		// Recheck warnings on open without replacing the saved project label.
@@ -359,6 +364,10 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			frame.Startup = previewStartup(*huddle.Config)
 		}
 		send(frame)
+		if unavailable {
+			send(modelUnavailableSnapshot(callCtx, h.engine, huddle))
+			return nil
+		}
 		if snapshot != nil {
 			policy := durable.PWKState(snapshot.State)
 			if huddle.Lifecycle == "created" {

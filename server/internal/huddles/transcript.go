@@ -4,12 +4,43 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkhistory"
 )
+
+func modelUnavailableSnapshot(ctx context.Context, engine Engine, huddle Huddle) chatStateFrame {
+	state := chatState{Status: "read_only", Error: "Saved model unavailable: " + huddle.Config.Model, Messages: []chatMessage{}}
+	provider, ok := engine.(pwkhistory.Provider)
+	var read sharedTranscriptReader
+	if ok {
+		read = provider.PWKHistory().SharedTranscript
+	}
+	if read == nil {
+		state.Error += " · Saved transcript unavailable"
+	} else if entries, err := read(ctx, huddle.UID, huddle.Config.WorkspaceKey()); err != nil {
+		slog.Warn("load read-only transcript", "uid", huddle.UID, "error", err)
+		state.Error += " · Could not load saved transcript"
+	} else {
+		for i, entry := range entries {
+			role, text := entry.Role, entry.Text
+			if entry.Tool != "" {
+				role += ": " + entry.Tool
+			}
+			if entry.IsError {
+				role += " (error)"
+			}
+			state.Messages = append(state.Messages, chatMessage{
+				ID: fmt.Sprintf("saved-%d", i), Role: role, Content: text, Timestamp: entry.Timestamp,
+			})
+		}
+	}
+	return chatStateFrame{Type: "snapshot", State: state}
+}
 
 func (h *handler) transcript(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

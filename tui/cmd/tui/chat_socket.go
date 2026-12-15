@@ -325,6 +325,10 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (c *chatScreen) modelUnavailable() bool {
+	return c.ready && c.state.Status == "read_only"
+}
+
 func (m model) applySocketState(e serverEvent) (gitRefresh, queueRefresh tea.Cmd) {
 	c := m.chat
 	if e.Type != "snapshot" && (!c.ready || e.Revision <= c.revision) {
@@ -350,7 +354,12 @@ func (m model) applySocketState(e serverEvent) (gitRefresh, queueRefresh tea.Cmd
 		gitRefresh = m.loadSidebarGit()
 	}
 	if e.Type == "snapshot" {
-		queueRefresh = m.loadQueuePreviews()
+		if c.modelUnavailable() {
+			c.closeQueue()
+			c.queue = queueSummary{}
+		} else {
+			queueRefresh = m.loadQueuePreviews()
+		}
 		// Normal opens already acknowledge the snapshot on the server.
 		c.seenReplyID = max(c.seenReplyID, e.State.FinishedReplyID)
 	}
@@ -451,7 +460,7 @@ func (m model) applySocketError(e serverEvent) tea.Cmd {
 		return queueRefresh
 	}
 	switch e.Code {
-	case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration", "queue_conflict", "stale_failure":
+	case "busy", "idle", "invalid_command", "invalid_request", "not_found", "not_started", "config_frozen", "configuration", "model_unavailable", "saved_model_unavailable", "read_only", "queue_conflict", "stale_failure":
 		c.pending = nil
 	default:
 		// A timeout or worker failure can follow a durable admission.

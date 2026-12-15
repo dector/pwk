@@ -33,6 +33,11 @@ const setUsage = "Usage: /set model <model>; /set model-id <exact-id>; /set defa
 
 const invalidSettingsModel = "model must be 1–512 bytes without control characters"
 
+func isModelSelection(content string) bool {
+	fields := strings.Fields(content)
+	return len(fields) >= 2 && fields[0] == "/set" && slices.Contains([]string{"model", "model-id", "default", "mod"}, fields[1])
+}
+
 // The UI displays provider/model, but the provider expects just the model ID.
 func normalizeModelID(model string) string {
 	return strings.TrimPrefix(model, "pwk/")
@@ -226,10 +231,18 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		send(noticeFrame{Type: "notice", RequestID: cmd.RequestID, Content: settingsSummary(old) + "\n" + setUsage, Persistent: false})
 		return
 	}
+	var appliedLive bool
 	if cmd.Type != "mode" && (cmd.Type != "toggle_tool" || huddle.Lifecycle == "started") {
 		defer h.prepareActivity(uid)()
 		if huddle.Lifecycle == "started" {
 			err = h.engine.Configure(ctx, uid, old, next)
+			appliedLive = err == nil
+			var engineErr *durable.Error
+			if next.Model != old.Model && errors.As(err, &engineErr) && engineErr.Code == "saved_model_unavailable" {
+				// Validate without activation. The saved config must be committed before
+				// a refresh can resume the conversation with the replacement model.
+				err = h.engine.Prepare(ctx, uid, next)
+			}
 		} else {
 			err = h.engine.Prepare(ctx, uid, next)
 		}
@@ -239,7 +252,7 @@ func (h *Chat) setSettings(ctx context.Context, uid string, huddle Huddle, cmd c
 		return
 	}
 	if err := h.store.saveConfigNotice(ctx, uid, cmd.RequestID, next, notice); err != nil {
-		if huddle.Lifecycle == "started" {
+		if appliedLive {
 			// The request may already be cancelled. Roll back with a fresh deadline.
 			rollbackCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			rollbackErr := h.engine.Configure(rollbackCtx, uid, next, old)

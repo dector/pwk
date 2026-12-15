@@ -84,6 +84,9 @@ func (c *chatScreen) closeQueue() {
 func openQueue(m *model) tea.Cmd {
 	c := m.chat
 	c.palette = nil
+	if c.modelUnavailable() {
+		return nil
+	}
 	if m.width < sidebarMinimumWidth {
 		c.blurSidebar() // The narrow sidebar replaces the chat instead of sitting beside it.
 	}

@@ -411,6 +411,23 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		c.notice = "Waiting for Bash to finish"
 		return nil
 	}
+	text := strings.TrimSpace(input)
+	parts := strings.Fields(text)
+	if c.modelUnavailable() {
+		if key == "alt+r" && c.pending != nil && c.pending.Type == "set" && isModelSelection(strings.Fields(c.pending.Content)) {
+			c.notice = "Retrying model selection…"
+			return writeSocket(c, *c.pending)
+		}
+		if key != "enter" || (text != "/help" && !isModelSelection(parts)) {
+			c.notice = "Choose a replacement in Ctrl+, → Models. Input kept."
+			return nil
+		}
+		if c.pending != nil && isModelSelection(parts) {
+			// Repair the model without losing an earlier unacknowledged request.
+			c.notice = "Validating replacement model…"
+			return writeSocket(c, command{wireCommand: wireCommand{Type: "set", RequestID: newRequestID(), Content: text}})
+		}
+	}
 	if key == "alt+r" {
 		if c.pending != nil {
 			// Replays are safe even while running: the server deduplicates requestId.
@@ -440,7 +457,6 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		c.notice = "Worker is running; press Ctrl+X for interrupt options. Input kept."
 		return nil
 	}
-	text := strings.TrimSpace(input)
 	if text == "" {
 		return nil
 	}
@@ -461,7 +477,6 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		c.notice = "Huddle is running; press Ctrl+X for interrupt options. Input kept."
 		return nil
 	}
-	parts := strings.Fields(text)
 	if enqueue {
 		switch {
 		case c.huddle.Config.WorkspaceKey() == "":
@@ -553,6 +568,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	c.notice = "Sending…"
 	c.scrollToBottom(autoScroll)
 	return writeSocket(c, *c.pending)
+}
+
+func isModelSelection(fields []string) bool {
+	return len(fields) >= 2 && fields[0] == "/set" && slices.Contains([]string{"model", "model-id", "default", "mod"}, fields[1])
 }
 
 func (c *chatScreen) quitChat() tea.Cmd {

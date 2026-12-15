@@ -9,6 +9,7 @@ export const providerId = "pwk";
 export const standaloneProviderId = "openai-compatible";
 export const thinkingLevels: readonly ModelThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 export class ProviderConfigurationError extends Error {}
+export class ModelUnavailableError extends ProviderConfigurationError {}
 
 export function defaultModelConfig() {
   const model = process.env.PWK_MODEL?.trim() || "cheff";
@@ -54,6 +55,7 @@ async function discoverModel(baseUrl: string, modelId: string) {
     const data = list?.data;
     if (!Array.isArray(data)) throw new ProviderConfigurationError("Model discovery response must contain a data array");
     const matches = data.map(object).filter((entry) => entry?.id === modelId);
+    if (matches.length === 0) throw new ModelUnavailableError(`Model ${modelId} is not listed by the provider`);
     if (matches.length !== 1) throw new ProviderConfigurationError("Selected model must appear exactly once in provider /models");
     const ruta = object(list?.["ext-ruta"]);
     const capabilities = object(ruta?.capabilities);

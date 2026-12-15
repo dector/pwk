@@ -36,7 +36,7 @@ func (c *chatScreen) interruptFeedbackLine(s *screen) string {
 }
 
 func (c *chatScreen) canInterrupt() bool {
-	return (c.composerBusy() || c.activeWorker() != "") && c.conn != nil && c.huddle.Lifecycle != "created" &&
+	return !c.modelUnavailable() && (c.composerBusy() || c.activeWorker() != "") && c.conn != nil && c.huddle.Lifecycle != "created" &&
 		c.activity != "preparing" && c.interruptRequestID == ""
 }
 

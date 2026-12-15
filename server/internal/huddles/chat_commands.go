@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -120,7 +121,7 @@ func engineError(requestID string, err error) errorFrame {
 	}
 	return errorFrame{Type: "error", RequestID: requestID, Code: code, Message: message}
 }
-func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, uid string, peek bool, send func(any)) {
+func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, uid string, peek bool, readOnly *atomic.Bool, send func(any)) {
 	defer cancel()
 	for {
 		kind, data, err := conn.Read(ctx)
@@ -130,6 +131,10 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 		var cmd chatCommand
 		if kind != websocket.MessageText || json.Unmarshal(data, &cmd) != nil {
 			send(errorFrame{Type: "error", Code: "invalid_command", Message: "expected a JSON command"})
+			continue
+		}
+		if readOnly.Load() && cmd.Type != "help" && (peek || cmd.Type != "set" || !isModelSelection(cmd.Content)) {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "read_only", Message: "Saved model unavailable; choose a replacement before sending"})
 			continue
 		}
 		if cmd.Type == "mark_reply_seen" {
