@@ -15,6 +15,9 @@ result := om.Process(om.Input{
 })
 ```
 
-OM recognizes bare `go test` with optional plain package arguments, such as `go test .` and `go test ./pkg/om ./internal/...`. Flags, quoting, and shell syntax are not supported and pass through unchanged.
+## Supported commands
 
-On success, each consecutive block of routine `ok` and `[no test files]` stdout lines becomes one `--- om cut ---` marker. Other stdout lines and all stderr are preserved. Failed or interrupted runs pass through unchanged. `result.Cut` reports whether OM removed anything; removed text cannot be retrieved from the result.
+- **`go test`**, with optional plain package arguments such as `.` or `./pkg/om ./internal/...`: cuts routine `ok` and `[no test files]` lines. Calls with flags pass through unchanged.
+- **`git status`** and **`git status --long`**: cuts recognized English staging, unstaging, and restore hints under the standard headings for staged, unstaged, and untracked files. Keeps branch and upstream details, file paths and renames, conflict and rebase guidance, and status summaries. Only plain-text headings and hints match: ANSI-colored headings or hints, localized or unfamiliar hints, and other forms such as `--short` and `--porcelain` pass through unchanged.
+
+Each consecutive cut becomes one `--- om cut ---` marker. Other stdout lines and all stderr are preserved. Failed or interrupted runs, quoted arguments, pipes, and other shell syntax pass through unchanged. `result.Cut` reports whether OM removed anything; removed text cannot be retrieved from the result.

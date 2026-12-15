@@ -27,7 +27,17 @@ type Result struct {
 // executions and commands without a matching rule are passed through as-is.
 func Process(input Input) Result {
 	result := Result{Stdout: input.Stdout, Stderr: input.Stderr}
-	if input.Err != nil || input.ExitCode != 0 || !plainGoTestCommand.MatchString(input.Command) {
+	if input.Err != nil || input.ExitCode != 0 {
+		return result
+	}
+
+	var shouldCut func(string) bool
+	switch {
+	case plainGoTestCommand.MatchString(input.Command):
+		shouldCut = routineGoTestLine.MatchString
+	case longGitStatusCommand.MatchString(input.Command):
+		shouldCut = gitStatusHints()
+	default:
 		return result
 	}
 
@@ -35,7 +45,7 @@ func Process(input Input) Result {
 	inCut := false
 	for line := range strings.Lines(input.Stdout) {
 		text := strings.TrimSuffix(line, "\n")
-		if routineGoTestLine.MatchString(text) {
+		if shouldCut(text) {
 			if !inCut {
 				output.WriteString(cutMarker)
 			}
