@@ -55,6 +55,7 @@ func (c *chatScreen) openComposerEditor() {
 	e.Editor = editor.NewWithOptions(screen, view, editor.Options{
 		SingleBuffer:     true,
 		DisableForceQuit: true,
+		SoftWrap:         true,
 		RequestSave:      func() { e.saveRequested = true },
 	})
 	c.composerEditor = e
