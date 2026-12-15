@@ -73,37 +73,14 @@ func sidebarTitle(title string, room, width int) []string {
 	return lines
 }
 
-func (c *chatScreen) sidebarDraftIndicator(s *screen) string {
-	switch {
-	case c.draftSync.job != nil && c.draftSync.job.put:
-		return s.muted("Syncing...")
-	case c.draftSync.pending:
-		if s.styled {
-			return ansi.NewStyle(2).ForegroundColor(ansi.BrightBlack).Styled("*")
-		}
-		return "*"
-	default:
-		return ""
-	}
+func (c *chatScreen) syncingDraft() bool {
+	return c.draftSync.job != nil && c.draftSync.job.put
 }
 
 func (c *chatScreen) sidebarTitleLine(s *screen, title string, width int, top, dim bool) string {
 	title = ansi.Truncate(title, width, "…")
-	padding := (width - ansi.StringWidth(title)) / 2
-	band := strings.Repeat(" ", padding) + title
-	var indicator string
-	if top {
-		indicator = c.sidebarDraftIndicator(s)
-	}
-	indicatorWidth := ansi.StringWidth(indicator)
-	// Keep the indicator flush right without breaking the gold band behind it.
-	overlap := max(0, indicatorWidth-sidebarTitleRight)
-	space := width - overlap
-	band = ansi.Truncate(band, space, "")
-	band += strings.Repeat(" ", space-ansi.StringWidth(band))
-	if overlap > 0 {
-		band += ansi.Truncate(ansi.Strip(indicator), overlap, "")
-	}
+	space := width - ansi.StringWidth(title)
+	band := strings.Repeat(" ", space/2) + title + strings.Repeat(" ", space-space/2)
 	if s.styled {
 		style := sidebarTitleStyle
 		if dim {
@@ -111,7 +88,13 @@ func (c *chatScreen) sidebarTitleLine(s *screen, title string, width int, top, d
 		}
 		band = style.Styled(band)
 	}
-	right := strings.Repeat(" ", max(0, sidebarTitleRight-indicatorWidth)) + ansi.TruncateLeft(indicator, overlap, "")
+	right := strings.Repeat(" ", sidebarTitleRight)
+	if top && c.draftSync.pending && !c.syncingDraft() {
+		right = strings.Repeat(" ", sidebarTitleRight-1) + "*"
+		if s.styled {
+			right = ansi.NewStyle(2).ForegroundColor(ansi.BrightBlack).Styled(right)
+		}
+	}
 	return strings.Repeat(" ", sidebarTitleLeft) + band + right
 }
 
@@ -226,7 +209,11 @@ func (m model) sidebarRows(s *screen, layout sidebarLayout, room int) []string {
 		case row < len(footer.title):
 			rows[row] = c.sidebarTitleLine(s, footer.title[row], width-sidebarTitleLeft-sidebarTitleRight, row == 0, m.terminalBlurred)
 		case metadataRow < 0:
-			// Blank line after the title.
+			// Use the existing gap so draft sync doesn't change the layout.
+			if row == len(footer.title) && c.syncingDraft() {
+				const label = "Syncing..."
+				rows[row] = strings.Repeat(" ", width-len(label)) + s.muted(label)
+			}
 		case c.sidebarFocused && row == footer.buttonRow:
 			if m.sidebarExclusive() {
 				rows[row] = strings.Repeat(" ", (width-len(sidebarMenuButton))/2) + s.paint(sidebarMenuButton, 7)
@@ -382,14 +369,8 @@ func (m model) fitSidebar(now time.Time, footerAt func(int) (sidebarFooter, bool
 func (c *chatScreen) sidebarContentWidth(layout sidebarLayout) int {
 	s := &screen{width: layout.width}
 	width := max(sidebarMinPanelWidth, ansi.StringWidth(layout.model), ansi.StringWidth(layout.usage), ansi.StringWidth(layout.counts))
-	for i, line := range layout.title {
-		lineWidth := ansi.StringWidth(line)
-		if i == 0 {
-			// The indicator overlays the right edge of the centered title band.
-			overlap := max(0, ansi.StringWidth(c.sidebarDraftIndicator(s))-sidebarTitleRight)
-			lineWidth += max(0, 2*overlap-1)
-		}
-		width = max(width, lineWidth+sidebarTitleLeft+sidebarTitleRight)
+	for _, line := range layout.title {
+		width = max(width, ansi.StringWidth(line)+sidebarTitleLeft+sidebarTitleRight)
 	}
 	// Count the timed usage bar as one cell, but keep the shared label column.
 	for _, row := range c.sidebarMetadataRows(s, layout, 1) {
