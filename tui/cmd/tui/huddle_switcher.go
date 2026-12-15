@@ -9,7 +9,10 @@ import (
 	"github.com/dector/pwk/api"
 )
 
-const recentHuddleLimit = 10
+const (
+	recentHuddleLimit = 10
+	recentHuddleKey   = "ctrl+alt+i"
+)
 
 type recentHuddleDialog struct{ selected int }
 
@@ -43,7 +46,7 @@ func (m model) updateRecentHuddles(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	dialog := m.chat.recentDialog
 	pressed := key.Keystroke()
 	switch pressed {
-	case "esc", "alt+i":
+	case "esc", recentHuddleKey:
 		if !key.IsRepeat {
 			m.chat.recentDialog = nil
 		}
@@ -92,7 +95,18 @@ func (m *model) updateAttentionQueue(attention map[string]bool) {
 	m.attentionQueue = append(m.attentionQueue, added...)
 }
 
-type attentionJumpRequest struct{ cancel context.CancelFunc }
+type attentionScope uint8
+
+const (
+	noAttentionJump attentionScope = iota
+	localAttention
+	globalAttention
+)
+
+type attentionJumpRequest struct {
+	cancel context.CancelFunc
+	scope  attentionScope
+}
 
 type attentionJumpLoaded struct {
 	request *attentionJumpRequest
@@ -100,24 +114,47 @@ type attentionJumpLoaded struct {
 	err     error
 }
 
-func isAttentionJumpKey(stroke string) bool {
-	return stroke == "alt+shift+i" || stroke == "alt+shift+I" || stroke == "alt+I"
+func attentionJumpScope(stroke string) attentionScope {
+	switch stroke {
+	case "alt+i":
+		return localAttention
+	case "ctrl+alt+shift+i", "ctrl+alt+shift+I", "ctrl+alt+I":
+		return globalAttention
+	default:
+		return noAttentionJump
+	}
 }
 
-func (m model) jumpToAttention() tea.Cmd {
+func (m model) attentionRoot() string {
+	if m.repoRoot != "" {
+		return m.repoRoot
+	}
+	return m.launchCWD
+}
+
+func (m model) attentionCandidate(uid string, scope attentionScope) bool {
+	return uid != m.chat.huddle.UID && (scope == globalAttention || m.localHuddleAttention[uid])
+}
+
+func (m model) jumpToAttention(scope attentionScope) tea.Cmd {
 	c := m.chat
-	if c.attentionJump != nil || !slices.ContainsFunc(m.attentionQueue, func(uid string) bool { return uid != c.huddle.UID }) {
+	if c.attentionJump != nil || !slices.ContainsFunc(m.attentionQueue, func(uid string) bool {
+		return m.attentionCandidate(uid, scope)
+	}) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	request := &attentionJumpRequest{cancel}
+	request := &attentionJumpRequest{cancel: cancel, scope: scope}
 	c.attentionJump = request
 	client := m.client
+	options := pwkapi.ListHuddlesOptions{TopLevel: true}
+	if scope == globalAttention {
+		options = pwkapi.ListHuddlesOptions{Archived: pwkapi.ArchivedAll}
+	}
 	return func() tea.Msg {
 		defer cancel()
-		// The status poll has only IDs. Use fresh metadata so a reply already
-		// read since the last poll doesn't take us back to that huddle.
-		items, err := fetchHuddleList(ctx, client, pwkapi.ListHuddlesOptions{Archived: pwkapi.ArchivedAll})
+		// Recheck unread state in case the reply was seen after the status update.
+		items, err := fetchHuddleList(ctx, client, options)
 		return attentionJumpLoaded{request, items, err}
 	}
 }
@@ -140,10 +177,15 @@ func (m model) finishAttentionJump(msg attentionJumpLoaded) (tea.Model, tea.Cmd)
 		return m, nil
 	}
 	unseen := make(map[string]huddle)
+	scope := msg.request.scope
 	for _, item := range msg.items {
-		if item.NeedsAttention && item.UID != c.huddle.UID {
-			unseen[item.UID] = item
+		if !item.NeedsAttention || !m.attentionCandidate(item.UID, scope) {
+			continue
 		}
+		if scope == localAttention && (item.Archived || item.ParentUID != "" || !huddleInRepo(item, m.attentionRoot())) {
+			continue
+		}
+		unseen[item.UID] = item
 	}
 	for _, uid := range m.attentionQueue {
 		if item, ok := unseen[uid]; ok {

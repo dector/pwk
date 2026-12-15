@@ -37,13 +37,13 @@ func (c *chatScreen) scrollBy(lines int) {
 func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := m.chat
 	stroke := key.Keystroke()
-	attentionKey := isAttentionJumpKey(stroke)
-	if !attentionKey {
+	attention := attentionJumpScope(stroke)
+	if c.attentionJump != nil && c.attentionJump.scope != attention {
 		c.cancelAttentionJump()
 	}
 	if c.recentDialog != nil {
-		if attentionKey && !key.IsRepeat {
-			return m, m.jumpToAttention()
+		if attention != noAttentionJump && !key.IsRepeat {
+			return m, m.jumpToAttention(attention)
 		}
 		return m.updateRecentHuddles(key)
 	}
@@ -106,12 +106,12 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.handleShortcutKey(key) {
 		return m, nil
 	}
-	if stroke == "alt+i" || attentionKey {
+	if stroke == recentHuddleKey || attention != noAttentionJump {
 		if key.IsRepeat {
 			return m, nil
 		}
-		if attentionKey {
-			return m, m.jumpToAttention()
+		if attention != noAttentionJump {
+			return m, m.jumpToAttention(attention)
 		}
 		c.recentDialog = &recentHuddleDialog{}
 		return m, nil

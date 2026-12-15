@@ -35,79 +35,80 @@ type huddlesLoaded struct {
 }
 
 type model struct {
-	config              userConfig
-	serverURL           string
-	client              *pwkapi.Client
-	huddles             []huddle
-	subHuddleTrail      []subHuddleScope
-	historyCandidates   []huddle // After repo/headless filtering, before attention and drafts.
-	historyLoadRequest  uint64
-	draftHistoryCancel  context.CancelFunc
-	showArchived        bool
-	showCompleted       bool
-	showActiveOnly      bool
-	draftsOnly          bool
-	includeDraftOnly    bool
-	showHeadless        bool
-	headlessOnly        bool
-	repoRoot            string
-	launchDir           string
-	localProjectName    string
-	showAllRepos        bool
-	noRepoNotice        bool
-	viewPrefix          bool
-	historyDirty        bool
-	historyMotto        string
-	historyNotice       string
-	loading             bool
-	err                 error
-	terminalSize        tea.WindowSizeMsg
-	width               int // Layout dimensions; may be smaller than terminalSize.
-	height              int
-	offset              int
-	form                *createForm
-	rename              *renameDialog
-	selected            int
-	selectUID           string
-	chat                *chatScreen
-	recentHuddles       []string
-	attentionQueue      []string
-	gitloom             *gitloomView
-	gitloomNotice       string
-	blackout            blackoutState
-	terminalBlurred     bool
-	kittyLogo           bool
-	kittyLogoReady      bool
-	kittyMainLogoReady  bool
-	kittyLogoTries      uint8
-	kittyLogoEpoch      uint64
-	kittyLogoFailed     bool
-	fantailEnabled      bool
-	vimModeEnabled      bool
-	editorDisabled      bool
-	fantail             fantail.Animation
-	drafts              map[string]*chatScreen
-	draftStore          draftStore
-	draftWrites         draftWrites
-	savedDrafts         map[string]string
-	draftRecovery       bool
-	generation          uint64
-	menuUID             string
-	generalMenu         bool
-	menuLevel           historyMenuLevel
-	menuIndex           int
-	archiving           bool
-	settingHeadless     bool
-	preview             historySelection
-	previewWatch        *previewWatchSelection
-	git                 gitStatsSelection
-	workingHuddles      map[string]bool
-	failedHuddles       map[string]bool
-	queuedPrompts       map[string]int
-	statusDisconnected  bool
-	historyActivityView *pwkapi.HuddleActivity
-	historyAttention    map[string]bool
-	repoHuddleUpdates   map[string]bool
+	config               userConfig
+	serverURL            string
+	client               *pwkapi.Client
+	huddles              []huddle
+	subHuddleTrail       []subHuddleScope
+	historyCandidates    []huddle // After repo/headless filtering, before attention and drafts.
+	historyLoadRequest   uint64
+	draftHistoryCancel   context.CancelFunc
+	showArchived         bool
+	showCompleted        bool
+	showActiveOnly       bool
+	draftsOnly           bool
+	includeDraftOnly     bool
+	showHeadless         bool
+	headlessOnly         bool
+	repoRoot             string
+	launchCWD            string
+	launchDir            string
+	localProjectName     string
+	showAllRepos         bool
+	noRepoNotice         bool
+	viewPrefix           bool
+	historyDirty         bool
+	historyMotto         string
+	historyNotice        string
+	loading              bool
+	err                  error
+	terminalSize         tea.WindowSizeMsg
+	width                int // Layout dimensions; may be smaller than terminalSize.
+	height               int
+	offset               int
+	form                 *createForm
+	rename               *renameDialog
+	selected             int
+	selectUID            string
+	chat                 *chatScreen
+	recentHuddles        []string
+	attentionQueue       []string
+	gitloom              *gitloomView
+	gitloomNotice        string
+	blackout             blackoutState
+	terminalBlurred      bool
+	kittyLogo            bool
+	kittyLogoReady       bool
+	kittyMainLogoReady   bool
+	kittyLogoTries       uint8
+	kittyLogoEpoch       uint64
+	kittyLogoFailed      bool
+	fantailEnabled       bool
+	vimModeEnabled       bool
+	editorDisabled       bool
+	fantail              fantail.Animation
+	drafts               map[string]*chatScreen
+	draftStore           draftStore
+	draftWrites          draftWrites
+	savedDrafts          map[string]string
+	draftRecovery        bool
+	generation           uint64
+	menuUID              string
+	generalMenu          bool
+	menuLevel            historyMenuLevel
+	menuIndex            int
+	archiving            bool
+	settingHeadless      bool
+	preview              historySelection
+	previewWatch         *previewWatchSelection
+	git                  gitStatsSelection
+	workingHuddles       map[string]bool
+	failedHuddles        map[string]bool
+	queuedPrompts        map[string]int
+	statusDisconnected   bool
+	historyActivityView  *pwkapi.HuddleActivity
+	historyAttention     map[string]bool
+	localHuddleAttention map[string]bool
 
 	focusView              bool
 	sidebarWidthPreference int
@@ -279,6 +280,7 @@ features:
 		serverURL:        serverURL,
 		historyMotto:     pickStartupMotto(),
 		repoRoot:         repoRoot,
+		launchCWD:        cwd,
 		launchDir:        plain(homeRelativePath(cwd)),
 		localProjectName: localProjectName(cwd, repoRoot),
 		client:           client,

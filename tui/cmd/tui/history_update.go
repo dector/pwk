@@ -42,13 +42,11 @@ func (m *model) applyHuddleActivity(activity *pwkapi.HuddleActivity) tea.Cmd {
 	m.workingHuddles, m.failedHuddles = statusIDs(activity.Working), statusIDs(activity.Failed)
 	m.historyAttention = statusIDs(activity.Attention)
 	m.updateAttentionQueue(m.historyAttention)
-	m.repoHuddleUpdates = nil
+	m.localHuddleAttention = make(map[string]bool)
 	for uid, cwd := range activity.RepoUpdates {
-		if directoryInRepo(cwd, m.repoRoot) {
-			if m.repoHuddleUpdates == nil {
-				m.repoHuddleUpdates = make(map[string]bool)
-			}
-			m.repoHuddleUpdates[uid] = true
+		// RepoUpdates also includes failed runs with no unread reply.
+		if m.historyAttention[uid] && directoryInRepo(cwd, m.attentionRoot()) {
+			m.localHuddleAttention[uid] = true
 		}
 	}
 	if c := m.chat; c != nil {

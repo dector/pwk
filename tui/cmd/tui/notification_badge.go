@@ -22,11 +22,11 @@ var notificationBadgeShakeOffsets = [...]int{0, -1, 1}
 
 func (m model) notificationBadgeCount() int {
 	c := m.chat
-	if len(m.repoHuddleUpdates) == 0 || c == nil || !huddleInRepo(c.huddle, m.repoRoot) {
+	if c == nil || m.statusDisconnected {
 		return 0
 	}
-	count := len(m.repoHuddleUpdates)
-	if m.repoHuddleUpdates[c.huddle.UID] {
+	count := len(m.localHuddleAttention)
+	if m.localHuddleAttention[c.huddle.UID] {
 		count--
 	}
 	return count
