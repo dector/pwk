@@ -335,12 +335,12 @@ func composerModelParts(config *huddleConfig) (model, name, reasoning string) {
 	if config == nil {
 		return
 	}
-	model = strings.TrimSpace(plain(config.Model))
+	model = strings.TrimPrefix(strings.TrimSpace(plain(config.Model)), "pwk/")
 	if model == "" {
 		return
 	}
 	name = model
-	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" && !strings.HasPrefix(model, provider+"/") {
+	if provider := strings.TrimSpace(plain(config.Provider)); provider != "" && provider != "pwk" && !strings.HasPrefix(model, provider+"/") {
 		name = provider + "/" + model
 	}
 	if level := strings.TrimSpace(plain(config.ThinkingLevel)); level != "" {
