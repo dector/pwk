@@ -31,12 +31,11 @@ func (m model) chatBodyView() tea.View {
 	fullPanel := !c.timeline && (c.showInfo || c.showHelp || c.showTools)
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
-	sidebarWidth := m.sidebarWidth()
-	footer, perch := m.chatSidebarFooter(room, composer, sidebarVisible)
+	layout := m.chatSidebarLayout(room, composer, sidebarVisible)
 	var sidebar []string
 	if sidebarVisible {
-		mainWidth -= sidebarWidth + huddleSidebarGap
-		sidebar = m.sidebarRows(s, footer, room)
+		mainWidth -= layout.width + huddleSidebarGap
+		sidebar = m.sidebarRows(s, layout, room)
 	}
 
 	var lines []string
@@ -122,7 +121,7 @@ func (m model) chatBodyView() tea.View {
 				if s.styled && strings.IndexByte(line, ansi.ESC) >= 0 && !strings.HasSuffix(line, ansi.ResetStyle) {
 					line += ansi.ResetStyle
 				}
-				line += strings.Repeat(" ", padding) + ansi.Truncate(sidebarLine, sidebarWidth, "…")
+				line += strings.Repeat(" ", padding) + ansi.Truncate(sidebarLine, layout.width, "…")
 			}
 		}
 		s.line(line)
@@ -131,7 +130,7 @@ func (m model) chatBodyView() tea.View {
 		s.line(c.startHint.startHint(s.width, s.styled))
 	}
 	if composer.statusRow {
-		s.line(m.chatStatusLine(s, perch, sidebarVisible))
+		s.line(m.chatStatusLine(s, layout))
 	}
 	var cursor *tea.Cursor
 	if c.timeline {
@@ -157,10 +156,10 @@ func (m model) chatBodyView() tea.View {
 		}
 		composer.toneBadge = " " + toneBadge + " "
 		var usageLabel string
-		if footer.usage == "" {
+		if layout.usage == "" {
 			usageLabel = c.sessionUsageLabel()
 		}
-		cursor = s.composer(composer, c.huddle.Config, c.visibleContextUsage(), usageLabel, footer.model != "", m.terminalBlurred)
+		cursor = s.composer(composer, c.huddle.Config, c.visibleContextUsage(), usageLabel, layout.model != "", m.terminalBlurred)
 	}
 	if !c.timeline && composer.actionFeedback {
 		if c.showSteerWarning() {
@@ -170,8 +169,8 @@ func (m model) chatBodyView() tea.View {
 		}
 	}
 	view := s.view()
-	if perch {
-		view.Content = m.perchFantail(view.Content, composer, sidebarVisible)
+	if layout.perch {
+		view.Content = m.perchFantail(view.Content, composer, layout.width)
 	}
 	return m.finishChatView(s, view, cursor)
 }
@@ -292,7 +291,7 @@ func wrapChatText(text string, width int) []string {
 	return rows
 }
 
-func (m model) chatStatusLine(s *screen, perch, sidebarVisible bool) string {
+func (m model) chatStatusLine(s *screen, layout sidebarLayout) string {
 	c := m.chat
 	status, notice := m.footerLines()
 	status = strings.TrimSpace(plain(status))
@@ -319,8 +318,8 @@ func (m model) chatStatusLine(s *screen, perch, sidebarVisible bool) string {
 	if line == "" && m.width < sidebarMinimumWidth && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
 		return c.git.stats.compactRow(m.width).render(s)
 	}
-	if perch {
-		return ansi.Truncate(line, m.fantailLeft(sidebarVisible), "…")
+	if layout.perch {
+		return ansi.Truncate(line, m.fantailLeft(layout.width), "…")
 	}
 	return line
 }

@@ -20,17 +20,16 @@ func (m model) fantailFits(composer composerViewport) bool {
 		!c.showInfo && !c.showHelp && !c.showTools
 }
 
-func (m model) perchFantail(content string, composer composerViewport, sidebarVisible bool) string {
+func (m model) perchFantail(content string, composer composerViewport, sidebarWidth int) string {
 	top := composer.y - fantail.Rows
-	return m.fantail.Perch(content, m.width, top, m.fantailLeft(sidebarVisible), m.fantailViewState())
+	return m.fantail.Perch(content, m.width, top, m.fantailLeft(sidebarWidth), m.fantailViewState())
 }
 
-func (m model) fantailLeft(sidebarVisible bool) int {
-	if !sidebarVisible {
+func (m model) fantailLeft(sidebarWidth int) int {
+	if sidebarWidth == 0 {
 		return m.width - fantail.Width
 	}
-	width := m.sidebarWidth()
-	return m.width - width + 2*width/3 - fantail.Width/2
+	return m.width - sidebarWidth + 2*sidebarWidth/3 - fantail.Width/2
 }
 
 func (m model) fantailViewState() fantail.ViewState {
@@ -56,8 +55,7 @@ func (m *model) syncFantail(previousChat *chatScreen, wasBusy bool) tea.Cmd {
 		Tools:       fantailTools(c.state, true),
 		CanPerch: func() bool {
 			room, composer := m.chatLayout()
-			_, perch := m.chatSidebarFooter(room, composer, m.sidebarVisible(room))
-			return perch
+			return m.chatSidebarLayout(room, composer, m.sidebarVisible(room)).perch
 		},
 	})
 	c.fantailHatch = hatch

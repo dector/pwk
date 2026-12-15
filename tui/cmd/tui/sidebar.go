@@ -25,6 +25,7 @@ const (
 	sidebarMenuButton    = "[Menu]"
 	sidebarDialogOK      = "[OK]"
 	sidebarDialogWidth   = 12
+	sidebarLabelWidth    = 1 + len("Context") // Shared metadata label column, including its separator.
 )
 
 // First to hide when space runs out, independent of display order.
@@ -42,6 +43,13 @@ type sidebarFooter struct {
 	hasGit                                bool
 	model, usage, counts                  string
 	title                                 []string
+}
+
+type sidebarLayout struct {
+	sidebarFooter
+	width int
+	perch bool
+	now   time.Time
 }
 
 var sidebarTitleStyle = ansi.NewStyle(1).
@@ -155,17 +163,24 @@ func (c *chatScreen) sidebarFooter(room, width int, showModel bool) sidebarFoote
 	return f
 }
 
-func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVisible bool) (sidebarFooter, bool) {
+func (m model) chatSidebarLayout(room int, composer composerViewport, visible bool) sidebarLayout {
 	perch := m.fantailEnabled && terminalStylesEnabled() && m.fantailFits(composer)
-	if !sidebarVisible {
-		return sidebarFooter{}, perch
+	if !visible {
+		return sidebarLayout{perch: perch}
 	}
 	c := m.chat
 	_, name, reasoning := composerModelParts(c.huddle.Config)
 	modelFits := composer.boxed && !c.timeline && !c.composerListOpen() && ansi.StringWidth(name+reasoning) <= composerModelWidth(m.width)
-	footer := c.sidebarFooter(room, m.sidebarWidth(), !modelFits || name == "")
-	limitRows := len(m.chat.visibleRateLimits(time.Now()))
-	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - len(m.chat.sidebarMetadataFields()) - limitRows
+	now := time.Now()
+	limitRows := len(c.visibleRateLimits(now))
+	return m.fitSidebar(now, func(width int) (sidebarFooter, bool) {
+		footer := c.sidebarFooter(room, width, !modelFits || name == "")
+		return c.shiftSidebarFooter(footer, room, composer, limitRows, perch)
+	})
+}
+
+func (c *chatScreen) shiftSidebarFooter(footer sidebarFooter, room int, composer composerViewport, limitRows int, perch bool) (sidebarFooter, bool) {
+	available := footer.buttonRow - len(footer.title) - sidebarTitleGap - len(c.sidebarMetadataFields()) - limitRows
 	shift := 0
 	if perch {
 		// Clear enough room for the fantail below the footer.
@@ -184,15 +199,22 @@ func (m model) chatSidebarFooter(room int, composer composerViewport, sidebarVis
 	return footer, perch
 }
 
-func (m model) sidebarRows(s *screen, footer sidebarFooter, room int) []string {
-	c := m.chat
-	width := m.sidebarWidth()
-	valueWidth := width - 1 - len("Context") // Longest metadata label.
-	metadataTop := len(footer.title) + sidebarTitleGap
-	metadataRoom := max(0, footer.buttonRow-metadataTop)
-	limits := c.sidebarRateLimitRows(s, time.Now(), valueWidth)
+func (c *chatScreen) sidebarMetadataRows(s *screen, layout sidebarLayout, maxBarWidth int) []string {
+	valueWidth := layout.width - sidebarLabelWidth
+	metadataRoom := max(0, layout.buttonRow-len(layout.title)-sidebarTitleGap)
+	if metadataRoom == 0 {
+		return nil
+	}
+	limits := c.sidebarRateLimitRows(s, layout.now, valueWidth, maxBarWidth)
 	limits = limits[:min(metadataRoom, len(limits))]
-	metadata := c.huddleSidebar(s, limits, metadataRoom-len(limits), valueWidth)
+	return c.huddleSidebar(s, limits, metadataRoom-len(limits), valueWidth)
+}
+
+func (m model) sidebarRows(s *screen, layout sidebarLayout, room int) []string {
+	c := m.chat
+	footer, width := layout.sidebarFooter, layout.width
+	metadataTop := len(footer.title) + sidebarTitleGap
+	metadata := c.sidebarMetadataRows(s, layout, sidebarRateLimitMaxBarWidth)
 	var git [sidebarGitHeight]string
 	if footer.hasGit {
 		git = c.git.stats.sidebarRows(s, width)
@@ -235,22 +257,22 @@ func (m model) sidebarExclusive() bool {
 	return !m.chat.timeline && m.width < sidebarMinimumWidth && m.chat.sidebarFocused
 }
 
-func (m model) exclusiveSidebarLayout() (room, left, clip int) {
+func (m model) exclusiveSidebarLayout() (layout sidebarLayout, room, left, clip int) {
 	// Leave the last row for the shortcut back to chat.
 	room = max(0, m.height-1)
-	width := m.sidebarWidth()
-	left = max(0, (m.width-width)/2)
-	clip = max(0, (width-m.width)/2)
+	layout = m.fitSidebar(time.Now(), func(width int) (sidebarFooter, bool) {
+		return m.chat.sidebarFooter(room, width, true), false
+	})
+	left = max(0, (m.width-layout.width)/2)
+	clip = max(0, (layout.width-m.width)/2)
 	return
 }
 
 func (m model) renderExclusiveSidebar(s *screen) tea.View {
-	room, left, clip := m.exclusiveSidebarLayout()
-	width := m.sidebarWidth()
-	footer := m.chat.sidebarFooter(room, width, true)
-	for row, line := range m.sidebarRows(s, footer, room) {
-		if s.width < width {
-			if row < len(footer.title) || row == footer.buttonRow {
+	layout, room, left, clip := m.exclusiveSidebarLayout()
+	for row, line := range m.sidebarRows(s, layout, room) {
+		if s.width < layout.width {
+			if row < len(layout.title) || row == layout.buttonRow {
 				line = ansi.TruncateLeft(line, clip, "")
 			} else {
 				// Keep the labels of right-aligned rows on very narrow screens.
@@ -330,11 +352,56 @@ func (m model) maxSidebarWidth() int {
 }
 
 func (m model) sidebarWidth() int {
+	if m.sidebarExclusive() {
+		layout, _, _, _ := m.exclusiveSidebarLayout()
+		return layout.width
+	}
+	room, composer := m.chatLayout()
+	return m.chatSidebarLayout(room, composer, true).width
+}
+
+func (m model) fitSidebar(now time.Time, footerAt func(int) (sidebarFooter, bool)) sidebarLayout {
 	width := m.sidebarWidthPreference
-	if width == 0 {
+	if width != 0 {
+		width = min(width, m.maxSidebarWidth())
+	} else {
 		width = huddleSidebarWidth
 	}
-	return min(width, m.maxSidebarWidth())
+	// Lay out the visible rows at the cap first, then remove unused width.
+	footer, perch := footerAt(width)
+	layout := sidebarLayout{sidebarFooter: footer, width: width, perch: perch, now: now}
+	if m.sidebarWidthPreference == 0 {
+		if contentWidth := m.chat.sidebarContentWidth(layout); contentWidth < width {
+			layout.width = contentWidth
+			layout.sidebarFooter, layout.perch = footerAt(contentWidth)
+		}
+	}
+	return layout
+}
+
+func (c *chatScreen) sidebarContentWidth(layout sidebarLayout) int {
+	s := &screen{width: layout.width}
+	width := max(sidebarMinPanelWidth, ansi.StringWidth(layout.model), ansi.StringWidth(layout.usage), ansi.StringWidth(layout.counts))
+	for i, line := range layout.title {
+		lineWidth := ansi.StringWidth(line)
+		if i == 0 {
+			// The indicator overlays the right edge of the centered title band.
+			overlap := max(0, ansi.StringWidth(c.sidebarDraftIndicator(s))-sidebarTitleRight)
+			lineWidth += max(0, 2*overlap-1)
+		}
+		width = max(width, lineWidth+sidebarTitleLeft+sidebarTitleRight)
+	}
+	// Count the timed usage bar as one cell, but keep the shared label column.
+	for _, row := range c.sidebarMetadataRows(s, layout, 1) {
+		indent := len(row) - len(strings.TrimLeft(row, " "))
+		width = max(width, layout.width-indent)
+	}
+	if layout.hasGit {
+		for _, row := range c.git.stats.sidebarRows(s, layout.width) {
+			width = max(width, ansi.StringWidth(strings.TrimLeft(row, " ")))
+		}
+	}
+	return min(width, layout.width)
 }
 
 func (m model) sidebarDialogPosition() (x, y int) {

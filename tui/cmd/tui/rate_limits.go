@@ -13,6 +13,8 @@ import (
 
 type rateLimitWindow = pwkapi.RateLimitWindow
 
+const sidebarRateLimitMaxBarWidth = 10
+
 func (c *chatScreen) visibleRateLimits(now time.Time) []rateLimitWindow {
 	if c == nil || !c.ready || c.huddle.Config == nil || c.state.RateLimits == nil || c.state.RateLimits.Model != c.huddle.Config.Model {
 		return nil
@@ -56,7 +58,7 @@ func rateLimitCountdown(remaining time.Duration) string {
 	}
 }
 
-func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time, valueWidth int) []string {
+func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time, valueWidth, maxBarWidth int) []string {
 	windows := c.visibleRateLimits(now)
 	countdowns := make([]string, len(windows))
 	var countdownWidth int
@@ -78,7 +80,7 @@ func (c *chatScreen) sidebarRateLimitRows(s *screen, now time.Time, valueWidth i
 	if countdownWidth > 0 {
 		barRoom -= 1 + countdownWidth
 	}
-	barWidth := clamp(barRoom-1, 0, 10)
+	barWidth := clamp(barRoom-1, 0, maxBarWidth)
 	var rows []string
 	for i, window := range windows {
 		value := fillStyle.Styled(fmt.Sprintf("%3.0f%%", window.UsedPercent))

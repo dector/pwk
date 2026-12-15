@@ -88,20 +88,21 @@ func (m model) clickSidebar(msg tea.MouseClickMsg) {
 		}
 		return
 	}
-	width := m.sidebarWidth()
 	if m.sidebarExclusive() {
-		room, left, clip := m.exclusiveSidebarLayout()
-		x := left + (width-len(sidebarMenuButton))/2 - clip
-		if msg.Y >= 0 && msg.Y == c.sidebarFooter(room, width, true).buttonRow && msg.X >= x && msg.X < x+len(sidebarMenuButton) {
+		layout, _, left, clip := m.exclusiveSidebarLayout()
+		x := left + (layout.width-len(sidebarMenuButton))/2 - clip
+		if msg.Y >= 0 && msg.Y == layout.buttonRow && msg.X >= x && msg.X < x+len(sidebarMenuButton) {
 			c.openChatPalette()
 		}
 		return
 	}
 	room, composer := m.chatLayout()
-	sidebarVisible := m.sidebarVisible(room)
-	footer, _ := m.chatSidebarFooter(room, composer, sidebarVisible)
-	x := m.width - width + (width-len(sidebarButton))/2
-	if sidebarVisible && msg.Y == footer.buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
+	if !m.sidebarVisible(room) {
+		return
+	}
+	layout := m.chatSidebarLayout(room, composer, true)
+	x := m.width - layout.width + (layout.width-len(sidebarButton))/2
+	if msg.Y == layout.buttonRow && msg.X >= x && msg.X < x+len(sidebarButton) {
 		c.sidebarDialog = true
 	}
 }

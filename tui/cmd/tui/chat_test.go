@@ -253,7 +253,7 @@ func TestUserMessageTranscriptBackground(t *testing.T) {
 		if !strings.Contains(left, "38;2;184;184;184") {
 			t.Fatalf("expected muted gray text on the user message: %q", line)
 		}
-		if !reset || ansi.StringWidth(left) != 43 || strings.Contains(right, background) {
+		if !reset || ansi.StringWidth(left) != 53 || strings.Contains(right, background) {
 			t.Fatalf("expected a full-width highlight ending before the sidebar: %q", line)
 		}
 		text := ansi.Strip(left)
@@ -262,7 +262,7 @@ func TestUserMessageTranscriptBackground(t *testing.T) {
 		}
 		rows = append(rows, strings.TrimSpace(text))
 	}
-	want := "\n[1] " + strings.Repeat("界", 18) + "\n↪ 界界界\n\nhello\n"
+	want := "\n[1] " + strings.Repeat("界", 21) + "\n\nhello\n"
 	if strings.Join(rows, "\n") != want || strings.Contains(view, "\x1b[31mhello") {
 		t.Fatalf("unexpected highlighted rows: %q", rows)
 	}
@@ -399,9 +399,10 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 		if strings.Contains(view, "│") {
 			t.Errorf("at %d columns: sidebar should not have a divider", width)
 		}
+		const sidebarWidth = 25 // The context row is the widest.
 		var sidebar []string
 		for _, line := range strings.Split(view, "\n") {
-			sidebar = append(sidebar, ansi.TruncateLeft(line, width-huddleSidebarWidth, ""))
+			sidebar = append(sidebar, ansi.TruncateLeft(line, width-sidebarWidth, ""))
 			if ansi.StringWidth(line) > width {
 				t.Errorf("at %d columns: line exceeds terminal width: %q", width, line)
 			}
@@ -409,7 +410,7 @@ func TestHuddleSidebarResizesWithTranscript(t *testing.T) {
 		if label := " example/test-model · medium"; !strings.Contains(view, label+" ╼━╮") || strings.Count(view, label) != 1 {
 			t.Errorf("at %d columns: expected the model only in the input border:\n%s", width, view)
 		}
-		for _, want := range []string{"     ~24k / 128k (19%) Context", "            /workspace Cwd"} {
+		for _, want := range []string{"~24k / 128k (19%) Context", "       /workspace Cwd"} {
 			if !slices.Contains(sidebar, want) {
 				t.Errorf("at %d columns: missing or misaligned sidebar field %q", width, want)
 			}
