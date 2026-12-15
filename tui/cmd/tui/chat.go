@@ -28,6 +28,8 @@ const (
 type chatScreen struct {
 	huddle            huddle
 	motto             string
+	toolChangesOnSend bool
+	stagedTools       map[string]bool
 	toneSelection     chatTone // Local override until a direct send is acknowledged.
 	draft             string
 	draftErr          error

@@ -20,6 +20,7 @@ type command struct {
 	Config     *Config         `json:"config,omitempty"`
 	Content    string          `json:"content,omitempty"`
 	InputDraft *wireInputDraft `json:"inputDraft,omitempty"`
+	NextTools  *[]string       `json:"nextTools,omitempty"`
 	*pwkpolicy.ToneTransition
 	conversationIdentity
 	RequestID       string              `json:"requestId,omitempty"`

@@ -43,6 +43,7 @@ func RegisterChat(mux *http.ServeMux, store *Store, e Engine) *Chat {
 	if bootID, err := os.ReadFile("/proc/sys/kernel/random/boot_id"); err == nil {
 		h.bootID = strings.TrimSpace(string(bootID))
 	}
+	store.toolSubmitReceipt = policyOperations(e).ToolSubmitReceipt
 	h.titleCtx, h.cancelTitles = context.WithCancel(context.Background())
 	mux.HandleFunc("GET /huddles/{uid}/connect", h.connect)
 	return h
@@ -162,16 +163,21 @@ func (h *Chat) setActivity(uid string, preparing bool) {
 }
 
 type huddleFrame struct {
-	Type     string          `json:"type"`
-	Huddle   Huddle          `json:"huddle"`
-	Preset   string          `json:"preset,omitempty"`
-	Startup  *startupPreview `json:"startup,omitempty"`
-	Commands []helpCommand   `json:"commands,omitempty"`
+	Type              string          `json:"type"`
+	Huddle            Huddle          `json:"huddle"`
+	Preset            string          `json:"preset,omitempty"`
+	Startup           *startupPreview `json:"startup,omitempty"`
+	Commands          []helpCommand   `json:"commands,omitempty"`
+	ToolChangesOnSend bool            `json:"toolChangesOnSend,omitempty"`
 }
 
 func (h *Chat) configuredHuddle(ctx context.Context, uid string) (Huddle, error) {
 	s, err := h.store.Get(ctx, uid)
-	if err != nil || s.Config != nil {
+	if err != nil {
+		return s, err
+	}
+	if s.Config != nil {
+		err = h.store.resolveToolSend(ctx, uid, s.Config)
 		return s, err
 	}
 	config, err := h.engine.Preview(ctx, s.CWD)
@@ -365,6 +371,8 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		frame := huddleFrame{Type: "huddle", Huddle: huddle, Preset: previewPreset(huddle)}
 		if !peek {
 			frame.Commands = huddleCommands(huddle)
+			policy := policyOperations(h.engine)
+			frame.ToolChangesOnSend = policy.SubmitWithTools != nil && policy.ToolSubmitReceipt != nil
 		}
 		if huddle.Lifecycle == "created" {
 			frame.Startup = previewStartup(*huddle.Config)

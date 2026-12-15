@@ -2,6 +2,7 @@ package durable
 
 import (
 	"context"
+	"slices"
 
 	"github.com/dector/pwk/server/internal/pwkpolicy"
 )
@@ -9,7 +10,9 @@ import (
 // BindPolicy supplies typed wire operations to the PWK adapter.
 func BindPolicy(w *Worker) pwkpolicy.Operations[Config] {
 	return pwkpolicy.Operations[Config]{
-		SubmitWithTone: w.submitWithTone,
+		SubmitWithTone:    w.submitWithTone,
+		SubmitWithTools:   w.submitWithTools,
+		ToolSubmitReceipt: w.toolSubmitReceipt,
 		Queue: pwkpolicy.QueueOperations{
 			PromptQueue:     w.enqueuePrompt,
 			QueuePreviews:   w.queuePreviews,
@@ -31,6 +34,38 @@ func (w *Worker) submitWithTone(ctx context.Context, id string, config Config, r
 	}
 	r, err := w.call(ctx, p, command{Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content, ToneTransition: &tone})
 	return pwkpolicy.SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, err
+}
+
+func (w *Worker) submitWithTools(ctx context.Context, id string, config Config, requestID, content string, tools []string, tone *pwkpolicy.ToneTransition) (pwkpolicy.SubmissionReceipt, error) {
+	p, _, err := w.activate(ctx, id, config)
+	if err != nil {
+		return pwkpolicy.SubmissionReceipt{}, err
+	}
+	tools = append([]string{}, tools...)
+	r, err := w.call(ctx, p, command{
+		Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content,
+		NextTools: &tools, ToneTransition: tone,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			// The admission may have committed; recover from the durable receipt.
+			w.fail(p, err)
+		}
+		return pwkpolicy.SubmissionReceipt{}, err
+	}
+	w.mu.Lock()
+	if w.process == p && p.active[id] != nil {
+		p.active[id].config.Tools = slices.Clone(tools)
+	}
+	w.mu.Unlock()
+	return pwkpolicy.SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, nil
+}
+
+func (w *Worker) toolSubmitReceipt(ctx context.Context, id, workspaceKey, requestID string) (string, error) {
+	r, err := w.readHistoryProjection(ctx, command{
+		Method: "tool_submit_receipt", HuddleID: id, WorkspaceKey: workspaceKey, RequestID: requestID,
+	})
+	return r.SubmissionID, err
 }
 
 // PWKState returns the PWK metadata published with this state revision.

@@ -18,10 +18,20 @@ func isMenuKey(key tea.KeyPressMsg) bool {
 	return key.String() == menuKey || key.Keystroke() == "alt+m"
 }
 
+type menuToggle uint8
+
+const (
+	menuToggleNone menuToggle = iota
+	menuToggleOff
+	menuToggleOn
+)
+
 type menuItem struct {
 	label, hotkey, group string
 	opensMenu, italic    bool
 	disabled             bool
+	toggle               menuToggle
+	toggleChange         string
 }
 
 type menuSearch struct {
@@ -250,6 +260,19 @@ func (v menuView) render(s *screen, height int, background string) string {
 			}
 			if item.disabled {
 				label = dim.Styled(label)
+			}
+			switch item.toggle {
+			case menuToggleOff:
+				right = muted.Styled("●─")
+			case menuToggleOn:
+				if item.disabled {
+					right = muted.Styled("─●")
+				} else {
+					right = s.paint("─●", ansi.AttrBrightGreenForegroundColor)
+				}
+			}
+			if item.toggleChange != "" {
+				right = s.paint(item.toggleChange, ansi.AttrBrightYellowForegroundColor) + " " + right
 			}
 			row(label, right, active)
 		}

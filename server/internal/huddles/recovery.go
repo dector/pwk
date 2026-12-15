@@ -40,5 +40,14 @@ func (s *Store) projectRecoveryConfig(ctx context.Context, workspaceKey, uid str
 	if config.WorkspaceKey() != workspaceKey {
 		return durable.Config{}, errors.New("recovery config belongs to a different project")
 	}
+	// Read the pending receipt before the worker resumes a recovered run. The
+	// chat path settles the journal under the huddle lock.
+	pending, committed, err := s.lookupToolSend(ctx, uid, config.WorkspaceKey())
+	if err != nil {
+		return durable.Config{}, err
+	}
+	if committed {
+		config.Tools = pending.tools
+	}
 	return config, nil
 }

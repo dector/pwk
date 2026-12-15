@@ -70,6 +70,7 @@ func (c *chatScreen) disconnect() {
 	c.workers = nil
 	c.startup = nil
 	c.commands = nil
+	c.toolChangesOnSend = false
 	c.seenReplyID = 0
 	c.animationFrame, c.animationPending = 0, false
 	c.interruptUntil, c.interruptNoticeUntil = time.Time{}, time.Time{}
@@ -220,6 +221,8 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.historyDirty = m.historyDirty || c.huddle.Completed != e.Huddle.Completed
 			cwdChanged := c.huddle.CWD != e.Huddle.CWD
 			c.huddle, c.startup, c.commands = huddle{wireHuddle: e.Huddle}, e.Startup, e.Commands
+			c.toolChangesOnSend = e.ToolChangesOnSend
+			c.pruneStagedTools()
 			if cwdChanged {
 				c.git.stop()
 				gitRefresh = m.loadSidebarGit()
@@ -377,10 +380,15 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 		return interruptTimer
 	}
 
-	if c.pending.Tone != "" && e.Tone != "" {
-		// The worker commits the tone with the prompt, before acknowledging it.
-		c.state.Tone = e.Tone
-		if c.toneSelection == c.pending.Tone {
+	if len(c.pending.ToolChanges) > 0 {
+		c.stagedTools = nil
+	}
+	if c.pending.Tone != "" {
+		// A recovered receipt may not carry a tone; the state already reflects it.
+		if e.Tone != "" {
+			c.state.Tone = e.Tone
+		}
+		if c.toneSelection == c.pending.Tone && (e.Tone != "" || c.state.Tone == c.pending.Tone) {
 			c.toneSelection = ""
 		}
 	}

@@ -430,6 +430,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	}
 	if key == "alt+r" {
 		if c.pending != nil {
+			if len(c.pending.ToolChanges) > 0 && !c.toolChangesOnSend {
+				c.notice = "Server does not support tool changes on send. Draft kept."
+				return nil
+			}
 			// Replays are safe even while running: the server deduplicates requestId.
 			c.notice = "Retrying original request…"
 			return writeSocket(c, *c.pending)
@@ -542,6 +546,11 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		startsHuddle: c.huddle.Lifecycle == "created" && (kind == "start" || kind == "submit" && !strings.HasPrefix(text, "/")),
 	}
 	if kind == "submit" && !strings.HasPrefix(text, "/") {
+		cmd.ToolChanges = c.stagedToolDiff()
+		if len(cmd.ToolChanges) > 0 && !c.toolChangesOnSend {
+			c.notice = "Server does not support tool changes on send. Draft kept."
+			return nil
+		}
 		cmd.Tone = c.toneSelection
 		if cmd.Tone != "" && c.state.Tone == "" {
 			c.notice = "Server does not support chat modes; switch back or update the server. Draft kept."

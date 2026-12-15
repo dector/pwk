@@ -14,7 +14,7 @@ import { PromptQueue, readQueueCounts } from "../prompt-queue.ts";
 import { defaultModelConfig, discoverWorkerProvider, ModelUnavailableError, ProviderConfigurationError } from "../provider.ts";
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "../protocol.ts";
 import { runFailureText, snapshot } from "../state.ts";
-import { readTone, submitWithTone } from "../tone.ts";
+import { readTone, submitDirectInput } from "../tone.ts";
 import { codemode } from "./codemode.js";
 import { discoverActivationStages } from "./pwk-recovery.js";
 import { bindHuddle, boundConversationId, planPwkActivation, readPwkHistory, readWorkspace, rejectConflict } from "./pwk-storage.js";
@@ -87,6 +87,28 @@ async function submitHandoff(huddle, { requestId, content }) {
     }, context);
   } catch (error) {
     if (grant && huddle.handoff === grant) huddle.handoff = undefined;
+    throw error;
+  }
+}
+
+async function submitWithTools(huddle, { requestId, content, tone, toneInstruction, nextTools }) {
+  const { root, config: old, webTools: previousWebTools } = huddle;
+  const config = { ...old, tools: nextTools };
+  const refreshWebTools = nextTools.some(name => isWebTool(name) && !old.tools.includes(name));
+  const webTools = refreshWebTools ? await discoverWebTools(config, huddle.toolsURL) : previousWebTools;
+  try {
+    return await submitDirectInput(root, requestId, content, tone, toneInstruction, async tx => {
+      const live = await tx.doc(LiveDoc, root.id);
+      const inbox = await tx.doc(InboxDoc, root.id);
+      if (live.run || live.compactions?.length || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
+      await configure(tx, root.id, agentTools(huddle.workspace.workerTools, config, webTools));
+      // Set the matching tool routing before the commit wakes the model.
+      huddle.config = config;
+      huddle.webTools = webTools;
+    });
+  } catch (error) {
+    huddle.config = old;
+    huddle.webTools = previousWebTools;
     throw error;
   }
 }
@@ -490,6 +512,10 @@ async function execute(command) {
   if (method === "prepare") { await discover(id, config); return {}; }
   if (method === "activate") return activate(command);
   if (method === "queue_counts") return { queueCounts: await queueCounts(command.queueProjects) };
+  if (method === "tool_submit_receipt") {
+    const submission = await read(command, (storage, cid) => storage.submissionByRequest(cid, requestId, context));
+    return { submissionId: submission?.type === "input" ? String(submission.id) : "" };
+  }
   if (method === "history_preview") return { historyPreview: await read(command, historyPreviewWithMessagePresence, { hasMessages: false }) };
   const huddle = huddles.get(huddleKey(id, standalone));
   // Check under the command lane, before reading or admitting work. A durable
@@ -583,8 +609,13 @@ async function execute(command) {
     updateQueueAfterAdmission(huddle, method, replay);
     return { submissionId: String(submissionId) };
   }
+  if (command.nextTools !== undefined) {
+    const result = await submitWithTools(huddle, command);
+    updateQueueAfterAdmission(huddle, method);
+    return result;
+  }
   if (tone !== undefined) {
-    const result = await submitWithTone(huddle.root, requestId, content, tone, toneInstruction);
+    const result = await submitDirectInput(huddle.root, requestId, content, tone, toneInstruction);
     updateQueueAfterAdmission(huddle, method);
     return result;
   }
@@ -628,7 +659,7 @@ export function call(raw, complete) {
   if (command.method === "delegation_result") { complete({ ok: true }); return; }
 
   pending++;
-  const readsHistory = command.method === "history_preview" || command.method === "scan_entries" || command.method === "shared_transcript";
+  const readsHistory = command.method === "tool_submit_receipt" || command.method === "history_preview" || command.method === "scan_entries" || command.method === "shared_transcript";
   const route = command.standalone ? undefined : readsHistory ? command.workspaceKey : command.config && workspaceKey(command.config);
   const sharedLane = route && (readsHistory || command.method === "tool_result" || command.method === "activate" || command.method === "release" || command.method === "fork");
   inLane(lanes, command.method === "queue_counts" ? ":queue-counts" : huddleKey(command.huddleId, command.standalone), () => {

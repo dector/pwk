@@ -11,6 +11,8 @@ type chatAction struct {
 	label, hotkey, group string
 	modelName            string
 	italic               bool
+	toggle               menuToggle
+	toggleChange         string
 	submenu              *chatPaletteLevel
 	run                  func(*model) tea.Cmd
 	available            func(*chatScreen) bool // When set, the action requires an open chat.
@@ -43,6 +45,9 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 	}, submenu: &chatPaletteLevel{section: "Attach", items: []chatAction{
 		{label: "File", hotkey: "f", run: openFilePicker},
 	}}},
+	{label: "Tools", hotkey: "t", group: "INPUT", submenu: &chatToolActions, available: func(c *chatScreen) bool {
+		return c.huddle.Config != nil
+	}},
 	{label: "Drafts", hotkey: "d", group: "INPUT", available: func(c *chatScreen) bool {
 		return c.canReviewDraft() || c.canReviewRecovery()
 	}, submenu: &chatPaletteLevel{section: "Drafts", items: []chatAction{
@@ -274,6 +279,9 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 	}
 	switch pressed {
 	case "enter":
+		if key.IsRepeat && p.level() == &chatToolActions {
+			return nil
+		}
 		return m.selectPaletteAction(palette, items[p.index])
 	default:
 		for _, item := range items {
@@ -400,12 +408,25 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 		v.confirmation = []string{"Anyone with the link can see new turns.", "Prompts and tool data may hold secrets."}
 		return v.render(s, height, background)
 	}
-	for i, item := range p.items() {
+	items := p.items()
+	if p.level() == &chatToolActions {
+		v.extraHint = "Enter Toggle · / Search"
+		if len(p.chat.stagedTools) > 0 {
+			v.extraHint = "Applies on next send"
+		} else if !p.chat.toolChangesOnSend {
+			v.extraHint = "Update server to stage tools"
+		}
+		if len(items) == 0 && p.query == "" {
+			v.status = "No tools reported by the server"
+		}
+	}
+	for i, item := range items {
 		if i == p.index && item.submenu != nil && item.submenu.modelGroup != "" {
 			v.extraHint = "l/→ Variants · / Search"
 		}
 		v.items = append(v.items, menuItem{
 			label: item.label, hotkey: item.hotkey, group: item.group, italic: item.italic,
+			toggle: item.toggle, toggleChange: item.toggleChange,
 			opensMenu: item.submenu != nil,
 			disabled:  item.isDisabled(p.chat),
 		})

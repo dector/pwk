@@ -54,6 +54,7 @@ type Store struct {
 	db                *sql.DB
 	locks             sync.Map
 	activityObservers sync.Map
+	toolSubmitReceipt func(context.Context, string, string, string) (string, error)
 }
 
 // lockHuddle serializes engine operations and configuration changes across viewers.

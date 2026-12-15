@@ -321,6 +321,12 @@ func (m model) chatStatusLine(s *screen, layout sidebarLayout) string {
 			line = s.paint(plain(hint), ansi.AttrBrightBlackForegroundColor)
 		}
 	}
+	if badge := c.stagedToolBadge(); badge != "" && !c.timeline && !c.composerListOpen() {
+		if line != "" {
+			line = " · " + line
+		}
+		line = s.accent(badge) + line
+	}
 	if line == "" && m.width < sidebarMinimumWidth && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
 		return c.git.stats.compactRow(m.width).render(s)
 	}

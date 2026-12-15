@@ -189,5 +189,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	`); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS huddle_tool_sends (
+			huddle_uid TEXT PRIMARY KEY NOT NULL REFERENCES huddles(uid),
+			request_id TEXT NOT NULL,
+			tools TEXT NOT NULL
+		)
+	`); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

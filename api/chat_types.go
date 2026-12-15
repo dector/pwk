@@ -4,23 +4,24 @@ import "encoding/json"
 
 type ChatEvent struct {
 	QueueSummary
-	Lifecycle    string          `json:"lifecycle"`
-	Commands     []HelpCommand   `json:"commands"`
-	Type         string          `json:"type"`
-	Huddle       Huddle          `json:"huddle"`
-	Revision     uint64          `json:"revision"`
-	State        ChatState       `json:"state"`
-	RequestID    string          `json:"requestId"`
-	SubmissionID string          `json:"submissionId"`
-	Tone         ChatTone        `json:"tone"`
-	Code         string          `json:"code"`
-	Message      string          `json:"message"`
-	Content      string          `json:"content"`
-	Timestamp    int64           `json:"timestamp"`
-	Activity     string          `json:"activity"`
-	Startup      *StartupPreview `json:"startup"`
-	Worker       WorkerEntry     `json:"worker"`
-	Workers      []WorkerEntry   `json:"workers"`
+	Lifecycle         string          `json:"lifecycle"`
+	Commands          []HelpCommand   `json:"commands"`
+	ToolChangesOnSend bool            `json:"toolChangesOnSend,omitempty"`
+	Type              string          `json:"type"`
+	Huddle            Huddle          `json:"huddle"`
+	Revision          uint64          `json:"revision"`
+	State             ChatState       `json:"state"`
+	RequestID         string          `json:"requestId"`
+	SubmissionID      string          `json:"submissionId"`
+	Tone              ChatTone        `json:"tone"`
+	Code              string          `json:"code"`
+	Message           string          `json:"message"`
+	Content           string          `json:"content"`
+	Timestamp         int64           `json:"timestamp"`
+	Activity          string          `json:"activity"`
+	Startup           *StartupPreview `json:"startup"`
+	Worker            WorkerEntry     `json:"worker"`
+	Workers           []WorkerEntry   `json:"workers"`
 }
 
 // Command types used by the TUI and its headless mode.
@@ -53,6 +54,7 @@ type ChatCommand struct {
 	Content      string   `json:"content,omitempty"`
 	Tone         ChatTone `json:"tone,omitempty"`
 	Tool         string   `json:"tool,omitempty"`
+	ToolChanges  []string `json:"toolChanges,omitempty"`
 	Private      bool     `json:"private,omitempty"`
 	QueueItemID  string   `json:"queueItemId,omitempty"`
 	QueueVersion int      `json:"queueVersion,omitempty"`

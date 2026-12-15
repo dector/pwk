@@ -24,16 +24,18 @@ export async function readTone(harness: Pick<Harness, "snapshot">, id: Conversat
   return (await harness.snapshot(ToneDoc, id, context))?.active ?? "raw";
 }
 
-export async function submitWithTone(
-  conversation: Pick<Conversation, "id" | "commit" | "admit">, requestId: string, text: string, tone: Tone, instruction: string,
-): Promise<{ submissionId: string; tone: Tone }> {
+export async function submitDirectInput(
+  conversation: Pick<Conversation, "id" | "commit" | "admit">, requestId: string, text: string, tone?: Tone, instruction?: string,
+  beforeAdmit?: (tx: Parameters<Parameters<Conversation["commit"]>[0]>[0]) => Promise<void>,
+): Promise<{ submissionId: string; tone?: Tone }> {
   const result = await conversation.commit(async (tx) => {
     // Replays must not apply an old transition after a newer one. Keep the
     // durable tone and admission in one commit so a rejected send changes neither.
     const existing = await tx.submissionByRequest(conversation.id, requestId);
-    const state = await tx.doc(ToneDoc, conversation.id);
-    if (existing?.type === "input") return { id: existing.id, tone: state.active };
-    const changed = tone !== state.active;
+    const state = tone === undefined ? undefined : await tx.doc(ToneDoc, conversation.id);
+    if (existing?.type === "input") return { id: existing.id, tone: state?.active };
+    await beforeAdmit?.(tx);
+    const changed = state !== undefined && tone !== undefined && instruction !== undefined && tone !== state.active;
     const id = await conversation.admit(tx, {
       type: "input", requestId, whenBusy: "reject",
       content: changed ? [{ type: "text", text: instruction }, { type: "text", text }] : text,
