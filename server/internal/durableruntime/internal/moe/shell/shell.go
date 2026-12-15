@@ -33,6 +33,7 @@ type Options struct {
 	InheritEnv *bool             `json:"inheritEnv,omitempty"` // nil means true
 	Timeout    *float64          `json:"timeout,omitempty"`    // seconds; nil means no timeout
 	Spill      *moeShellSpill    `json:"spill,omitempty"`
+	Minimize   bool              `json:"minimize,omitempty"`
 }
 
 type moeShellSpill struct {
@@ -179,7 +180,7 @@ func (j *Job) run(ctx context.Context, command, baseDir string, options Options)
 		ctx, cancel = context.WithTimeoutCause(ctx, timeout, errMoeShellTimeout)
 		defer cancel()
 	}
-	return j.collect(ctx, cmd, stdout, stderr, options)
+	return j.collect(ctx, cmd, stdout, stderr, command, options)
 }
 
 type moeShellRead struct {
@@ -209,7 +210,7 @@ func moeShellReadPipe(ctx context.Context, pipe *os.File, stream int, reads chan
 	}
 }
 
-func (j *Job) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.File, options Options) Result {
+func (j *Job) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.File, command string, options Options) Result {
 	readCtx, stopReading := context.WithCancel(ctx)
 	reads := make(chan moeShellRead)
 	var readers sync.WaitGroup
@@ -242,6 +243,14 @@ func (j *Job) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.Fil
 	}()
 
 	spill := moeShellSpillFile{limits: options.Spill}
+	minimizer := newMoeShellMinimizer(command, options)
+	emit := func(stream, text string) {
+		if minimizer.buffer(stream, text, spill.path != "") {
+			return
+		}
+		minimizer.flush(ctx, j)
+		j.emit(ctx, stream, text)
+	}
 	var decoder [2]moeShellDecoder
 	streams := [...]string{"stdout", "stderr"}
 	for open := len(streams); (exit != nil || open != 0) && ctx.Err() == nil && outputErr == nil; {
@@ -266,7 +275,7 @@ func (j *Job) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.Fil
 			}
 			outputErr = spill.write(read.data)
 			if outputErr == nil {
-				j.emit(ctx, streams[read.stream], decoder[read.stream].decode(read.data, false))
+				emit(streams[read.stream], decoder[read.stream].decode(read.data, false))
 			}
 			if exit == nil {
 				// Time blocked by the consumer is not idle time for stdio.
@@ -279,7 +288,7 @@ func (j *Job) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.Fil
 	}
 	if outputErr == nil {
 		for i, stream := range streams {
-			j.emit(ctx, stream, decoder[i].decode(nil, true))
+			emit(stream, decoder[i].decode(nil, true))
 		}
 	}
 	if ctx.Err() != nil || outputErr != nil {
@@ -305,6 +314,7 @@ func (j *Job) collect(ctx context.Context, cmd *exec.Cmd, stdout, stderr *os.Fil
 			result = moeShellFailure("unknown", waitErr.Error())
 		}
 	}
+	minimizer.finish(ctx, j, &spill, result)
 	result.SpillPath = spill.path
 	return result
 }
@@ -448,18 +458,25 @@ func (s *moeShellSpillFile) write(data []byte) error {
 			s.prefix.Write(data)
 			return nil
 		}
-		file, err := os.CreateTemp("", "pi-output-*.log")
-		if err != nil {
-			return moeShellSpillError(err)
-		}
-		s.file, s.path = file, file.Name()
-		_, err = s.prefix.WriteTo(file)
-		s.prefix = bytes.Buffer{}
-		if err != nil {
-			return s.fail(err)
+		if err := s.start(); err != nil {
+			return err
 		}
 	}
 	if _, err := s.file.Write(data); err != nil {
+		return s.fail(err)
+	}
+	return nil
+}
+
+func (s *moeShellSpillFile) start() error {
+	file, err := os.CreateTemp("", "pi-output-*.log")
+	if err != nil {
+		return moeShellSpillError(err)
+	}
+	s.file, s.path = file, file.Name()
+	_, err = s.prefix.WriteTo(file)
+	s.prefix = bytes.Buffer{}
+	if err != nil {
 		return s.fail(err)
 	}
 	return nil

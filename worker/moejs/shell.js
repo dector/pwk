@@ -9,7 +9,7 @@ function failure(code, message, spillPath, cause) {
   return err(error);
 }
 
-export function moeShellExec(cwd) {
+export function moeShellExec(cwd, { minimize = false } = {}) {
   return async (command, options, context) => {
     const signal = context.abortSignal;
     if (signal?.aborted) return failure("aborted", "aborted");
@@ -28,7 +28,7 @@ export function moeShellExec(cwd) {
       try { hostShellCancel(id); } catch { /* The host may already be closing. */ }
     };
     try {
-      const start = JSON.parse(hostShellStart(cwd, command, JSON.stringify({ cwd: override, env, inheritEnv, timeout, spill })));
+      const start = JSON.parse(hostShellStart(cwd, command, JSON.stringify({ cwd: override, env, inheritEnv, timeout, spill, minimize })));
       if (start.code) return failure(start.code, start.message);
       if (typeof start.id !== "string") throw new Error("Missing shell job ID");
       id = start.id;

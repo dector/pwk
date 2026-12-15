@@ -252,7 +252,7 @@ async function openWorkspace(store, create, standalone) {
     const harness = await Harness.open(storage, {
       models, registry,
       env: standalone ? undefined : ({ cwd }) => cwd === undefined ? undefined : createMoeToolEnv({
-        cwd, call: hostToolFS, exec: moeShellExec(cwd),
+        cwd, call: hostToolFS, exec: moeShellExec(cwd, { minimize: true }),
       }),
       settings: { compaction: { enabled: false }, retry: { enabled: false } },
       onReport: report => console.warn(`Durable report: ${report.kind}`),
