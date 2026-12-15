@@ -30,6 +30,8 @@ type Chat struct {
 	workers        map[string]*workerRun
 	nextConnection uint64
 	closed         bool
+	titleCtx       context.Context
+	cancelTitles   context.CancelFunc
 
 	admissionMu sync.Mutex
 	draining    bool
@@ -41,6 +43,7 @@ func RegisterChat(mux *http.ServeMux, store *Store, e Engine) *Chat {
 	if bootID, err := os.ReadFile("/proc/sys/kernel/random/boot_id"); err == nil {
 		h.bootID = strings.TrimSpace(string(bootID))
 	}
+	h.titleCtx, h.cancelTitles = context.WithCancel(context.Background())
 	mux.HandleFunc("GET /huddles/{uid}/connect", h.connect)
 	return h
 }
@@ -89,6 +92,9 @@ func (h *Chat) admitWork(uid string) (done func()) {
 
 func (h *Chat) Close() {
 	h.BeginDrain()
+	if h.cancelTitles != nil {
+		h.cancelTitles()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true

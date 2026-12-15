@@ -48,7 +48,7 @@ func (s *Store) createHandoff(ctx context.Context, sourceUID, title, cwd string,
 			return Huddle{}, err
 		}
 	}
-	destination, err := insertHuddle(ctx, tx, title, cwd, config, false, "")
+	destination, err := insertHuddle(ctx, tx, title, cwd, config, false, "", false)
 	if err != nil {
 		return Huddle{}, err
 	}

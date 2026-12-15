@@ -18,6 +18,8 @@ type renameDialog struct {
 	preview        *historyExcerpt
 	previewLoading bool
 	previewErr     error
+	canSuggest     bool
+	suggestCancel  context.CancelFunc
 }
 
 type huddleRenamed struct {
@@ -31,6 +33,47 @@ type renamePreviewLoaded struct {
 	err    error
 }
 
+type renameSuggestionLoaded struct {
+	dialog *renameDialog
+	title  string
+	err    error
+}
+
+func (m model) suggestRenameTitle() tea.Cmd {
+	d, client := m.rename, m.client
+	ctx, cancel := context.WithCancel(context.Background())
+	d.suggestCancel, d.err = cancel, nil
+	return func() tea.Msg {
+		defer cancel()
+		title, err := client.SuggestHuddleTitle(ctx, d.uid)
+		return renameSuggestionLoaded{dialog: d, title: title, err: err}
+	}
+}
+
+func (m model) applyRenameSuggestion(msg renameSuggestionLoaded) {
+	d := m.rename
+	if d == nil || d != msg.dialog || d.suggestCancel == nil {
+		return
+	}
+	d.suggestCancel, d.err = nil, msg.err
+	if msg.err != nil {
+		return
+	}
+	title := strings.TrimSpace(plain(msg.title))
+	if title == "" {
+		d.err = fmt.Errorf("Ruta returned an empty title")
+		return
+	}
+	d.title, d.cursor = title, len([]rune(title))
+}
+
+func (m *model) closeRenameDialog() {
+	if d := m.rename; d != nil && d.suggestCancel != nil {
+		d.suggestCancel()
+	}
+	m.rename = nil
+}
+
 func (m model) loadRenamePreview() tea.Cmd {
 	d := m.rename
 	d.previewLoading = true
@@ -42,7 +85,7 @@ func (m model) loadRenamePreview() tea.Cmd {
 
 func (m *model) openRenameDialog(h huddle) {
 	title := plain(h.Title)
-	m.rename = &renameDialog{uid: h.UID, title: title, cursor: len([]rune(title))}
+	m.rename = &renameDialog{uid: h.UID, title: title, cursor: len([]rune(title)), canSuggest: h.Lifecycle == "started"}
 }
 
 func (d *renameDialog) insertText(text string) {
@@ -59,20 +102,30 @@ func (m model) updateRenameDialog(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.chat != nil {
 			// In chat, dismiss the modal without quitting the app.
 			if !d.saving {
-				m.rename = nil
+				m.closeRenameDialog()
 			}
 			return m, nil
 		}
+		m.closeRenameDialog()
 		m.git.stop()
 		return m, tea.Quit
 	}
 	if d.saving {
 		return m, nil
 	}
+	if pressed == "esc" {
+		m.closeRenameDialog()
+		return m, nil
+	}
+	if d.suggestCancel != nil {
+		return m, nil
+	}
 	title := []rune(d.title)
 	switch pressed {
-	case "esc":
-		m.rename = nil
+	case "ctrl+s":
+		if d.canSuggest {
+			return m, m.suggestRenameTitle()
+		}
 	case "enter":
 		value := strings.TrimSpace(d.title)
 		if value == "" {
@@ -149,14 +202,18 @@ func (m model) renderRenameDialog(s *screen, view tea.View) tea.View {
 	var status string
 	if d.saving {
 		status = s.muted("Saving…")
+	} else if d.suggestCancel != nil {
+		status = s.muted("Asking Ruta…  Esc Cancel")
 	} else if d.err != nil {
 		status = s.failure(d.err)
+	} else if d.canSuggest && space >= 3 {
+		status = s.muted("Ctrl+S Suggest with Ruta  ·  Enter Save")
 	}
 	statusRows := 0
 	if status != "" {
 		statusRows = 1
 	}
-	fieldRows, cursor := s.textFieldRows(textField{label: "Title", value: d.title}, inner, inner >= 9 && space-statusRows >= 4, !d.saving, d.cursor)
+	fieldRows, cursor := s.textFieldRows(textField{label: "Title", value: d.title}, inner, inner >= 9 && space-statusRows >= 4, !d.saving && d.suggestCancel == nil, d.cursor)
 	if space == 1 {
 		fieldRows = fieldRows[1:] // Keep the editable row when there's no room for a label.
 		if cursor != nil {

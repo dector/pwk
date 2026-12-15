@@ -412,7 +412,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.updateChatModels(msg)
 	case tea.PasteMsg:
 		if m.rename != nil {
-			if !m.rename.saving {
+			if !m.rename.saving && m.rename.suggestCancel == nil {
 				m.rename.insertText(msg.Content)
 			}
 		} else if m.chat != nil {
@@ -441,6 +441,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if d := m.rename; d != nil && d == msg.dialog {
 			d.previewLoading, d.preview, d.previewErr = false, msg.first, msg.err
 		}
+	case renameSuggestionLoaded:
+		m.applyRenameSuggestion(msg)
 	case huddleRenamed:
 		if m.rename == nil || !m.rename.saving {
 			return m, nil

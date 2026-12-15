@@ -55,3 +55,12 @@ func (w *Worker) ListModels(ctx context.Context) ([]string, error) {
 func (w *Worker) AdvertisedDefaultModel(ctx context.Context) (string, error) {
 	return w.moe.AdvertisedDefaultModel(ctx)
 }
+
+// SuggestTitle generates a title without opening or changing a huddle.
+func (w *Worker) SuggestTitle(ctx context.Context, text string) (string, error) {
+	title, err := w.moe.SuggestTitle(ctx, text)
+	if errors.Is(err, moe.ErrTitlerUnavailable) {
+		return "", &Error{Code: "titler_unavailable", Message: err.Error()}
+	}
+	return title, err
+}

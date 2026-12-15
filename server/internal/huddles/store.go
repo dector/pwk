@@ -44,6 +44,8 @@ type Huddle struct {
 	Notices        []Notice        `json:"notices"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
+
+	autoTitlePending bool
 }
 
 var errHuddleHasChildren = errors.New("cannot delete a huddle with sub-huddles")
@@ -105,40 +107,44 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) Create(ctx context.Context, title, cwd string, config durable.Config) (Huddle, error) {
-	return s.create(ctx, title, cwd, config, false, "")
+	return s.create(ctx, title, cwd, config, false, "", false)
 }
 
 type rowQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func (s *Store) create(ctx context.Context, title, cwd string, config durable.Config, headless bool, parentUID string) (Huddle, error) {
-	huddle, err := insertHuddle(ctx, s.db, title, cwd, config, headless, parentUID)
+func (s *Store) create(ctx context.Context, title, cwd string, config durable.Config, headless bool, parentUID string, autoTitle bool) (Huddle, error) {
+	huddle, err := insertHuddle(ctx, s.db, title, cwd, config, headless, parentUID, autoTitle)
 	if err == nil && parentUID != "" {
 		s.activityChanged()
 	}
 	return huddle, err
 }
 
-func insertHuddle(ctx context.Context, db rowQuerier, title, cwd string, config durable.Config, headless bool, parentUID string) (Huddle, error) {
+func insertHuddle(ctx context.Context, db rowQuerier, title, cwd string, config durable.Config, headless bool, parentUID string, autoTitle bool) (Huddle, error) {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return Huddle{}, fmt.Errorf("encode huddle config: %w", err)
 	}
 	now := time.Now().UTC()
-	huddle := Huddle{Title: title, CWD: cwd, Lifecycle: "created", Headless: headless, ParentUID: parentUID, Config: &config, Notices: []Notice{}, CreatedAt: now, UpdatedAt: now}
+	var titleState string
+	if autoTitle {
+		titleState = "pending"
+	}
+	huddle := Huddle{autoTitlePending: autoTitle, Title: title, CWD: cwd, Lifecycle: "created", Headless: headless, ParentUID: parentUID, Config: &config, Notices: []Notice{}, CreatedAt: now, UpdatedAt: now}
 	for range 10 {
 		uid, err := gonanoid.Generate(uidAlphabet, uidLength)
 		if err != nil {
 			return Huddle{}, fmt.Errorf("generate huddle UID: %w", err)
 		}
 		err = db.QueryRowContext(ctx, `
-			INSERT INTO huddles (uid, title, cwd, lifecycle, config, created_at, updated_at, headless, parent_uid)
-			SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')
+			INSERT INTO huddles (uid, title, cwd, lifecycle, config, created_at, updated_at, headless, parent_uid, auto_title_state)
+			SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?
 			WHERE ? = '' OR EXISTS (SELECT 1 FROM huddles WHERE uid = ? AND deleted_at IS NULL)
 			RETURNING uid`,
 			uid, title, cwd, huddle.Lifecycle, string(configJSON), now.Format(timestampLayout), now.Format(timestampLayout), headless,
-			parentUID, parentUID, parentUID).Scan(&huddle.UID)
+			parentUID, titleState, parentUID, parentUID).Scan(&huddle.UID)
 		if err == nil {
 			return huddle, nil
 		}
@@ -156,7 +162,8 @@ const huddleColumns = `uid, title, cwd, lifecycle, config, created_at, updated_a
 	(SELECT count(*) FROM huddles AS child WHERE child.parent_uid = huddles.uid AND child.deleted_at IS NULL),
 	COALESCE((SELECT source_uid FROM huddle_forks WHERE destination_uid = huddles.uid AND completed = 1), ''),
 	COALESCE((SELECT entry_id FROM huddle_forks WHERE destination_uid = huddles.uid AND completed = 1), ''),
-	COALESCE((SELECT chain_id FROM huddle_chain_members WHERE huddle_uid = huddles.uid), '')`
+	COALESCE((SELECT chain_id FROM huddle_chain_members WHERE huddle_uid = huddles.uid), ''),
+	auto_title_state = 'pending'`
 
 func (s *Store) Get(ctx context.Context, uid string) (Huddle, error) {
 	huddle, err := scanHuddle(s.db.QueryRowContext(ctx,
@@ -221,7 +228,7 @@ func (s *Store) list(ctx context.Context, archived *bool, completedOnly bool, pa
 func (s *Store) Rename(ctx context.Context, uid, title string) (Huddle, error) {
 	now := time.Now().UTC().Format(timestampLayout)
 	huddle, err := scanHuddle(s.db.QueryRowContext(ctx, `
-		UPDATE huddles SET title = ?, updated_at = ?
+		UPDATE huddles SET title = ?, updated_at = ?, auto_title_state = ''
 		WHERE uid = ? AND deleted_at IS NULL
 		RETURNING `+huddleColumns, title, now, uid))
 	if err != nil {
@@ -400,7 +407,7 @@ func scanHuddle(row interface{ Scan(...any) error }) (Huddle, error) {
 	huddle := Huddle{Notices: []Notice{}}
 	var createdAt, updatedAt string
 	var configJSON, parentUID sql.NullString
-	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.Headless, &huddle.NeedsAttention, &parentUID, &huddle.ChildCount, &huddle.ForkSourceUID, &huddle.ForkEntryID, &huddle.ChainID); err != nil {
+	if err := row.Scan(&huddle.UID, &huddle.Title, &huddle.CWD, &huddle.Lifecycle, &configJSON, &createdAt, &updatedAt, &huddle.Archived, &huddle.Completed, &huddle.Headless, &huddle.NeedsAttention, &parentUID, &huddle.ChildCount, &huddle.ForkSourceUID, &huddle.ForkEntryID, &huddle.ChainID, &huddle.autoTitlePending); err != nil {
 		return Huddle{}, err
 	}
 	huddle.ParentUID = parentUID.String

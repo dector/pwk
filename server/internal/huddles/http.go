@@ -52,6 +52,7 @@ func Register(mux *http.ServeMux, store *Store, e Engine) func() {
 	mux.HandleFunc("GET /huddles/{uid}/git-stats", h.gitStats)
 	mux.HandleFunc("GET /huddles/{uid}/tool-results/{entryId}", h.toolResult)
 	mux.HandleFunc("PATCH /huddles/{uid}", h.rename)
+	mux.HandleFunc("POST /huddles/{uid}/title-suggestion", h.suggestTitle)
 	mux.HandleFunc("PUT /huddles/{uid}/headless", h.setHeadless)
 	mux.HandleFunc("DELETE /huddles/{uid}", h.delete)
 	mux.HandleFunc("POST /huddles/{uid}/fork", h.fork)
@@ -113,7 +114,8 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title := strings.TrimSpace(input.Title)
-	if title == "" {
+	autoTitle := title == ""
+	if autoTitle {
 		title = filepath.Base(cwd)
 	}
 	projectUUID, err := discoverProjectUUID(cwd)
@@ -169,7 +171,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	if projectUUID == "" {
 		config.DirectoryKey = directoryKey(cwd)
 	}
-	huddle, err := h.store.create(r.Context(), title, cwd, config, input.Headless, input.ParentUID)
+	huddle, err := h.store.create(r.Context(), title, cwd, config, input.Headless, input.ParentUID, autoTitle)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "parent huddle not found")
 		return

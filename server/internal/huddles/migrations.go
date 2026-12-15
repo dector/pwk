@@ -18,7 +18,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 12 {
+	if version > 13 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
@@ -134,6 +134,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				UNIQUE (chain_id, position)
 			);
 			PRAGMA user_version = 12;
+		`); err != nil {
+			return err
+		}
+	}
+	if version < 13 {
+		if _, err := tx.ExecContext(ctx, `
+			ALTER TABLE huddles ADD COLUMN auto_title_state TEXT NOT NULL DEFAULT '';
+			PRAGMA user_version = 13;
 		`); err != nil {
 			return err
 		}

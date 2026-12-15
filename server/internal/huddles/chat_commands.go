@@ -317,14 +317,23 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			return
 		}
 		var submissionID string
+		var sentPrompt string
 		if cmd.enqueues() {
 			_, submissionID, err = queue.PromptQueue(callCtx, uid, workspaceKey, cmd.RequestID, cmd.Content, cmd.Type == "enqueue_auto")
+			sentPrompt = cmd.Content
 		} else if cmd.Type == "recall_queued" {
 			_, err = queue.RecallQueueItem(callCtx, uid, workspaceKey, cmd.QueueItemID, cmd.QueueVersion, cmd.RequestID)
 		} else {
 			sendItem := cmd.Type == "send_queued"
 			content := cmd.Content
 			if sendItem {
+				if huddle.autoTitlePending {
+					// Sending removes the queue item; read the exact version first.
+					item, lookupErr := queue.QueueItem(callCtx, uid, workspaceKey, cmd.QueueItemID)
+					if lookupErr == nil && item.Version == cmd.QueueVersion {
+						sentPrompt = item.Content
+					}
+				}
 				content = ""
 			}
 			_, submissionID, err = queue.ChangeQueueItem(callCtx, uid, workspaceKey, cmd.QueueItemID, cmd.QueueVersion, content, sendItem)
@@ -341,6 +350,9 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			h.notifyChanged(uid)
 		}
 		send(ackFrame{Type: "ack", RequestID: cmd.RequestID, SubmissionID: submissionID})
+		if submissionID != "" {
+			h.maybeAutoTitle(huddle, sentPrompt)
+		}
 		return
 	}
 	if cmd.Type == "shell" {
@@ -406,4 +418,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		ack.SubmissionID = string(inputID)
 	}
 	send(ack)
+	if cmd.Type == "submit" && ack.SubmissionID != "" {
+		h.maybeAutoTitle(huddle, text)
+	}
 }

@@ -64,6 +64,21 @@ stopping point, and remaining work. No shell access is needed. The receiving
 agent is asked to acknowledge the summary and wait. The original huddle stays
 open. Use the title the agent reports to find and open the new huddle.
 
+## Huddle titles with Ruta
+
+When you send the first prompt in a new huddle without a custom title, PWK
+sends a short excerpt to Ruta Titler in the background. Chat doesn't wait.
+If Titler is unavailable or fails, PWK keeps the default title and doesn't
+retry on later messages. Existing huddles are not renamed automatically, and
+a manual rename always wins.
+
+In **Rename**, press **Ctrl+S** to suggest a title from the first saved user
+message. Edit the suggestion and press **Enter** to save, or press **Esc** to
+leave the saved title unchanged.
+
+Enable Titler in Ruta's settings and grant it to the client configured with
+`PWK_PROVIDER_API_KEY`.
+
 ## Changing tools
 
 Use `/tool +<name>` to enable a tool and `/tool -<name>` to disable it.

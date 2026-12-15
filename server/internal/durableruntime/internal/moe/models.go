@@ -12,7 +12,7 @@ import (
 	"unicode"
 )
 
-var modelCatalogClient = &http.Client{
+var providerClient = &http.Client{
 	Transport: &http.Transport{}, // Match the worker's direct provider connection.
 	Timeout:   10 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -35,7 +35,7 @@ func (b *Backend) readModelCatalog(ctx context.Context) (*modelCatalog, error) {
 	if b.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+b.apiKey)
 	}
-	res, err := modelCatalogClient.Do(req)
+	res, err := providerClient.Do(req)
 	if err != nil {
 		return nil, errors.New("model discovery request failed")
 	}

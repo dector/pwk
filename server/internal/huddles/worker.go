@@ -218,7 +218,7 @@ func (h *Chat) workerReply(ctx context.Context, parent Huddle, entry *workerEntr
 		}
 	}
 	config.Tools = slices.DeleteFunc(slices.Clone(config.Tools), func(name string) bool { return name == "worker" })
-	child, err := h.store.create(setup, "Worker", parent.CWD, config, true, parent.UID)
+	child, err := h.store.create(setup, "Worker", parent.CWD, config, true, parent.UID, false)
 	if err != nil {
 		return "", err
 	}

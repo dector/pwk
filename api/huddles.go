@@ -65,6 +65,18 @@ func (c *Client) RenameHuddle(ctx context.Context, uid, title string) (Huddle, e
 	return huddle, err
 }
 
+// SuggestHuddleTitle generates a title from the first saved user message without renaming the huddle.
+func (c *Client) SuggestHuddleTitle(ctx context.Context, uid string) (string, error) {
+	var result struct {
+		Title string `json:"title"`
+	}
+	_, err := c.request(ctx, http.MethodPost, huddlePath(uid)+"/title-suggestion", nil, &result, 4<<10, http.StatusOK)
+	if err == nil && strings.TrimSpace(result.Title) == "" {
+		err = fmt.Errorf("missing title suggestion")
+	}
+	return result.Title, err
+}
+
 func (c *Client) SetHuddleHeadless(ctx context.Context, uid string, headless bool) error {
 	input := struct {
 		Headless bool `json:"headless"`
