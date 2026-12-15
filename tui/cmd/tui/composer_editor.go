@@ -15,9 +15,10 @@ import (
 // composerEditor runs on Bubble Tea's event loop without opening a terminal.
 type composerEditor struct {
 	*editor.Editor
-	screen tcell.SimulationScreen
-	view   *core.View
-	text   string // Last draft shared with PWK.
+	screen        tcell.SimulationScreen
+	view          *core.View
+	text          string // Last draft shared with PWK.
+	saveRequested bool
 }
 
 func (c *chatScreen) openComposerEditor() {
@@ -50,10 +51,13 @@ func (c *chatScreen) openComposerEditor() {
 		c.notice = "Cannot open editor: " + err.Error()
 		return
 	}
-	c.composerEditor = &composerEditor{
-		Editor: editor.NewWithOptions(screen, view, editor.Options{SingleBuffer: true, DisableForceQuit: true}),
-		screen: screen, view: view, text: c.draft,
-	}
+	e := &composerEditor{screen: screen, view: view, text: c.draft}
+	e.Editor = editor.NewWithOptions(screen, view, editor.Options{
+		SingleBuffer:     true,
+		DisableForceQuit: true,
+		RequestSave:      func() { e.saveRequested = true },
+	})
+	c.composerEditor = e
 }
 
 func (c *chatScreen) closeComposerEditor() {
@@ -86,7 +90,7 @@ func (e *composerEditor) syncDraft(c *chatScreen) {
 	c.draft, c.cursor = e.text, cursor
 }
 
-func (m model) updateComposerEditorKey(key tea.KeyPressMsg) {
+func (m *model) updateComposerEditorKey(key tea.KeyPressMsg) tea.Cmd {
 	c, e := m.chat, m.chat.composerEditor
 	_, v := m.chatLayout()
 	_, width := v.inputGeometry(max(1, m.width), false)
@@ -129,13 +133,33 @@ func (m model) updateComposerEditorKey(key tea.KeyPressMsg) {
 		} else if key.Text != "" {
 			c.pasteComposerEditor(key.Text)
 		}
-		return
+		return nil
 	}
 	quit := e.HandleEvent(tcell.NewEventKey(code, 0, tcell.ModNone))
 	e.syncDraft(c)
 	if quit {
 		c.closeComposerEditor()
 	}
+	if e.saveRequested {
+		e.saveRequested = false
+		return m.saveComposerDraft(c, e)
+	}
+	return nil
+}
+
+func (m *model) saveComposerDraft(c *chatScreen, e *composerEditor) tea.Cmd {
+	if m.draftStore == "" || c.huddle.UID == "" {
+		c.notice = "Local draft storage is unavailable"
+		return nil
+	}
+	m.rememberDraft(c.huddle.UID, c.draft)
+	m.queueDraftWrite(c, c.localDraft(), func(m *model, err error) tea.Cmd {
+		if err == nil && m.chat == c && c.composerEditor == e {
+			c.notice = "Draft saved locally"
+		}
+		return nil
+	})
+	return m.startDraftWrites()
 }
 
 func (c *chatScreen) pasteComposerEditor(text string) {

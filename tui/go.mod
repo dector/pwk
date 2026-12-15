@@ -69,4 +69,4 @@ require (
 
 replace github.com/dector/pwk/api => ../api
 
-replace i => github.com/dector/i v0.0.0-20261215185617-9388091ace8f
+replace i => github.com/dector/i v0.0.0-20261215193438-43ed731b1149

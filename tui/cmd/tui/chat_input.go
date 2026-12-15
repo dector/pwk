@@ -184,8 +184,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if c.composerEditor != nil && !c.sidebarFocused && stroke != "shift+tab" && stroke != "ctrl+q" {
-		m.updateComposerEditorKey(key)
-		return m, nil
+		cmd := m.updateComposerEditorKey(key)
+		return m, cmd
 	}
 	if key.String() == "tab" && key.IsRepeat && m.width < sidebarMinimumWidth {
 		return m, nil

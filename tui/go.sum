@@ -58,8 +58,8 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/dector/git-loom v0.0.0-20261213132742-76995264d1d9 h1:3q7j2D636OPmuOZ8/dEF/XqnPPs6iUuQ5ugtXNS741o=
 github.com/dector/git-loom v0.0.0-20261213132742-76995264d1d9/go.mod h1:+a08rmRNidSXKoUWyQr9ednBAAPqrn6dFHY6Ln2Jc48=
-github.com/dector/i v0.0.0-20261215185617-9388091ace8f h1:k+JwqYwyj/s3qvTP+aEiDFw8ob62TaZgTDE9jZpL1PU=
-github.com/dector/i v0.0.0-20261215185617-9388091ace8f/go.mod h1:RN9MuC14RpOrtOZyGF0HPovqRyRt3mO1YOovMRIbU6E=
+github.com/dector/i v0.0.0-20261215193438-43ed731b1149 h1:/UTK0bAqAB4xfP+RdtrA1s2YPviGjXHqnlLu6N8NpGs=
+github.com/dector/i v0.0.0-20261215193438-43ed731b1149/go.mod h1:RN9MuC14RpOrtOZyGF0HPovqRyRt3mO1YOovMRIbU6E=
 github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c h1:Io2vrid5baiNChM4S8CKvbdGTU62+XOIETvARDSPJvw=
 github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c/go.mod h1:jwmJB4v16YixEIGM/dKIiVc4AEG3uygIdXUr4tg9bqo=
 github.com/dlclark/regexp2/v2 v2.2.1 h1:mf4KkFUj0gJuarK8P+LgiS+Lit7m9N1yAwEfPbee7R0=

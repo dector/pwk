@@ -231,11 +231,11 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		borderRows = 2
 	}
 	available := height - borderRows - statusRows
+	expandedRows := clamp(m.height/2-borderRows, 1, available)
 	minRows, maxRows := 1, available
 	switch c.composerSize {
 	case composerIncreased:
-		minRows = clamp(m.height/2-borderRows, 1, available)
-		maxRows = minRows
+		minRows, maxRows = expandedRows, expandedRows
 	case composerMax:
 		minRows = available
 	default:
@@ -245,6 +245,12 @@ func (m model) chatLayout() (room int, v composerViewport) {
 			minChatRows = 2 // The reserved status row also sits above the draft.
 		}
 		maxRows = min(maxComposerRows, max(1, available-minChatRows))
+		if c.composerEditor != nil && expandedRows > 2 {
+			// The embedded editor needs a text row and a status row. Give it
+			// half the extra room that Alt+E would otherwise add.
+			minRows = (2 + expandedRows) / 2
+			maxRows = max(minRows, min(maxRows, expandedRows-1))
+		}
 	}
 	actionFeedback := v.actionFeedback
 	if c.composerEditor != nil {
