@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -167,6 +168,7 @@ type huddleFrame struct {
 	Huddle            Huddle          `json:"huddle"`
 	Preset            string          `json:"preset,omitempty"`
 	Startup           *startupPreview `json:"startup,omitempty"`
+	SkillMenu         *skillMenu      `json:"skillMenu,omitempty"`
 	Commands          []helpCommand   `json:"commands,omitempty"`
 	ToolChangesOnSend bool            `json:"toolChangesOnSend,omitempty"`
 }
@@ -374,8 +376,18 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			policy := policyOperations(h.engine)
 			frame.ToolChangesOnSend = policy.SubmitWithTools != nil && policy.ToolSubmitReceipt != nil
 		}
+		var catalog skillCatalog
+		var skillErr error
+		if huddle.Config.Mode == "normal" && (!peek || huddle.Lifecycle == "created") {
+			catalog, skillErr = loadSkillCatalog()
+			if !peek && frame.ToolChangesOnSend {
+				names := catalog.names()
+				slices.Sort(names)
+				frame.SkillMenu = &skillMenu{Path: userSkillsPath, Names: names, Unavailable: skillErr != nil}
+			}
+		}
 		if huddle.Lifecycle == "created" {
-			frame.Startup = previewStartup(*huddle.Config)
+			frame.Startup = previewStartup(*huddle.Config, catalog, skillErr)
 		}
 		send(frame)
 		if unavailable {

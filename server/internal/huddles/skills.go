@@ -10,14 +10,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"go.yaml.in/yaml/v3"
 )
 
 const (
 	userSkillsDir       = ".agents/skills"
+	userSkillsPath      = "~/" + userSkillsDir
 	maxSkillFrontmatter = 16 << 10
 	maxSkillCatalog     = 64 << 10
 	skillCatalogIntro   = "\n\nAvailable skills: if the read tool is enabled, use it on a listed SKILL.md when its description matches the task. Skills do not grant tool permissions.\n"
@@ -61,40 +64,91 @@ func readSkillMetadata(r io.Reader) (skillMetadata, error) {
 	return skillMetadata{}, errors.New("skill frontmatter is incomplete or too large")
 }
 
+type skillEntry struct {
+	name string
+	line []byte
+}
+
+type skillCatalog []skillEntry
+
+func (catalog skillCatalog) names() []string {
+	var names []string
+	for _, skill := range catalog {
+		names = append(names, skill.name)
+	}
+	return names
+}
+
+func (catalog skillCatalog) active(selection *durable.SkillSelection) ([]string, string) {
+	if selection != nil && selection.PathDisabled {
+		return nil, ""
+	}
+	var names []string
+	var prompt strings.Builder
+	for _, skill := range catalog {
+		if selection != nil && slices.Contains(selection.Disabled, skill.name) {
+			continue
+		}
+		if len(names) == 0 {
+			prompt.WriteString(skillCatalogIntro)
+		}
+		names = append(names, skill.name)
+		prompt.Write(skill.line)
+		prompt.WriteByte('\n')
+	}
+	return names, prompt.String()
+}
+
+func discoverUserSkills(home string) ([]string, string, error) {
+	catalog, err := scanUserSkills(home)
+	names, prompt := catalog.active(nil)
+	return names, prompt, err
+}
+
+func loadSkillCatalog() (skillCatalog, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return scanUserSkills(home)
+}
+
 // WalkDir visits entries in lexical order and does not follow symlinks.
 // First valid, model-invocable skill per name wins.
-func discoverUserSkills(home string) (names []string, prompt string, err error) {
+func scanUserSkills(home string) (skillCatalog, error) {
+	var err error
 	home, err = filepath.Abs(home)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	root, err := os.OpenRoot(home)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	defer root.Close()
 	// Allow a relative .agents alias that stays inside home.
 	info, err := root.Stat(".agents")
 	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
-		return nil, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	// The skills directory itself must not be a symlink.
 	info, err = root.Lstat(userSkillsDir)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
-		return nil, "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 
 	seen := make(map[string]string)
-	var catalog strings.Builder
+	var catalog skillCatalog
+	size := 0
 	err = fs.WalkDir(root.FS(), userSkillsDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -135,17 +189,16 @@ func discoverUserSkills(home string) (names []string, prompt string, err error) 
 		if err != nil {
 			return err
 		}
-		if catalog.Len()+len(line)+1 > maxSkillCatalog {
+		if size+len(line)+1 > maxSkillCatalog {
 			return errors.New("skill catalog exceeds 64 KiB")
 		}
 		seen[meta.Name] = location
-		names = append(names, meta.Name)
-		catalog.Write(line)
-		catalog.WriteByte('\n')
+		catalog = append(catalog, skillEntry{name: meta.Name, line: line})
+		size += len(line) + 1
 		return nil
 	})
-	if err != nil || len(names) == 0 {
-		return nil, "", err
+	if err != nil {
+		return nil, err
 	}
-	return names, skillCatalogIntro + catalog.String(), nil
+	return catalog, nil
 }

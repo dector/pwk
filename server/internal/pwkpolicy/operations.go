@@ -7,7 +7,7 @@ import "context"
 type Operations[Config any] struct {
 	// SubmitWithTone atomically admits a prompt and applies a tone transition.
 	SubmitWithTone    func(ctx context.Context, id string, config Config, requestID, content string, tone ToneTransition) (SubmissionReceipt, error)
-	SubmitWithTools   func(ctx context.Context, id string, config Config, requestID, content string, tools []string, tone *ToneTransition) (SubmissionReceipt, error)
+	SubmitWithTools   func(ctx context.Context, id string, config Config, requestID, content string, next Config, tone *ToneTransition) (SubmissionReceipt, error)
 	ToolSubmitReceipt func(ctx context.Context, id, workspaceKey, requestID string) (string, error)
 	Queue             QueueOperations
 	QueueStatus       QueueStatusOperations

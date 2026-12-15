@@ -36,6 +36,7 @@ export type Command = {
   content?: string;
   inputDraft?: { content: string; requestId?: string; whenBusy?: "reject"; handoff?: boolean };
   nextTools?: string[];
+  nextSkills?: Pick<Config, "skills" | "system_prompt">;
   tone?: Tone;
   toneInstruction?: string;
   requestId?: string;
@@ -62,7 +63,8 @@ export function parseConfig(input: unknown, standalone = false): Config | Standa
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandError("configuration", "config is required");
   const raw = input as Record<string, unknown>;
   const keys = ["provider", "model", "base_url", "cwd", "project_name", "project_uuid", "directory_key", "tools", "skills", "mode", "system_prompt", "thinking_level"];
-  if (Object.keys(raw).some((key) => !keys.includes(key))) throw new CommandError("configuration", "Unknown config field");
+  // Skill selection is saved by the server, not part of the active worker config.
+  if (Object.keys(raw).some((key) => !keys.includes(key) && (key !== "skill_selection" || standalone))) throw new CommandError("configuration", "Unknown config field");
   const value: Record<string, unknown> = standalone ? { ...raw,
     cwd: raw.cwd === "" ? undefined : raw.cwd,
     system_prompt: raw.system_prompt === undefined ? "" : raw.system_prompt,
@@ -108,8 +110,7 @@ export function parseConfig(input: unknown, standalone = false): Config | Standa
   if (new Set(value.tools).size !== value.tools.length) throw new CommandError("configuration", "Duplicate tools are not supported");
   const mode = value.mode === undefined ? "mini" : value.mode;
   if (mode !== "mini" && mode !== "normal") throw new CommandError("configuration", "Invalid mode");
-  // The server snapshots the skill catalog in system_prompt at start.
-  // Turning off read does not change that snapshot or grant access to skills.
+  // The server supplies the active catalog in system_prompt. Skills grant no tool permissions.
   if (!Array.isArray(value.skills) || value.skills.some((name) => typeof name !== "string" || name.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name))) {
     throw new CommandError("configuration", "skills must be an array of valid skill names");
   }
@@ -202,12 +203,17 @@ export function parse(input: unknown, allowStandalone = false): Command {
   if (value.method === "tool_submit_receipt" && (typeof value.requestId !== "string" || !value.requestId.startsWith("pwk:send-tools:"))) {
     throw new CommandError("invalid_request", "Tool submit receipt requires a tool submit request ID");
   }
-  if (value.nextTools !== undefined) {
-    if (value.method !== "submit" || standalone || typeof value.requestId !== "string" || !value.requestId.startsWith("pwk:send-tools:") ||
+  if (value.nextTools !== undefined || value.nextSkills !== undefined) {
+    if (value.nextTools === undefined || value.method !== "submit" || standalone || typeof value.requestId !== "string" || !value.requestId.startsWith("pwk:send-tools:") ||
         typeof value.content !== "string" || !value.content.trim() || /^[!/]/.test(value.content.trim())) {
-      throw new CommandError("invalid_request", "Tool changes require a direct message");
+      throw new CommandError("invalid_request", "Tool and skill changes require a direct message");
     }
-    parseConfig({ ...(value.config as Config), tools: value.nextTools });
+    const skills = value.nextSkills as Command["nextSkills"];
+    if (skills !== undefined && (!skills || typeof skills !== "object" || Array.isArray(skills) ||
+        Object.keys(skills).length !== 2 || !Object.hasOwn(skills, "skills") || !Object.hasOwn(skills, "system_prompt"))) {
+      throw new CommandError("invalid_request", "Invalid skill catalog change");
+    }
+    parseConfig({ ...(value.config as Config), tools: value.nextTools, ...skills });
   }
   if (value.method === "scan_entries") {
     const scan = value.entryScan as Command["entryScan"];

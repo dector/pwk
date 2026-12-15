@@ -20,6 +20,7 @@ type ChatEvent struct {
 	Timestamp         int64           `json:"timestamp"`
 	Activity          string          `json:"activity"`
 	Startup           *StartupPreview `json:"startup"`
+	SkillMenu         *SkillMenu      `json:"skillMenu,omitempty"`
 	Worker            WorkerEntry     `json:"worker"`
 	Workers           []WorkerEntry   `json:"workers"`
 }
@@ -55,6 +56,7 @@ type ChatCommand struct {
 	Tone         ChatTone `json:"tone,omitempty"`
 	Tool         string   `json:"tool,omitempty"`
 	ToolChanges  []string `json:"toolChanges,omitempty"`
+	SkillChanges []string `json:"skillChanges,omitempty"`
 	Private      bool     `json:"private,omitempty"`
 	QueueItemID  string   `json:"queueItemId,omitempty"`
 	QueueVersion int      `json:"queueVersion,omitempty"`
@@ -118,6 +120,12 @@ type QueueSummary struct {
 	Count         int  `json:"count"`
 	AutoAdvance   bool `json:"autoAdvance"`
 	AutoSendCount int  `json:"autoSendCount"`
+}
+
+type SkillMenu struct {
+	Path        string   `json:"path"`
+	Names       []string `json:"names,omitempty"`
+	Unavailable bool     `json:"unavailable,omitempty"`
 }
 
 type StartupPreview struct {

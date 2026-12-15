@@ -222,7 +222,9 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cwdChanged := c.huddle.CWD != e.Huddle.CWD
 			c.huddle, c.startup, c.commands = huddle{wireHuddle: e.Huddle}, e.Startup, e.Commands
 			c.toolChangesOnSend = e.ToolChangesOnSend
+			c.skillMenu = e.SkillMenu
 			c.pruneStagedTools()
+			c.pruneStagedSkills()
 			if cwdChanged {
 				c.git.stop()
 				gitRefresh = m.loadSidebarGit()
@@ -382,6 +384,9 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 
 	if len(c.pending.ToolChanges) > 0 {
 		c.stagedTools = nil
+	}
+	if len(c.pending.SkillChanges) > 0 {
+		c.stagedSkills = nil
 	}
 	if c.pending.Tone != "" {
 		// A recovered receipt may not carry a tone; the state already reflects it.

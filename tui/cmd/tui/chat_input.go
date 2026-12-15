@@ -443,8 +443,8 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	}
 	if key == "alt+r" {
 		if c.pending != nil {
-			if len(c.pending.ToolChanges) > 0 && !c.toolChangesOnSend {
-				c.notice = "Server does not support tool changes on send. Draft kept."
+			if (len(c.pending.ToolChanges) > 0 && !c.toolChangesOnSend) || (len(c.pending.SkillChanges) > 0 && c.skillMenu == nil) {
+				c.notice = "Tool or skill changes can’t be sent in this huddle. Draft kept."
 				return nil
 			}
 			// Replays are safe even while running: the server deduplicates requestId.
@@ -559,7 +559,20 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		startsHuddle: c.huddle.Lifecycle == "created" && (kind == "start" || kind == "submit" && !strings.HasPrefix(text, "/")),
 	}
 	if kind == "submit" && !strings.HasPrefix(text, "/") {
-		cmd.ToolChanges = c.stagedToolDiff()
+		cmd.ToolChanges = stagedSwitchDiff(c.stagedTools)
+		if c.huddle.Config != nil && c.huddle.Config.Mode == "normal" {
+			cmd.SkillChanges = stagedSwitchDiff(c.stagedSkills)
+			if len(cmd.SkillChanges) > 0 {
+				if c.skillMenu == nil || c.skillMenu.Unavailable {
+					c.notice = "Skill catalog unavailable. Draft kept."
+					return nil
+				}
+				if !c.skillReadEnabled() {
+					c.notice = "Enable read to change skills. Draft kept."
+					return nil
+				}
+			}
+		}
 		if len(cmd.ToolChanges) > 0 && !c.toolChangesOnSend {
 			c.notice = "Server does not support tool changes on send. Draft kept."
 			return nil

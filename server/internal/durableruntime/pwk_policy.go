@@ -36,15 +36,19 @@ func (w *Worker) submitWithTone(ctx context.Context, id string, config Config, r
 	return pwkpolicy.SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, err
 }
 
-func (w *Worker) submitWithTools(ctx context.Context, id string, config Config, requestID, content string, tools []string, tone *pwkpolicy.ToneTransition) (pwkpolicy.SubmissionReceipt, error) {
+func (w *Worker) submitWithTools(ctx context.Context, id string, config Config, requestID, content string, next Config, tone *pwkpolicy.ToneTransition) (pwkpolicy.SubmissionReceipt, error) {
 	p, _, err := w.activate(ctx, id, config)
 	if err != nil {
 		return pwkpolicy.SubmissionReceipt{}, err
 	}
-	tools = append([]string{}, tools...)
+	tools := append([]string{}, next.Tools...)
+	var skills *skillPrompt
+	if config.SystemPrompt != next.SystemPrompt || !slices.Equal(config.Skills, next.Skills) {
+		skills = &skillPrompt{Skills: append([]string{}, next.Skills...), SystemPrompt: next.SystemPrompt}
+	}
 	r, err := w.call(ctx, p, command{
 		Method: "submit", HuddleID: id, Config: &config, RequestID: requestID, Content: content,
-		NextTools: &tools, ToneTransition: tone,
+		NextTools: &tools, NextSkills: skills, ToneTransition: tone,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -55,7 +59,9 @@ func (w *Worker) submitWithTools(ctx context.Context, id string, config Config, 
 	}
 	w.mu.Lock()
 	if w.process == p && p.active[id] != nil {
-		p.active[id].config.Tools = slices.Clone(tools)
+		next.Tools = tools
+		next.Skills = slices.Clone(next.Skills)
+		p.active[id].config = next
 	}
 	w.mu.Unlock()
 	return pwkpolicy.SubmissionReceipt{ID: r.SubmissionID, Tone: r.Tone}, nil

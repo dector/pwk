@@ -33,26 +33,51 @@ func applyToolChanges(enabled, changes []string) ([]string, error) {
 	return next, nil
 }
 
+type sendConfigPatch struct {
+	Tools          []string                `json:"tools"`
+	Skills         *[]string               `json:"skills,omitempty"`
+	SystemPrompt   *string                 `json:"system_prompt,omitempty"`
+	SkillSelection *durable.SkillSelection `json:"skill_selection,omitempty"`
+}
+
+func (patch sendConfigPatch) apply(config *durable.Config) {
+	config.Tools = patch.Tools
+	if patch.Skills != nil {
+		config.Skills = *patch.Skills
+		config.SystemPrompt = *patch.SystemPrompt
+		config.SkillSelection = patch.SkillSelection
+	}
+}
+
 type pendingToolSend struct {
 	requestID string
-	encoded   string
-	tools     []string
+	patch     sendConfigPatch
 }
 
 // The journal identifies the config to publish if, and only if, the worker
 // committed the matching prompt and tool changes in its own transaction.
 func (s *Store) lookupToolSend(ctx context.Context, uid, workspaceKey string) (pendingToolSend, bool, error) {
 	var pending pendingToolSend
+	var encoded string
 	err := s.db.QueryRowContext(ctx, `SELECT request_id, tools FROM huddle_tool_sends WHERE huddle_uid = ?`, uid).
-		Scan(&pending.requestID, &pending.encoded)
+		Scan(&pending.requestID, &encoded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return pending, false, nil
 	}
 	if err != nil {
 		return pending, false, err
 	}
-	if err := json.Unmarshal([]byte(pending.encoded), &pending.tools); err != nil {
+	// Before skills were configurable, the journal stored just a tool array.
+	if len(encoded) != 0 && encoded[0] == '[' {
+		err = json.Unmarshal([]byte(encoded), &pending.patch.Tools)
+	} else {
+		err = json.Unmarshal([]byte(encoded), &pending.patch)
+	}
+	if err != nil {
 		return pending, false, err
+	}
+	if pending.patch.Tools == nil || pending.patch.Skills != nil && pending.patch.SystemPrompt == nil {
+		return pending, false, errors.New("invalid pending tool or skill configuration")
 	}
 	if s.toolSubmitReceipt == nil {
 		return pending, false, &durable.Error{Code: "configuration", Message: "Cannot recover a staged tool send with this engine"}
@@ -76,8 +101,12 @@ func (s *Store) settleToolSend(ctx context.Context, uid string, pending pendingT
 		return err
 	}
 	if committed && count != 0 {
-		_, err = tx.ExecContext(ctx, `UPDATE huddles SET config = json_set(config, '$.tools', json(?)), updated_at = ? WHERE uid = ?`,
-			pending.encoded, time.Now().UTC().Format(timestampLayout), uid)
+		encoded, err := json.Marshal(pending.patch)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE huddles SET config = json_patch(config, ?), updated_at = ? WHERE uid = ?`,
+			string(encoded), time.Now().UTC().Format(timestampLayout), uid)
 		if err != nil {
 			return err
 		}
@@ -96,12 +125,12 @@ func (s *Store) resolveToolSend(ctx context.Context, uid string, config *durable
 		return err
 	}
 	if committed {
-		config.Tools = pending.tools
+		pending.patch.apply(config)
 	}
 	return nil
 }
 
-func (h *Chat) submitToolChanges(ctx context.Context, huddle Huddle, cmd chatCommand, tools []string) (pwkpolicy.SubmissionReceipt, error) {
+func (h *Chat) submitToolChanges(ctx context.Context, huddle Huddle, cmd chatCommand, tools []string, planned *durable.Config) (pwkpolicy.SubmissionReceipt, error) {
 	policy := policyOperations(h.engine)
 	requestID := toolSendPrefix + cmd.RequestID
 	old := *huddle.Config
@@ -110,17 +139,28 @@ func (h *Chat) submitToolChanges(ctx context.Context, huddle Huddle, cmd chatCom
 		// A retry after admission must not reapply its changes over a newer config.
 		return pwkpolicy.SubmissionReceipt{ID: id}, err
 	}
-	encoded, err := json.Marshal(tools)
+	next := old
+	next.Tools = tools
+	patch := sendConfigPatch{Tools: tools}
+	if len(cmd.SkillChanges) > 0 {
+		if planned != nil {
+			next = *planned
+		} else if err := applySkillChanges(&next, cmd.SkillChanges); err != nil {
+			return pwkpolicy.SubmissionReceipt{}, err
+		}
+		patch.Skills, patch.SystemPrompt, patch.SkillSelection = &next.Skills, &next.SystemPrompt, next.SkillSelection
+	}
+	encoded, err := json.Marshal(patch)
 	if err != nil {
 		return pwkpolicy.SubmissionReceipt{}, err
 	}
-	pending := pendingToolSend{requestID: requestID, encoded: string(encoded)}
+	pending := pendingToolSend{requestID: requestID, patch: patch}
 	if _, err := h.store.db.ExecContext(ctx, `INSERT INTO huddle_tool_sends (huddle_uid, request_id, tools) VALUES (?, ?, ?)`,
-		huddle.UID, requestID, pending.encoded); err != nil {
+		huddle.UID, requestID, string(encoded)); err != nil {
 		return pwkpolicy.SubmissionReceipt{}, err
 	}
 	defer h.notifyChanged(huddle.UID)
-	receipt, err := policy.SubmitWithTools(ctx, huddle.UID, old, requestID, cmd.Content, tools, toneTransition(cmd.Tone))
+	receipt, err := policy.SubmitWithTools(ctx, huddle.UID, old, requestID, cmd.Content, next, toneTransition(cmd.Tone))
 	if err != nil {
 		// Leave the journal for recovery: a timeout is not proof of rejection.
 		return pwkpolicy.SubmissionReceipt{}, err

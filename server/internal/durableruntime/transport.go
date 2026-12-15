@@ -12,6 +12,11 @@ import (
 	"github.com/dector/pwk/server/internal/pwkpolicy"
 )
 
+type skillPrompt struct {
+	Skills       []string `json:"skills"`
+	SystemPrompt string   `json:"system_prompt"`
+}
+
 type command struct {
 	Standalone bool            `json:"standalone,omitempty"`
 	Method     string          `json:"method"`
@@ -21,6 +26,7 @@ type command struct {
 	Content    string          `json:"content,omitempty"`
 	InputDraft *wireInputDraft `json:"inputDraft,omitempty"`
 	NextTools  *[]string       `json:"nextTools,omitempty"`
+	NextSkills *skillPrompt    `json:"nextSkills,omitempty"`
 	*pwkpolicy.ToneTransition
 	conversationIdentity
 	RequestID       string              `json:"requestId,omitempty"`

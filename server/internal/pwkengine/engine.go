@@ -15,6 +15,7 @@ type Worker struct{ *core.Worker }
 
 type (
 	Config           = core.Config
+	SkillSelection   = core.SkillSelection
 	ProviderConfig   = core.ProviderConfig
 	RecoveryRequest  = core.RecoveryRequest
 	RecoveryResolver = core.RecoveryResolver

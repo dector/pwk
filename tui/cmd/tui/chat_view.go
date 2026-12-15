@@ -321,7 +321,7 @@ func (m model) chatStatusLine(s *screen, layout sidebarLayout) string {
 			line = s.paint(plain(hint), ansi.AttrBrightBlackForegroundColor)
 		}
 	}
-	if badge := c.stagedToolBadge(); badge != "" && !c.timeline && !c.composerListOpen() {
+	if badge := c.stagedSettingsBadge(); badge != "" && !c.timeline && !c.composerListOpen() {
 		if line != "" {
 			line = " · " + line
 		}

@@ -3,18 +3,24 @@ package pwkapi
 import "time"
 
 type HuddleConfig struct {
-	Provider      string   `json:"provider"`
-	Model         string   `json:"model"`
-	BaseURL       string   `json:"base_url"`
-	CWD           string   `json:"cwd"`
-	ProjectName   string   `json:"project_name"`
-	ProjectUUID   string   `json:"project_uuid"`
-	DirectoryKey  string   `json:"directory_key,omitempty"`
-	Tools         []string `json:"tools"`
-	Skills        []string `json:"skills"`
-	Mode          string   `json:"mode"`
-	SystemPrompt  string   `json:"system_prompt"`
-	ThinkingLevel string   `json:"thinking_level"`
+	Provider       string          `json:"provider"`
+	Model          string          `json:"model"`
+	BaseURL        string          `json:"base_url"`
+	CWD            string          `json:"cwd"`
+	ProjectName    string          `json:"project_name"`
+	ProjectUUID    string          `json:"project_uuid"`
+	DirectoryKey   string          `json:"directory_key,omitempty"`
+	Tools          []string        `json:"tools"`
+	Skills         []string        `json:"skills"`
+	SkillSelection *SkillSelection `json:"skill_selection,omitempty"`
+	Mode           string          `json:"mode"`
+	SystemPrompt   string          `json:"system_prompt"`
+	ThinkingLevel  string          `json:"thinking_level"`
+}
+
+type SkillSelection struct {
+	PathDisabled bool     `json:"pathDisabled"`
+	Disabled     []string `json:"disabled"`
 }
 
 // WorkspaceKey is empty for legacy huddles. A directory key is not a UUID.

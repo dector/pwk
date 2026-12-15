@@ -41,13 +41,14 @@ func resolveStartConfig(config durable.Config) (durable.Config, error) {
 		return config, &durable.Error{Code: "configuration", Message: err.Error()}
 	}
 	if slices.Contains(config.Tools, "read") {
-		names, catalog, err := discoverUserSkills(home)
+		catalog, err := scanUserSkills(home)
 		if err != nil {
 			return config, &durable.Error{Code: "configuration", Message: fmt.Sprintf("discovering ~/.agents/skills: %v", err)}
 		}
+		names, prompt := catalog.active(config.SkillSelection)
 		if len(names) != 0 {
 			config.Skills = names
-			config.SystemPrompt += catalog
+			config.SystemPrompt += prompt
 		}
 	}
 	return config, nil

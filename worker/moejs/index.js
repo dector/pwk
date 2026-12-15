@@ -91,9 +91,9 @@ async function submitHandoff(huddle, { requestId, content }) {
   }
 }
 
-async function submitWithTools(huddle, { requestId, content, tone, toneInstruction, nextTools }) {
+async function submitWithTools(huddle, { requestId, content, tone, toneInstruction, nextTools, nextSkills }) {
   const { root, config: old, webTools: previousWebTools } = huddle;
-  const config = { ...old, tools: nextTools };
+  const config = { ...old, tools: nextTools, ...nextSkills };
   const refreshWebTools = nextTools.some(name => isWebTool(name) && !old.tools.includes(name));
   const webTools = refreshWebTools ? await discoverWebTools(config, huddle.toolsURL) : previousWebTools;
   try {
@@ -101,7 +101,10 @@ async function submitWithTools(huddle, { requestId, content, tone, toneInstructi
       const live = await tx.doc(LiveDoc, root.id);
       const inbox = await tx.doc(InboxDoc, root.id);
       if (live.run || live.compactions?.length || inbox.items.length) throw new CommandError("busy", "Huddle is busy");
-      await configure(tx, root.id, agentTools(huddle.workspace.workerTools, config, webTools));
+      await configure(tx, root.id, {
+        ...agentTools(huddle.workspace.workerTools, config, webTools),
+        ...(nextSkills ? { instructions: config.system_prompt || null } : {}),
+      });
       // Set the matching tool routing before the commit wakes the model.
       huddle.config = config;
       huddle.webTools = webTools;

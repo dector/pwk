@@ -47,7 +47,7 @@ func (s *Store) projectRecoveryConfig(ctx context.Context, workspaceKey, uid str
 		return durable.Config{}, err
 	}
 	if committed {
-		config.Tools = pending.tools
+		pending.patch.apply(&config)
 	}
 	return config, nil
 }

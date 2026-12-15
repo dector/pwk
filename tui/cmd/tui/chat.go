@@ -30,6 +30,8 @@ type chatScreen struct {
 	motto             string
 	toolChangesOnSend bool
 	stagedTools       map[string]bool
+	stagedSkills      map[string]bool
+	skillMenu         *pwkapi.SkillMenu
 	toneSelection     chatTone // Local override until a direct send is acknowledged.
 	draft             string
 	composerEditor    *composerEditor

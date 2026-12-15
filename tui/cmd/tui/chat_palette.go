@@ -279,14 +279,14 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 	}
 	switch pressed {
 	case "enter":
-		if key.IsRepeat && p.level() == &chatToolActions {
+		if key.IsRepeat && (p.level() == &chatToolActions || p.level() == &chatSkillActions) {
 			return nil
 		}
 		return m.selectPaletteAction(palette, items[p.index])
 	default:
 		for _, item := range items {
 			shifted := item.hotkey != strings.ToLower(item.hotkey) && strings.EqualFold(key.Keystroke(), "shift+"+item.hotkey)
-			if pressed == item.hotkey || shifted {
+			if pressed == item.hotkey || shifted || (item.submenu == &chatSkillActions && pressed == "s") {
 				return m.selectPaletteAction(palette, item)
 			}
 		}
@@ -416,8 +416,24 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 		} else if !p.chat.toolChangesOnSend {
 			v.extraHint = "Update server to stage tools"
 		}
-		if len(items) == 0 && p.query == "" {
-			v.status = "No tools reported by the server"
+	}
+	if p.level() == &chatSkillActions {
+		v.extraHint = "Enter Toggle · / Search"
+		switch {
+		case p.chat.skillMenu == nil:
+			if p.chat.huddle.Config != nil && p.chat.huddle.Config.Mode != "normal" {
+				v.status = "Skills require normal mode"
+			} else {
+				v.status = "No skill catalog reported by the server"
+			}
+		case p.chat.skillMenu.Unavailable:
+			v.status = "Skill catalog unavailable"
+		case !p.chat.skillReadEnabled():
+			v.extraHint = "Enable read to change skills"
+		case len(p.chat.stagedSkills) > 0:
+			v.extraHint = "Applies on next send"
+		case len(p.chat.skillMenu.Names) == 0:
+			v.extraHint = "No skills found"
 		}
 	}
 	for i, item := range items {

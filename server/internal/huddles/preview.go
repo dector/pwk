@@ -8,6 +8,12 @@ import (
 	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
+type skillMenu struct {
+	Path        string   `json:"path"`
+	Names       []string `json:"names,omitempty"`
+	Unavailable bool     `json:"unavailable,omitempty"`
+}
+
 type startupPreview struct {
 	Instructions      []instructionSource `json:"instructions,omitempty"`
 	SkillsPath        string              `json:"skillsPath,omitempty"`
@@ -19,7 +25,7 @@ type startupPreview struct {
 }
 
 // Only report metadata. Starting the huddle discovers the files again.
-func previewStartup(config durable.Config) *startupPreview {
+func previewStartup(config durable.Config, catalog skillCatalog, skillErr error) *startupPreview {
 	preview := &startupPreview{}
 	if config.Mode != "normal" {
 		return preview
@@ -37,14 +43,14 @@ func previewStartup(config durable.Config) *startupPreview {
 		preview.Instructions = sources
 	}
 	if withSkills {
-		names, catalog, err := discoverUserSkills(home)
-		preview.SkillsPath = "~/" + userSkillsDir
-		preview.SkillsError = err != nil
-		if err == nil {
+		preview.SkillsPath = userSkillsPath
+		preview.SkillsError = skillErr != nil
+		if skillErr == nil {
+			names, prompt := catalog.active(config.SkillSelection)
 			slices.Sort(names)
 			preview.SkillNames, preview.SkillsCount = names, len(names)
 			lines := 0
-			for line := range strings.Lines(catalog) {
+			for line := range strings.Lines(prompt) {
 				if strings.TrimSpace(line) != "" {
 					lines++
 				}

@@ -24,6 +24,7 @@ type chatCommand struct {
 	Tone         pwkpolicy.Tone `json:"tone,omitempty"`
 	Tool         string         `json:"tool,omitempty"`
 	ToolChanges  []string       `json:"toolChanges,omitempty"`
+	SkillChanges []string       `json:"skillChanges,omitempty"`
 	Private      bool           `json:"private,omitempty"`
 	QueueItemID  string         `json:"queueItemId,omitempty"`
 	QueueVersion int            `json:"queueVersion,omitempty"`
@@ -31,6 +32,10 @@ type chatCommand struct {
 
 func validQueueItemID(id string) bool {
 	return len(id) <= 256 && strings.TrimSpace(id) != ""
+}
+
+func (cmd chatCommand) changesSettings() bool {
+	return len(cmd.ToolChanges) != 0 || len(cmd.SkillChanges) != 0
 }
 
 func (cmd chatCommand) enqueues() bool {
@@ -158,8 +163,8 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "/handoff requires a non-peek connection"})
 			continue
 		}
-		if len(cmd.ToolChanges) > 0 && (peek || cmd.Type != "submit" || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Tool changes require a direct chat message"})
+		if cmd.changesSettings() && (peek || cmd.Type != "submit" || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Tool and skill changes require a direct chat message"})
 			continue
 		}
 		if cmd.Tone != "" && (cmd.Type != "submit" || peek || !cmd.Tone.Valid() || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
@@ -233,7 +238,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	if ctx.Err() != nil {
 		return
 	}
-	if cmd.Type == "shell" || cmd.Type == "continue" || cmd.queueMutation() || len(cmd.ToolChanges) != 0 {
+	if cmd.Type == "shell" || cmd.Type == "continue" || cmd.queueMutation() || cmd.changesSettings() {
 		// Keep admission reserved after disconnect until the worker replies or
 		// the operation times out. Enqueue can still update the other viewers.
 		ctx = context.WithoutCancel(ctx)
@@ -285,10 +290,10 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		return
 	}
 	var nextTools []string
-	if len(cmd.ToolChanges) > 0 {
+	if cmd.changesSettings() {
 		policy := policyOperations(h.engine)
 		if policy.SubmitWithTools == nil || policy.ToolSubmitReceipt == nil {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "This engine does not support tool changes on send"})
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "This engine does not support tool or skill changes on send"})
 			return
 		}
 		nextTools, err = applyToolChanges(huddle.Config.Tools, cmd.ToolChanges)
@@ -297,6 +302,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			return
 		}
 	}
+	var planned *durable.Config
 	text := strings.TrimSpace(cmd.Content)
 	autoStart := huddle.Lifecycle == "created" && cmd.Type == "submit" &&
 		text != "" && !strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "!")
@@ -305,6 +311,12 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 			defer h.prepareActivity(uid)()
 		}
 		config, err := resolveStartConfig(*huddle.Config)
+		if err == nil && len(cmd.SkillChanges) > 0 {
+			next := config
+			next.Tools = nextTools
+			err = applySkillChanges(&next, cmd.SkillChanges)
+			planned = &next
+		}
 		if err == nil {
 			var sub *durable.Subscription
 			sub, err = h.startHuddle(callCtx, uid, config)
@@ -397,7 +409,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 		if text == "/handoff" {
 			inputID, err = h.submitHandoff(callCtx, uid, *huddle.Config, cmd.RequestID)
 		} else if nextTools != nil {
-			submission, err = h.submitToolChanges(callCtx, huddle, cmd, nextTools)
+			submission, err = h.submitToolChanges(callCtx, huddle, cmd, nextTools, planned)
 		} else if tone := toneTransition(cmd.Tone); tone != nil {
 			if submit := policyOperations(h.engine).SubmitWithTone; submit != nil {
 				submission, err = submit(callCtx, uid, *huddle.Config, cmd.RequestID, cmd.Content, *tone)

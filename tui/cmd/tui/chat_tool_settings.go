@@ -15,7 +15,7 @@ func chatToolItems(c *chatScreen) []chatAction {
 		return nil
 	}
 	enabled := c.huddle.Config.Tools
-	var items []chatAction
+	items := []chatAction{{label: "Skills", hotkey: "S", submenu: &chatSkillActions}}
 	seen := make(map[string]bool)
 	for _, command := range c.commands {
 		usage, ok := strings.CutPrefix(command.Command, "/tool ")
@@ -94,9 +94,9 @@ func (c *chatScreen) pruneStagedTools() {
 	}
 }
 
-func (c *chatScreen) stagedToolDiff() []string {
+func stagedSwitchDiff(staged map[string]bool) []string {
 	var changes []string
-	for name, enabled := range c.stagedTools {
+	for name, enabled := range staged {
 		sign := "-"
 		if enabled {
 			sign = "+"
