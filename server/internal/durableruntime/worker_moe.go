@@ -50,3 +50,8 @@ func openEngine(ctx context.Context, source, dataDir string, provider ProviderCo
 func (w *Worker) ListModels(ctx context.Context) ([]string, error) {
 	return w.moe.ListModels(ctx)
 }
+
+// AdvertisedDefaultModel returns the default model advertised by Ruta, if any.
+func (w *Worker) AdvertisedDefaultModel(ctx context.Context) (string, error) {
+	return w.moe.AdvertisedDefaultModel(ctx)
+}

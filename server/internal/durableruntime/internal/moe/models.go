@@ -20,9 +20,13 @@ var modelCatalogClient = &http.Client{
 	},
 }
 
-// ListModels reads the default provider's advertised IDs. It never forwards
-// upstream response bodies, credentials, or transport errors to the caller.
-func (b *Backend) ListModels(ctx context.Context) ([]string, error) {
+type modelCatalog struct {
+	Data []json.RawMessage `json:"data"`
+	Ruta json.RawMessage   `json:"ext-ruta"`
+}
+
+// readModelCatalog never forwards upstream bodies, credentials, or transport errors.
+func (b *Backend) readModelCatalog(ctx context.Context) (*modelCatalog, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.base.String()+"/models", nil)
 	if err != nil {
 		return nil, errors.New("could not create model discovery request")
@@ -44,11 +48,24 @@ func (b *Backend) ListModels(ctx context.Context) ([]string, error) {
 	if err != nil || len(body) > limit {
 		return nil, errors.New("could not read model discovery response within 2 MiB limit")
 	}
-	var catalog struct {
-		Data []json.RawMessage `json:"data"`
-	}
+	var catalog modelCatalog
 	if err := json.Unmarshal(body, &catalog); err != nil || catalog.Data == nil {
 		return nil, errors.New("model discovery response must contain a data array")
+	}
+	return &catalog, nil
+}
+
+func validModelID(id string) bool {
+	return id != "" && len(id) <= 512 && !strings.ContainsFunc(id, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	})
+}
+
+// ListModels reads the default provider's advertised IDs.
+func (b *Backend) ListModels(ctx context.Context) ([]string, error) {
+	catalog, err := b.readModelCatalog(ctx)
+	if err != nil {
+		return nil, err
 	}
 	ids := make([]string, 0, len(catalog.Data))
 	seen := make(map[string]bool)
@@ -56,11 +73,27 @@ func (b *Backend) ListModels(ctx context.Context) ([]string, error) {
 		var entry struct {
 			ID string `json:"id"`
 		}
-		if json.Unmarshal(raw, &entry) == nil && entry.ID != "" && len(entry.ID) <= 512 &&
-			!strings.ContainsFunc(entry.ID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) && !seen[entry.ID] {
+		if json.Unmarshal(raw, &entry) == nil && validModelID(entry.ID) && !seen[entry.ID] {
 			ids = append(ids, entry.ID)
 			seen[entry.ID] = true
 		}
 	}
 	return ids, nil
+}
+
+// AdvertisedDefaultModel returns an empty ID if Ruta does not advertise a default.
+func (b *Backend) AdvertisedDefaultModel(ctx context.Context) (string, error) {
+	catalog, err := b.readModelCatalog(ctx)
+	if err != nil || len(catalog.Ruta) == 0 {
+		return "", err
+	}
+	var ruta struct {
+		Defaults struct {
+			Model string `json:"model"`
+		} `json:"defaults"`
+	}
+	if json.Unmarshal(catalog.Ruta, &ruta) != nil || (ruta.Defaults.Model != "" && !validModelID(ruta.Defaults.Model)) {
+		return "", errors.New("model discovery returned an invalid Ruta default model")
+	}
+	return ruta.Defaults.Model, nil
 }

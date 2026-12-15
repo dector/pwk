@@ -128,6 +128,13 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Preset == "basic" {
 		config = withBasicPreset(config)
+		if input.Model == "" && input.ParentUID == "" {
+			config.Model, err = resolveBasicModel(r.Context(), h.engine, config.Model)
+			if err != nil {
+				writeError(w, http.StatusBadGateway, err.Error())
+				return
+			}
+		}
 	}
 	if input.ParentUID != "" && (input.Model == "" || input.ThinkingLevel == "") {
 		parent, err := h.store.Get(r.Context(), input.ParentUID)

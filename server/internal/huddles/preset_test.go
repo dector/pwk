@@ -12,8 +12,13 @@ import (
 type presetTestEngine struct {
 	Engine
 	defaults   durable.Config
+	advertised string
 	prepared   []durable.Config
 	prepareErr error
+}
+
+func (e *presetTestEngine) AdvertisedDefaultModel(context.Context) (string, error) {
+	return e.advertised, nil
 }
 
 func (e *presetTestEngine) Preview(context.Context, string) (durable.Config, error) {
@@ -38,7 +43,7 @@ func TestTogglePreviewPreset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &presetTestEngine{defaults: bare}
+	e := &presetTestEngine{defaults: bare, advertised: "ruta-model"}
 	h := &Chat{store: store, engine: e, preparing: make(map[string]bool)}
 	toggle := func(id, wantError string) Huddle {
 		t.Helper()
@@ -64,7 +69,7 @@ func TestTogglePreviewPreset(t *testing.T) {
 		t.Fatalf("initial preset = %q", preset)
 	}
 	basic := bare
-	basic.Mode, basic.Model, basic.ThinkingLevel = "normal", "sol-6.2+auto", "medium"
+	basic.Mode, basic.Model, basic.ThinkingLevel = "normal", "ruta-model", "medium"
 	basic.Tools = []string{"read", "bash", "edit", "write", "codemode"}
 	assertPreset := func(saved Huddle, label string, config durable.Config) {
 		t.Helper()

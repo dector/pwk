@@ -7,15 +7,13 @@ import (
 	durable "github.com/dector/pwk/server/internal/pwkengine"
 )
 
-const (
-	basicModel     = "sol-6.2+auto"
-	basicReasoning = "medium"
-)
+const basicReasoning = "medium"
 
 var basicTools = []string{"read", "bash", "edit", "write", "codemode"}
 
 func isBasic(config durable.Config) bool {
-	if config.Mode != "normal" || config.Model != basicModel || config.ThinkingLevel != basicReasoning || len(config.Tools) != len(basicTools) {
+	// Model choice is independent of the preset's mode, tools, and reasoning.
+	if config.Mode != "normal" || config.ThinkingLevel != basicReasoning || len(config.Tools) != len(basicTools) {
 		return false
 	}
 	for _, tool := range basicTools {
@@ -41,23 +39,43 @@ func previewPreset(huddle Huddle) string {
 }
 
 func withBasicPreset(config durable.Config) durable.Config {
-	config.Mode, config.Model, config.ThinkingLevel = "normal", basicModel, basicReasoning
+	config.Mode, config.ThinkingLevel = "normal", basicReasoning
 	config.Tools = slices.Clone(basicTools)
 	return config
 }
 
+func resolveBasicModel(ctx context.Context, engine Engine, fallback string) (string, error) {
+	if catalog, ok := engine.(interface {
+		AdvertisedDefaultModel(context.Context) (string, error)
+	}); ok {
+		model, err := catalog.AdvertisedDefaultModel(ctx)
+		if err != nil {
+			return "", &durable.Error{Code: "configuration", Message: "could not resolve Basic preset model: " + err.Error()}
+		}
+		if model != "" {
+			return model, nil
+		}
+	}
+	return fallback, nil
+}
+
 // The caller holds the huddle lock, so the toggle uses the latest saved config.
 func (h *Chat) togglePreset(ctx context.Context, old durable.Config) (durable.Config, error) {
+	defaults, err := h.engine.Preview(ctx, old.CWD)
+	if err != nil {
+		return old, err
+	}
 	next := old
 	if isBasic(old) {
-		defaults, err := h.engine.Preview(ctx, old.CWD)
-		if err != nil {
-			return old, err
-		}
 		next.Mode, next.Model, next.ThinkingLevel = defaults.Mode, defaults.Model, defaults.ThinkingLevel
 		next.Tools, next.Skills, next.SystemPrompt = defaults.Tools, defaults.Skills, defaults.SystemPrompt
 	} else {
+		model, err := resolveBasicModel(ctx, h.engine, defaults.Model)
+		if err != nil {
+			return old, err
+		}
 		next = withBasicPreset(old)
+		next.Model = model
 	}
 	return next, nil
 }
