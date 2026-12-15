@@ -1,230 +1,126 @@
-## Breaking change: Huddle naming
+# PWK
 
-Update the server, TUI, and worker together. HTTP and WebSocket routes now use
-`/huddles` instead of `/sessions`. The WebSocket metadata frame is now
-`{"type":"huddle","huddle":{...}}`, and the worker protocol uses `huddleId`
-instead of `sessionId`. The old API names are not accepted.
+PWK runs persistent AI coding conversations called **huddles**. Use `pwk` to work in the terminal or send a prompt from a script. The Go server (`pwkd`) runs Pi Durable in-process through moejs and connects to your model provider. A separate, read-only Web UI lets you browse huddles and transcripts.
 
-The server migrates the existing SQLite database on startup. Huddle IDs and
-stored conversation history are preserved. Older servers cannot open the
-migrated database.
+## Get started
 
-## Huddle history
+### Use the Linux release
 
-Use **↑/↓** or **j/k** to browse huddles. The preview shows the first user
-message and the latest saved message, separated by an ellipsis. It moves below
-the list on narrow terminals and doesn't open or resume the huddle. Press
-**Enter** to open the selected huddle or **N** to start a new one.
+Download `pwkd-linux-amd64` and `pwk-linux-amd64` from the [rolling prerelease](https://github.com/dector/pwk/releases/tag/latest). Install them somewhere on your `PATH` as `pwkd` and `pwk`, and make them executable. `pwkd` includes the engine bundle and does not need Bun at runtime. The release does not include the Web UI.
 
-The top-right Git badge shows the selected huddle's worktree on the server.
-`+N -M` counts uncommitted line changes against `HEAD`, excluding untracked and
-binary files. `↑N` and `↓N` appear only for nonzero ahead and behind counts
-against the configured upstream as of the last fetch. The badge never fetches
-from the remote. Press **r** to refresh.
+Configure the server's model provider before sending your first prompt:
 
-## CLI handoffs
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `PWK_PROVIDER_BASE_URL` | Model API base URL, including `/v1` for Ruta | `http://127.0.0.1:23162/v1` |
+| `PWK_MODEL` | Default model ID | `cheff` |
+| `PWK_PROVIDER_API_KEY` | Server-side bearer token when required by the provider | Unset |
 
-Ask your agent to “create a handoff using `pwk ai`” to continue in a fresh
-huddle instead of compacting the current conversation. `pwk ai` prints the
-agent workflow without connecting to the server or creating anything. The
-agent creates a new huddle with the task context and gives you its title and
-ID so you can switch to it. The original huddle stays intact.
+Use Ruta or a provider that advertises compatible metadata. The model must appear at `<base URL>/models`, with `supported_endpoints` in `ext-ruta` or legacy `ext-pproxy` listing `/v1/chat/completions` or `/v1/responses`. A generic OpenAI-compatible endpoint may not advertise this metadata. Ruta features such as Titler and web tools also need to be enabled and granted to PWK's key.
+
+Run `pwkd` from a stable working directory (or set absolute storage paths below). In another terminal, `cd` into your project and run `pwk`. Press **N** in history to create a huddle, then send a prompt. The first plain prompt starts the huddle; use `/start` to start without sending one.
+
+### Run from source
+
+From the repository root, with `ror`, Go (see `go.mod` in each module), and Bun (see [`.bun-version`](.bun-version)) installed:
 
 ```sh
+ror server  # terminal 1
+ror ui      # terminal 2
+```
+
+`ror server` runs under Gust with hot reload disabled. It installs the guest dependencies, bundles the Pi Durable adapter, and builds and runs `pwkd` from `server/`. The task uses `worker/.env` as a fallback for the three provider variables above; explicit environment variables win. For a direct `pwkd` invocation, set `PWK_MOEJS_ENV_FILE` if you want to load those settings from a file. `ror ui` enables Git Loom; `ror ui:install` installs that TUI build as `~/.local/bin/pwk`.
+
+## Server access and storage
+
+**Keep PWK on a trusted network.** `pwkd` listens on `127.0.0.1:10789` by default (`HOST` and `PORT` override it). The management API has no built-in authentication. The protocol-version header checks compatibility, not identity. Keep both the server and Web UI private; for remote access, use an SSH tunnel or an authenticated TLS proxy rather than exposing either service directly. Even the read-only Web UI exposes transcripts.
+
+The TUI defaults to `http://localhost:10789`; set `SERVER_URL` to use another address. **The huddle's working directory must exist on the server.** Changing `SERVER_URL` does not upload or map files. The TUI's new-huddle form lets you enter a server-side path; `pwk -p` sends the directory you run it from. Tools run with the server account's permissions. A huddle's working directory is not a filesystem sandbox.
+
+Keep **both** storage locations when moving or upgrading the server:
+
+| Variable | Stores | Default |
+| --- | --- | --- |
+| `DATABASE_PATH` | Huddle metadata in SQLite | `pwk.db` |
+| `ENGINE_DATA_DIR` | Durable conversation data, including message history | `.pwk/engine` |
+
+Relative paths are resolved from the server process's working directory. With `ror server`, that's `server/`, not the repository root. Starting `pwkd` from a different directory without setting these paths can make existing huddles or history appear missing. Stop the server before making a filesystem backup and save both locations together.
+
+## Huddle settings
+
+### Presets and models
+
+- **Bare** is the out-of-box preset: the server's default model, reasoning off, no tools, and Mini mode (no instruction discovery).
+- **Basic** selects Normal mode and medium reasoning, with `read`, `bash`, `edit`, `write`, `codemode`, `web_search`, and `web_fetch` configured. It uses Ruta's advertised default model when available, otherwise the server default. Web tools are only exposed to the model when Ruta advertises them for PWK's key.
+
+Press **Ctrl+P** in preview to switch presets without starting the huddle. Run `pwk +config` to create or fill in the user config (`~/.config/pwk/config.json` on a typical Linux setup). Set `default_preset` to `bare` or `basic`; `PWK_DEFAULT_PRESET` overrides it. The config also supports `timezone` and a list of `models`.
+
+Open **Ctrl+, → Models** to browse the server's catalog, choose a custom model, change reasoning, or select **Default**. If a saved model is no longer available, reopen the chat to read the history and choose a replacement before sending another prompt.
+
+### Instructions and skills
+
+`/mode mini` skips instruction discovery. `/mode normal` loads `~/AGENTS.md` from the server account, then project `AGENTS.md` files from the Git root down to the huddle's working directory. Outside Git it checks only the working directory for project instructions. Set the mode in preview; discovery runs at startup, not when you enter `/mode`. The saved instruction snapshot survives restarts and later file edits. Changing mode alone doesn't change the model or tools.
+
+Normal mode with `read` enabled also discovers `SKILL.md` under the server account's `~/.agents/skills/`. `~/.agents` may be a relative symlink within the account's home; `skills` itself must not be a symlink. Discovery skips symlinks inside `skills`, hidden subdirectories, and `node_modules`. It doesn't scan project directories or `~/.pi/agent/skills/`.
+
+Skills need YAML `name` and `description` fields. The first valid duplicate name in lexical traversal order wins. Skills with `disable-model-invocation: true` are excluded; `/skill:name` isn't supported. The catalog is saved at startup; skill files stay live and can be read on demand. Skills don't grant tools. Instruction text is visible to huddle clients and sent to the model provider; don't put secrets in it.
+
+### Tool access
+
+Use `/t +NAME` or `/t -NAME` (`/tool` is equivalent) in preview or in an idle, started huddle. `/+tool NAME` also enables a tool in preview. Configurable tools are `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `worker`, `codemode`, `web_search`, and `web_fetch`.
+
+- **Discovery:** `grep`, `find`, and `ls` are off in both presets. `grep` searches file contents and requires `rg` on the **server's** `PATH`. `find` matches globs, includes dotfiles, and honors `.gitignore`, `.ignore`, and `.rgignore` in the tree and its ancestors, but not Git's global excludes or `.git/info/exclude`. `ls` lists directory entries, including dotfiles. None requires `bash`. Read-only does not mean repo-only: these tools can read outside the workspace within the server user's OS permissions.
+- **Web:** `web_search` and `web_fetch` can be toggled separately. They support public content only; PWK sends the query or URL to Ruta, not to the target site. Upstream search/fetch keys stay in Ruta. If Ruta permissions change, toggle the tool off and back on to refresh availability. Ruta also checks permissions on every call.
+- **Codemode:** Scripts run in a separate JavaScript runtime with time and memory limits and no direct host access. They can call only the tools enabled for the huddle, and those tools keep their normal permissions. Journaled nested results are replayed after restart without rerunning the tools. A non-retryable call such as `bash` that was in flight at interruption may already have produced side effects.
+
+## Work in the TUI
+
+### History, projects, and transcripts
+
+- **↑/↓** or **j/k** browse history, **Enter** opens the selected huddle, **N** starts a new one, and **r** refreshes. The preview shows the first user message and latest saved message without opening or resuming the huddle. On narrow terminals it moves below the list.
+- The history Git badge shows the selected huddle's worktree **on the server**. `+N -M` counts uncommitted changes against `HEAD`, excluding untracked and binary files. `↑N` and `↓N` show nonzero counts against the configured upstream as of the last fetch. The badge does not fetch.
+- Run `pwk +init` inside a Git worktree to create or fill in `.pwk/pwk.kdl` at the Git root. It sets a project name and UUID; use `--no.uuid` to skip generating a UUID. The server reads project settings from its checkout. A working directory can override the project name, but only the Git root can declare the UUID. New huddles use the UUID for durable storage when present, otherwise a directory-based key. Ruta receives the project name only when it advertises project tracking.
+- In chat, **Ctrl+, → Huddle → Timeline** lets you inspect full messages, select and copy messages, and fork from eligible entries. In the fork, **Huddle → Go → Parent** jumps back to the source entry.
+- To share a transcript, use **Ctrl+, → Huddle → Export → Share**. Turning sharing on copies a revocable link; selecting **Share [ON]** turns it off. Anyone with the link who can reach the server can read the shared transcript, including saved instructions, tool activity, and future turns. Review it before sharing. Turning sharing off doesn't retract copies someone already made.
+
+### Prompts, drafts, and actions
+
+- **Ctrl+?** or **F1** opens keyboard help; `/help` shows commands for the current huddle state. Open the actions palette with **Ctrl+,**. Use **↑/↓**, **j/k** outside search, or the displayed hotkeys. **/** searches the current menu and **Esc** backs out.
+- **Alt+Enter** queues a prompt; **Ctrl+Alt+Enter** queues it to send when idle. **Huddle → Queue** lets you inspect and manage queued prompts. In chat, **Ctrl+Enter** sends when idle; press it twice to steer an active run. **Ctrl+X** twice interrupts, **Ctrl+R** reconnects, and **Alt+R** retries an unacknowledged request or continues a failed run.
+- **Ctrl+T** cycles the primary tone (RAW, ITERATE, TELL); **Ctrl+Alt+T** toggles the secondary ASKME tone. Tones guide the conversation; they don't change tool permissions.
+- Drafts are saved locally and sync with the server when available. **Ctrl+D** saves the draft locally and quits. When history cannot load, the TUI can list recoverable local drafts. Use **Drafts → Resolve conflict** or **Restore recovery copy** when offered. This is separate from **Notes → Save draft / Restore draft**, a one-per-huddle, in-memory stash useful before `/start` clears the composer. The stash actions don't overwrite existing text.
+- **Huddle → Archive** asks for confirmation. `/new` completes the current huddle and opens the new-huddle form.
+
+### Titles and handoffs
+
+For a new huddle without a custom title, PWK sends a short excerpt of the first prompt to Ruta Titler in the background. Chat doesn't wait. If Titler fails or isn't available, PWK keeps the default title and doesn't retry on later messages. Existing huddles aren't auto-renamed, and a manual rename wins. In **Rename**, press **Ctrl+S** to suggest a title from the first saved user message, then edit and save with **Enter** or cancel with **Esc**.
+
+Use `/handoff` in an idle, started huddle to continue in a fresh top-level huddle instead of compacting. The agent gets a built-in tool for that turn to create the destination and send a summary, without shell access. The destination is asked to acknowledge and wait. The original stays open. Native handoffs form a chain; use its latest huddle to hand off again.
+
+## Use the CLI without opening the TUI
+
+```sh
+pwk -p "$prompt" --json
 pwk -p "$handoff" --no-headless --title "$title" --json
 ```
 
-`-p` creates a huddle, sends the first prompt, and waits for a reply without
-opening the TUI. By default it creates a headless huddle. `--no-headless`
-makes a top-level huddle appear in the normal list instead. `--title TITLE`
-sets its title; omit it to use the default. `--json` includes the new huddle ID
-when available.
+`-p` creates a huddle, sends the first prompt, and waits for a reply. New CLI huddles are headless by default; `--no-headless` makes a top-level huddle appear in the normal list. `--in HUDDLE_ID` creates a child of that huddle instead of submitting into it. `-m MODEL[,r=LEVEL]` overrides the model and optionally reasoning (for example, `-m cheff,r=low`). `--json` includes the new huddle ID when available, including on some failures.
 
-## Chat shortcuts
+Ask an agent to “create a handoff using `pwk ai`” for a CLI-based handoff. `pwk ai` prints the workflow locally; it doesn't contact the server or create a huddle itself. The agent runs the second command above from the task directory and reports the title and ID. This is separate from the native `/handoff` chain.
 
-Press **Ctrl+?** (or **F1** if your terminal doesn't send Ctrl+?) to open the
-keyboard shortcuts dialog. Press **Esc** to close it.
+## Web UI
 
-Press **Ctrl+,** in chat to open the actions palette. Use **↑/↓** to move,
-**/** to search the current menu, or the hotkey shown on the right. **j/k**
-also moves outside search. **Esc** exits search or goes back one menu level.
+With the server running, use `ror webui` from the repository root and open <http://localhost:10788/app>. The Web UI is a separate process and uses `SERVER_URL` to reach `pwkd` (default `http://127.0.0.1:10789`). It groups huddles by project or working directory, supports filtering and in-list previews, and shows read-only transcripts with Markdown and raw views. You can refresh a transcript without reloading the page.
 
-To set a draft aside while you run `/start`, press **Ctrl+,**, then **n**, **s**
-(**Notes ›** → **Save draft**). Once `/start` clears the composer, press
-**Ctrl+,**, then **n**, **r** to restore it. Each huddle has one stash in memory
-until you quit the TUI. Saving and restoring never overwrite existing text.
+**`ror webui` requests Tailscale Serve** through Gust's `-T` flag. If Serve is available, tailnet users allowed by your Tailscale policy can access the Web UI and its transcripts. Use the dev command without `-T` if you want loopback-only access.
 
-To archive the current huddle, press **Ctrl+,**, then **h** (**Huddle ›**) and
-**Shift+A** (**Archive ›**). Confirm with **y** or cancel with **n**.
+Enable **Desktop notifications** in `/app` and grant browser permission to receive alerts for completed replies and failed runs. Keep the `/app` page open; alerts are relayed through a live connection, not sent as background push notifications. The browser needs a secure context, such as localhost or HTTPS.
 
-To continue in a fresh huddle instead of compacting, type `/handoff` in an
-idle, started huddle. The agent uses a built-in tool enabled for that turn to
-create a huddle in the normal list and send it a summary of the goal, progress,
-stopping point, and remaining work. No shell access is needed. The receiving
-agent is asked to acknowledge the summary and wait. The original huddle stays
-open. Use the title the agent reports to find and open the new huddle.
+## Upgrading and compatibility
 
-## Huddle titles with Ruta
+- **The Bun worker is retired.** Update `pwkd` and `pwk` together, and rebuild the standalone Web UI if you use it. Keep the same `DATABASE_PATH` and `ENGINE_DATA_DIR`. Bun remains a build tool, not a release runtime dependency.
+- **Upgrading from Sessions:** The old `/sessions` routes are no longer accepted. Use `/huddles`; the chat metadata frame is now `{"type":"huddle","huddle":{...}}`, and the engine protocol uses `huddleId` instead of `sessionId`. The server migrates the SQLite metadata database on startup and preserves IDs and saved history. Back up before upgrading: older servers cannot open the migrated database.
+- **Live status:** The TUI uses one server-wide WebSocket at `GET /huddles/status`, separate from chat. Snapshots and updates cover queues, activity, unread replies, and sub-huddle counts. Reconnect replaces local status with a new snapshot; there is no HTTP polling fallback. Committed previews still load from `GET /huddles/{uid}/history-preview`. Go clients can use `ConnectStatus`. The Web UI uses `GET /v2/huddles` for listing and `GET /v2/notifications` for the upstream notification stream.
+- **Git Loom:** Builds with `feat.gitloom` enable **Push** only when the server confirms the TUI's Linux boot ID matches. Other Git write actions are disabled. This is a locality hint for a trusted server, not proof both processes see the same checkout. Set `PWK_NO_BOOT_ID=1` to omit the ID and keep Git Loom read-only. Headless mode, read-only peeks, and builds without Git Loom don't send it. API clients can opt in with `DialChatWithBootID` (`PWK-Boot-ID`, with `PWK-Same-Boot: true` on a match); `DialChat` doesn't send it.
 
-When you send the first prompt in a new huddle without a custom title, PWK
-sends a short excerpt to Ruta Titler in the background. Chat doesn't wait.
-If Titler is unavailable or fails, PWK keeps the default title and doesn't
-retry on later messages. Existing huddles are not renamed automatically, and
-a manual rename always wins.
-
-In **Rename**, press **Ctrl+S** to suggest a title from the first saved user
-message. Edit the suggestion and press **Enter** to save, or press **Esc** to
-leave the saved title unchanged.
-
-Enable Titler in Ruta's settings and grant it to the client configured with
-`PWK_PROVIDER_API_KEY`.
-
-## Changing tools
-
-Use `/tool +<name>` to enable a tool and `/tool -<name>` to disable it.
-`/t` is an alias. Both work before `/start` and in idle, started huddles.
-Configurable tools: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`,
-`worker`, `codemode`, `web_search`, and `web_fetch`. The `/+tool <name>` command
-still works before start.
-
-## Read-only discovery tools
-
-Use `/t +grep`, `/t +find`, or `/t +ls` to opt in.
-These tools are not in Basic. `grep` searches file contents and
-returns paths and line numbers. `find` matches file globs, includes dotfiles,
-and reads `.gitignore`, `.ignore`, and `.rgignore` rules in the search tree and
-its ancestors. It does not read Git's global excludes or `.git/info/exclude`.
-`ls` lists directory entries, including dotfiles. Only `grep` requires `rg`
-(ripgrep) on the **server's** `PATH`. These tools don't require `bash`. When
-Codemode is configured, scripts can also call the discovery tools that are
-enabled for that huddle.
-
-**Read-only does not mean repo-only.** The huddle's working directory resolves
-relative paths; it is not a filesystem sandbox. Enabled file tools can access
-paths outside the workspace within the server user's OS permissions. Codemode
-has no direct filesystem access, but its calls inherit the enabled tools'
-permissions. If `bash` is enabled, it also runs with the server user's
-filesystem permissions.
-
-## Web search and fetch (opt-in)
-
-Use `/t +web_search` or `/t +web_fetch` to opt in separately. Use the `-`
-form to turn them off. Neither tool is in Bare or Basic. Ruta must have a
-provider configured for that tool and allow it for PWK's client key. PWK uses
-`PWK_PROVIDER_API_KEY`; upstream search/fetch keys stay in Ruta.
-
-PWK checks availability when opening a huddle with a web tool enabled or when
-enabling one in a running huddle. A tool that Ruta doesn't advertise stays
-hidden from the model. If permissions change, toggle the tool off and back on
-to refresh discovery. Ruta checks access again on every call. Only public web
-content is supported; PWK sends the query or URL to Ruta, not to the target site.
-
-## Codemode
-
-Basic includes Codemode; Bare does not. Use `/t +codemode` to enable it
-manually or `/t -codemode` to turn it off. Scripts can only call enabled
-tools, so enable any additional tools separately. To try it, ask: “Use Codemode to read a file in this directory
-and return only its first line.”
-
-Scripts run in a separate JavaScript runtime with time and memory limits and
-no direct host access. Nested tools keep their normal permissions, including
-host filesystem access for `read` and shell access for `bash`. Enabling
-Codemode does not enable extra model or image-generation tools.
-
-After a restart, journaled nested results are replayed without running the
-tools again. An in-flight tool that is unsafe to retry, such as `bash`, is
-reported as interrupted and may already have produced side effects.
-
-## Git Loom
-
-When built with Git Loom, the TUI sends its Linux boot ID when opening or
-reconnecting to a chat. Git Loom enables **Push** only if the server confirms a
-match. Other Git write actions remain disabled. A boot ID match is a locality
-hint for a trusted server, not proof that both processes see the same checkout.
-
-Set `PWK_NO_BOOT_ID=1` to omit the boot ID and keep Git Loom read-only. Chat
-still works. Headless mode, read-only peeks, and builds without Git Loom do not
-send the ID.
-
-For API clients, `PWK-Boot-ID` is an optional header on the chat WebSocket
-upgrade request. The server replies with `PWK-Same-Boot: true` only on a match;
-it never exposes its own boot ID. The Go client's `DialChat` omits the header.
-Clients that want to share a boot ID can use `DialChatWithBootID` instead.
-
-## Live huddle status
-
-The TUI opens one server-wide WebSocket at `GET /huddles/status`, separate
-from chat sockets. It receives a snapshot of queue counts and huddle activity
-(running and failed status, unread replies, and sub-huddle counts), followed by
-live updates. A queue count of zero clears the badge. On reconnect, the TUI
-replaces its status with the new snapshot. There is no HTTP polling fallback.
-
-The TUI also watches the selected huddle's preview activity over this socket.
-`GET /huddles/{uid}/history-preview` is still used to load committed excerpts
-and on-demand previews. Go clients can open the status stream with `ConnectStatus`.
-
-## Preview presets
-
-Sending your first plain prompt starts the huddle with the current settings.
-Use `/start` if you want to start without sending a prompt. Other commands
-keep their existing behavior.
-
-New TUI huddles start in **Bare**: the default model, reasoning off, no tools,
-and no `AGENTS.md` discovery. While in preview, press **Ctrl+P** to switch to
-**Basic**: `read`, `bash`, `edit`, `write`, and `codemode` tools, normal mode,
-model `sol`, and medium reasoning. Press it again to return to Bare. The preview shows the
-confirmed preset and its settings; switching doesn't send a chat message or
-start the huddle.
-
-## Huddle modes
-
-Choose a mode in preview, before starting the huddle:
-
-- `/mode mini` (default): don't discover agent instructions.
-- `/mode normal`: at startup, load `~/AGENTS.md` from the account running the
-  server, then project `AGENTS.md` files from the Git root down to the huddle's
-  working directory. Outside Git, only the working directory is checked for
-  project instructions. No subdirectories are scanned.
-
-`/mode` only records the choice; it doesn't read any instruction files. A
-successful start saves the `AGENTS.md` snapshot with the huddle. Later file
-edits and worker restarts don't change it. Modes do not change tools or model
-settings.
-
-In normal mode, instruction text is visible to huddle clients and is sent to
-the configured model provider. Don't put secrets in these files.
-
-## Skills
-
-In Normal mode with the `read` tool enabled (including the Basic preset),
-startup discovers `SKILL.md` files under the server account’s `~/.agents/skills/`.
-`~/.agents` may be a relative symlink that resolves within the server account’s
-home (for example, `~/.agents → .agent`). The `skills` directory itself must not
-be a symlink. Within it, symlinks, hidden subdirectories, and `node_modules` are
-skipped. Project directories and `~/.pi/agent/skills/` are not scanned.
-
-Skills need YAML frontmatter with a `name` and `description`. For duplicate
-names, the first valid skill in lexical traversal order wins; the server logs
-both paths. Skills with `disable-model-invocation: true` are excluded because
-PWK does not yet support `/skill:name`.
-
-The TUI lists the names, and the model gets the names, descriptions, and paths.
-It can read the full skill on demand. The catalog is saved at startup, but the
-files themselves stay live. Skills do not grant any additional tools.
-
-## Run the server
-
-From the repository root, run `ror server`, then run `ror ui` in another
-terminal. The server task uses Bun to bundle the Pi Durable adapter and runs
-it inside the Go server with moejs. The release binary includes the bundle
-and does not require Bun at runtime. The standard task uses `worker/.env` as
-a fallback for provider settings. The TUI connects to `http://localhost:10789`
-by default; set `SERVER_URL` to connect to another server.
-
-For an installed release, replace `pwkd` with the updated binary before
-restarting. Keep the same `DATABASE_PATH` and `ENGINE_DATA_DIR` to use your
-existing huddles and history. The Bun worker and its engine-selection settings
-are no longer supported.
-
-Open [the architecture diagram](docs/arch.html) in a browser to see what
-passes between the TUI, Go, Pi Durable, and the model provider.
+See the [architecture diagram](docs/arch.html) for how the TUI, Go server, Pi Durable, and model provider fit together.
