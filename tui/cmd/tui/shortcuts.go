@@ -38,7 +38,7 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"Ctrl+X twice", "Interrupt current run"},
 	{"Ctrl+R", "Reconnect"},
 	{"Ctrl+T", "Cycle primary tone: RAW / ITERATE / TELL"},
-	{"Ctrl+Alt+T", "Cycle secondary tone: ASKME"},
+	{"Ctrl+Alt+T", "Cycle secondary tone: ASKME / ASKME-mk2"},
 	{"Alt+R", "Retry unacknowledged request or continue failed run"},
 	{"Ctrl+P", "Switch preset before /start"},
 	{"Ctrl+Q", "Return to huddle history"},

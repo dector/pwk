@@ -49,7 +49,7 @@ func composerToneColors(tone chatTone) (accent, muted ansi.RGBColor) {
 		accent = composerLavender
 	case toneTell:
 		accent = composerTeal
-	case toneAskMe:
+	case toneAskMe, toneAskMeMk2:
 		accent = composerLime
 	default:
 		return composerGold, composerMutedGold

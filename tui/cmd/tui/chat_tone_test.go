@@ -53,8 +53,8 @@ func TestChatSecondaryTone(t *testing.T) {
 	}
 	c.state.Tone = toneAskMe
 	m.Update(secondary)
-	if got := c.toneBadge(); got != "(ASKME)" {
-		t.Fatalf("secondary shortcut should keep active ASKME, got %q", got)
+	if got := c.toneBadge(); got != ">ASKME-mk2<" {
+		t.Fatalf("secondary shortcut should preview ASKME-mk2 from active ASKME, got %q", got)
 	}
 	m.Update(primary)
 	if got := c.toneBadge(); got != ">RAW<" {

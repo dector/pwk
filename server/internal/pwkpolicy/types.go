@@ -2,7 +2,9 @@ package pwkpolicy
 
 type Tone string
 
-func (t Tone) Valid() bool { return t == "raw" || t == "iterate" || t == "tell" || t == "askme" }
+func (t Tone) Valid() bool {
+	return t == "raw" || t == "iterate" || t == "tell" || t == "askme" || t == "askme-mk2"
+}
 
 // ToneTransition carries the caller's instruction, applied only when the tone changes.
 type ToneTransition struct {

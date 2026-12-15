@@ -165,8 +165,9 @@ type ToolCall struct {
 type ChatTone string
 
 const (
-	ToneRaw     ChatTone = "raw"
-	ToneIterate ChatTone = "iterate"
-	ToneTell    ChatTone = "tell"
-	ToneAskMe   ChatTone = "askme"
+	ToneRaw      ChatTone = "raw"
+	ToneIterate  ChatTone = "iterate"
+	ToneTell     ChatTone = "tell"
+	ToneAskMe    ChatTone = "askme"
+	ToneAskMeMk2 ChatTone = "askme-mk2"
 )

@@ -9,15 +9,16 @@ import (
 type chatTone = pwkapi.ChatTone
 
 const (
-	toneRaw     = pwkapi.ToneRaw
-	toneIterate = pwkapi.ToneIterate
-	toneTell    = pwkapi.ToneTell
-	toneAskMe   = pwkapi.ToneAskMe
+	toneRaw      = pwkapi.ToneRaw
+	toneIterate  = pwkapi.ToneIterate
+	toneTell     = pwkapi.ToneTell
+	toneAskMe    = pwkapi.ToneAskMe
+	toneAskMeMk2 = pwkapi.ToneAskMeMk2
 )
 
 var (
 	primaryTones   = []chatTone{toneRaw, toneIterate, toneTell}
-	secondaryTones = []chatTone{toneAskMe}
+	secondaryTones = []chatTone{toneAskMe, toneAskMeMk2}
 )
 
 func validTone(tone chatTone) bool {
@@ -56,6 +57,8 @@ func toneLabel(tone chatTone) string {
 		return "TELL"
 	case toneAskMe:
 		return "ASKME"
+	case toneAskMeMk2:
+		return "ASKME-mk2"
 	default:
 		return "RAW"
 	}
