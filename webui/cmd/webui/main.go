@@ -39,6 +39,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/", http.FileServer(http.FS(assets)))
+	mux.HandleFunc("GET /app/notifications", desktopNotifications(listClient))
 	mux.HandleFunc("GET /h/{uid}/preview", huddlePreview(client))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		target := *r.URL

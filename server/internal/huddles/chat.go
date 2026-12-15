@@ -112,12 +112,12 @@ func (h *Chat) notifyChanged(uid string) {
 }
 
 // RecordFinishedReply runs even when no chat is subscribed.
-func (h *Chat) RecordFinishedReply(ctx context.Context, uid string, id uint64) error {
+func (h *Chat) RecordFinishedReply(ctx context.Context, uid string, id uint64) (bool, error) {
 	changed, err := h.store.RecordFinishedReply(ctx, uid, id)
 	if changed {
 		h.notifyChanged(uid)
 	}
-	return err
+	return changed, err
 }
 
 func (h *Chat) markReplySeen(ctx context.Context, uid string, id uint64) error {

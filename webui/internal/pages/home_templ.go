@@ -36,7 +36,7 @@ func Home(huddles []apiv2.HuddleListItem, filters SessionFilters, problem string
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>PWK Web UI</title><link rel=\"stylesheet\" href=\"/assets/base.css\"><link rel=\"stylesheet\" href=\"/assets/transcript.css\"><script type=\"module\" src=\"/assets/datastar-1.0.5.js\"></script><script type=\"module\" src=\"/assets/projects.js\"></script><script type=\"module\" src=\"/assets/session-navigation.js\"></script><style>\n\t\t\t\t#sessions { max-width: 72rem; }\n\t\t\t\t#sessions h1 { margin: 0 0 0.75rem; }\n\t\t\t\t.session-filters {\n\t\t\t\t\tdisplay: flex;\n\t\t\t\t\tflex-wrap: wrap;\n\t\t\t\t\tgap: 0 0.5rem;\n\t\t\t\t\tmargin-bottom: 0.75rem;\n\t\t\t\t}\n\t\t\t\t.session-filter {\n\t\t\t\t\tpadding: 0.4rem 0.6rem;\n\t\t\t\t\tborder-block-end: 2px solid transparent;\n\t\t\t\t\tcolor: var(--muted);\n\t\t\t\t\tfont-size: 0.875rem;\n\t\t\t\t\ttext-decoration: none;\n\t\t\t\t}\n\t\t\t\t.session-filter:hover { background: var(--hover); }\n\t\t\t\t.session-filter[aria-current] {\n\t\t\t\t\tborder-block-end-color: var(--accent);\n\t\t\t\t\tcolor: var(--text);\n\t\t\t\t}\n\t\t\t\t.session-browser {\n\t\t\t\t\tdisplay: grid;\n\t\t\t\t\tgrid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n\t\t\t\t\talign-items: start;\n\t\t\t\t\tgap: 1.5rem;\n\t\t\t\t}\n\t\t\t\t#desktop-preview {\n\t\t\t\t\tposition: sticky;\n\t\t\t\t\ttop: 1rem;\n\t\t\t\t}\n\t\t\t\t.huddle-preview {\n\t\t\t\t\tbox-sizing: border-box;\n\t\t\t\t\tmax-height: calc(100dvh - 2rem);\n\t\t\t\t\toverflow: auto;\n\t\t\t\t\tpadding-inline-start: 1.25rem;\n\t\t\t\t\tborder-inline-start: 1px solid var(--line);\n\t\t\t\t\toverflow-wrap: anywhere;\n\t\t\t\t}\n\t\t\t\t.huddle-preview header {\n\t\t\t\t\tdisplay: flex;\n\t\t\t\t\talign-items: center;\n\t\t\t\t\tjustify-content: space-between;\n\t\t\t\t\tgap: 0.75rem;\n\t\t\t\t}\n\t\t\t\t.huddle-preview h2 { margin: 0; font-size: 1rem; }\n\t\t\t\t.preview-open { padding: 0.35rem 0.5rem; font-size: 0.875rem; }\n\t\t\t\t.preview-excerpt {\n\t\t\t\t\tmargin-top: 0.75rem;\n\t\t\t\t\tpadding-top: 0.75rem;\n\t\t\t\t\tborder-block-start: 1px solid var(--line);\n\t\t\t\t}\n\t\t\t\t.preview-excerpt h3 { margin: 0; color: var(--muted); font-size: 0.875rem; }\n\t\t\t\t.preview-excerpt p { margin: 0.35rem 0 0; white-space: pre-wrap; }\n\t\t\t\t@media (max-width: 48rem) {\n\t\t\t\t\t.session-browser { display: block; }\n\t\t\t\t\t#desktop-preview { display: none; }\n\t\t\t\t\t.huddle-preview {\n\t\t\t\t\t\tmax-height: none;\n\t\t\t\t\t\tpadding: 0.5rem 0.75rem;\n\t\t\t\t\t\tborder-inline-start: 0;\n\t\t\t\t\t\tborder-block-start: 1px solid var(--line);\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t.project { border-block-start: 1px solid var(--line); }\n\t\t\t\t.project:last-child { border-block-end: 1px solid var(--line); }\n\t\t\t\t.project summary {\n\t\t\t\t\tpadding: 0.65rem 0.5rem;\n\t\t\t\t\tcursor: pointer;\n\t\t\t\t\tfont-weight: 600;\n\t\t\t\t\toverflow-wrap: anywhere;\n\t\t\t\t}\n\t\t\t\t.project-count {\n\t\t\t\t\tmargin-inline-start: 0.5rem;\n\t\t\t\t\tcolor: var(--muted);\n\t\t\t\t\tfont-size: 0.8125rem;\n\t\t\t\t\tfont-weight: 400;\n\t\t\t\t}\n\t\t\t\t.sessions {\n\t\t\t\t\tmargin: 0 0 0.35rem 1rem;\n\t\t\t\t\tpadding: 0;\n\t\t\t\t\tlist-style: none;\n\t\t\t\t}\n\t\t\t\t.sessions > li { border-block-start: 1px solid var(--line); }\n\t\t\t\t.session-row {\n\t\t\t\t\tdisplay: block;\n\t\t\t\t\tpadding: 0.5rem 0.75rem;\n\t\t\t\t\tborder-inline-start: 2px solid transparent;\n\t\t\t\t\tcolor: inherit;\n\t\t\t\t\ttext-decoration: none;\n\t\t\t\t\toverflow-wrap: anywhere;\n\t\t\t\t}\n\t\t\t\t.project summary:hover, .session-row:hover { background: var(--hover); }\n\t\t\t\t.session-row[aria-current] {\n\t\t\t\t\tborder-inline-start-color: var(--accent);\n\t\t\t\t\tbackground: var(--selected);\n\t\t\t\t}\n\t\t\t\t.session-title { margin: 0; font-size: 0.9375rem; font-weight: 500; }\n\t\t\t\t.session-project { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8125rem; }\n\t\t\t</style></head><body><main id=\"sessions\"><h1>Sessions</h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>PWK Web UI</title><link rel=\"stylesheet\" href=\"/assets/base.css\"><link rel=\"stylesheet\" href=\"/assets/transcript.css\"><script type=\"module\" src=\"/assets/datastar-1.0.5.js\"></script><script type=\"module\" src=\"/assets/projects.js\"></script><script type=\"module\" src=\"/assets/session-navigation.js\"></script><script type=\"module\" src=\"/assets/notifications.js\"></script><style>\n\t\t\t\t#sessions { max-width: 72rem; }\n\t\t\t\t#sessions h1 { margin: 0 0 0.75rem; }\n\t\t\t\t.session-filters {\n\t\t\t\t\tdisplay: flex;\n\t\t\t\t\tflex-wrap: wrap;\n\t\t\t\t\tgap: 0 0.5rem;\n\t\t\t\t\tmargin-bottom: 0.75rem;\n\t\t\t\t}\n\t\t\t\t.session-filter {\n\t\t\t\t\tpadding: 0.4rem 0.6rem;\n\t\t\t\t\tborder-block-end: 2px solid transparent;\n\t\t\t\t\tcolor: var(--muted);\n\t\t\t\t\tfont-size: 0.875rem;\n\t\t\t\t\ttext-decoration: none;\n\t\t\t\t}\n\t\t\t\t.session-filter:hover { background: var(--hover); }\n\t\t\t\t.session-filter[aria-current] {\n\t\t\t\t\tborder-block-end-color: var(--accent);\n\t\t\t\t\tcolor: var(--text);\n\t\t\t\t}\n\t\t\t\t.session-browser {\n\t\t\t\t\tdisplay: grid;\n\t\t\t\t\tgrid-template-columns: minmax(0, 1fr) minmax(0, 1fr);\n\t\t\t\t\talign-items: start;\n\t\t\t\t\tgap: 1.5rem;\n\t\t\t\t}\n\t\t\t\t#desktop-preview {\n\t\t\t\t\tposition: sticky;\n\t\t\t\t\ttop: 1rem;\n\t\t\t\t}\n\t\t\t\t.huddle-preview {\n\t\t\t\t\tbox-sizing: border-box;\n\t\t\t\t\tmax-height: calc(100dvh - 2rem);\n\t\t\t\t\toverflow: auto;\n\t\t\t\t\tpadding-inline-start: 1.25rem;\n\t\t\t\t\tborder-inline-start: 1px solid var(--line);\n\t\t\t\t\toverflow-wrap: anywhere;\n\t\t\t\t}\n\t\t\t\t.huddle-preview header {\n\t\t\t\t\tdisplay: flex;\n\t\t\t\t\talign-items: center;\n\t\t\t\t\tjustify-content: space-between;\n\t\t\t\t\tgap: 0.75rem;\n\t\t\t\t}\n\t\t\t\t.huddle-preview h2 { margin: 0; font-size: 1rem; }\n\t\t\t\t.preview-open { padding: 0.35rem 0.5rem; font-size: 0.875rem; }\n\t\t\t\t.preview-excerpt {\n\t\t\t\t\tmargin-top: 0.75rem;\n\t\t\t\t\tpadding-top: 0.75rem;\n\t\t\t\t\tborder-block-start: 1px solid var(--line);\n\t\t\t\t}\n\t\t\t\t.preview-excerpt h3 { margin: 0; color: var(--muted); font-size: 0.875rem; }\n\t\t\t\t.preview-excerpt p { margin: 0.35rem 0 0; white-space: pre-wrap; }\n\t\t\t\t@media (max-width: 48rem) {\n\t\t\t\t\t.session-browser { display: block; }\n\t\t\t\t\t#desktop-preview { display: none; }\n\t\t\t\t\t.huddle-preview {\n\t\t\t\t\t\tmax-height: none;\n\t\t\t\t\t\tpadding: 0.5rem 0.75rem;\n\t\t\t\t\t\tborder-inline-start: 0;\n\t\t\t\t\t\tborder-block-start: 1px solid var(--line);\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t.project { border-block-start: 1px solid var(--line); }\n\t\t\t\t.project:last-child { border-block-end: 1px solid var(--line); }\n\t\t\t\t.project summary {\n\t\t\t\t\tpadding: 0.65rem 0.5rem;\n\t\t\t\t\tcursor: pointer;\n\t\t\t\t\tfont-weight: 600;\n\t\t\t\t\toverflow-wrap: anywhere;\n\t\t\t\t}\n\t\t\t\t.project-count {\n\t\t\t\t\tmargin-inline-start: 0.5rem;\n\t\t\t\t\tcolor: var(--muted);\n\t\t\t\t\tfont-size: 0.8125rem;\n\t\t\t\t\tfont-weight: 400;\n\t\t\t\t}\n\t\t\t\t.sessions {\n\t\t\t\t\tmargin: 0 0 0.35rem 1rem;\n\t\t\t\t\tpadding: 0;\n\t\t\t\t\tlist-style: none;\n\t\t\t\t}\n\t\t\t\t.sessions > li { border-block-start: 1px solid var(--line); }\n\t\t\t\t.session-row {\n\t\t\t\t\tdisplay: block;\n\t\t\t\t\tpadding: 0.5rem 0.75rem;\n\t\t\t\t\tborder-inline-start: 2px solid transparent;\n\t\t\t\t\tcolor: inherit;\n\t\t\t\t\ttext-decoration: none;\n\t\t\t\t\toverflow-wrap: anywhere;\n\t\t\t\t}\n\t\t\t\t.project summary:hover, .session-row:hover { background: var(--hover); }\n\t\t\t\t.session-row[aria-current] {\n\t\t\t\t\tborder-inline-start-color: var(--accent);\n\t\t\t\t\tbackground: var(--selected);\n\t\t\t\t}\n\t\t\t\t.session-title { margin: 0; font-size: 0.9375rem; font-weight: 500; }\n\t\t\t\t.session-project { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8125rem; }\n\t\t\t</style></head><body><main id=\"sessions\"><h1>Sessions</h1><p><label><input type=\"checkbox\" id=\"desktop-notifications\" aria-describedby=\"desktop-notification-status\" disabled> Desktop notifications</label> <small id=\"desktop-notification-status\" role=\"status\">Off</small></p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -52,7 +52,7 @@ func Home(huddles []apiv2.HuddleListItem, filters SessionFilters, problem string
 			var templ_7745c5c3_Var2 string
 			templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(problem)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 128, Col: 17}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 136, Col: 17}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
 			if templ_7745c5c3_Err != nil {
@@ -176,7 +176,7 @@ func sessionFilterLink(label, href string, selected bool) templ.Component {
 		var templ_7745c5c3_Var5 templ.SafeURL
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinURLErrs(href)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 158, Col: 13}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 166, Col: 13}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 		if templ_7745c5c3_Err != nil {
@@ -199,7 +199,7 @@ func sessionFilterLink(label, href string, selected bool) templ.Component {
 		var templ_7745c5c3_Var6 string
 		templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 162, Col: 9}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 170, Col: 9}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 		if templ_7745c5c3_Err != nil {
@@ -245,7 +245,7 @@ func sessionBrowser(groups []projectGroup) templ.Component {
 			@get(evt.detail.dataset.previewUrl, {requestCancellation: 'cleanup', retry: 'never', openWhenHidden: true})
 				.catch(() => document.getElementById('huddle-preview-content').textContent = 'Could not load the huddle preview.')`)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 176, Col: 119}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 184, Col: 119}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 		if templ_7745c5c3_Err != nil {
@@ -297,7 +297,7 @@ func projectSessions(group projectGroup) templ.Component {
 		var templ_7745c5c3_Var10 string
 		templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(url.PathEscape(group.key))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 198, Col: 70}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 206, Col: 70}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 		if templ_7745c5c3_Err != nil {
@@ -310,7 +310,7 @@ func projectSessions(group projectGroup) templ.Component {
 		var templ_7745c5c3_Var11 string
 		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(group.name)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 200, Col: 15}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 208, Col: 15}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 		if templ_7745c5c3_Err != nil {
@@ -329,7 +329,7 @@ func projectSessions(group projectGroup) templ.Component {
 			var templ_7745c5c3_Var12 string
 			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(strconv.Itoa(len(group.huddles)) + " sessions")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 205, Col: 53}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 213, Col: 53}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 			if templ_7745c5c3_Err != nil {
@@ -349,7 +349,7 @@ func projectSessions(group projectGroup) templ.Component {
 			var templ_7745c5c3_Var13 templ.SafeURL
 			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinURLErrs(huddlePath)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 215, Col: 23}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 223, Col: 23}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 			if templ_7745c5c3_Err != nil {
@@ -362,7 +362,7 @@ func projectSessions(group projectGroup) templ.Component {
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(huddlePath + "/preview")
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 216, Col: 48}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 224, Col: 48}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 			if templ_7745c5c3_Err != nil {
@@ -381,7 +381,7 @@ func projectSessions(group projectGroup) templ.Component {
 				var templ_7745c5c3_Var15 string
 				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(huddle.Title)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 224, Col: 22}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 232, Col: 22}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 				if templ_7745c5c3_Err != nil {
@@ -400,7 +400,7 @@ func projectSessions(group projectGroup) templ.Component {
 				var templ_7745c5c3_Var16 string
 				templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(huddle.Project.Name)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 228, Col: 55}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 236, Col: 55}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
 				if templ_7745c5c3_Err != nil {
@@ -418,7 +418,7 @@ func projectSessions(group projectGroup) templ.Component {
 			var templ_7745c5c3_Var17 string
 			templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs("preview-slot-" + url.PathEscape(huddle.UID))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `../../../../tmp/tmp.87dHRxFHxa/home.templ`, Line: 231, Col: 59}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/pages/home.templ`, Line: 239, Col: 59}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
 			if templ_7745c5c3_Err != nil {

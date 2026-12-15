@@ -73,13 +73,27 @@ func run() error {
 	defer closeWorker()
 	api := http.NewServeMux()
 	apiv2.Register(api, store)
+	notifications := apiv2.RegisterNotifications(api, store)
+	defer notifications.Close()
 	closeStatus := huddles.Register(api, store, worker)
 	defer closeStatus()
 	chat := huddles.RegisterChat(api, store, worker)
 	api.HandleFunc("POST /capabilities/check", chat.CheckCapabilities)
 	api.HandleFunc("GET /models", modelsHandler(worker.ListModels))
-	worker.ObserveFinishedReplies(chat.RecordFinishedReply)
-	worker.ObserveRunErrors(store.RecordRunError)
+	worker.ObserveFinishedReplies(func(ctx context.Context, uid string, id uint64) error {
+		changed, err := chat.RecordFinishedReply(ctx, uid, id)
+		if err == nil && changed {
+			notifications.Publish(ctx, apiv2.ReplyReady, uid)
+		}
+		return err
+	})
+	worker.ObserveRunErrors(func(ctx context.Context, uid, failureID, message string) error {
+		changed, err := store.RecordRunError(ctx, uid, failureID, message)
+		if err == nil && changed {
+			notifications.Publish(ctx, apiv2.RunFailed, uid)
+		}
+		return err
+	})
 	worker.HandleDelegation(chat.Delegate)
 	worker.HandleHandoff(chat.CreateHandoff)
 	worker.SetRecoveryResolver(store.ResolveProjectRecovery)

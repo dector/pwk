@@ -9,6 +9,7 @@ tool (
 
 require (
 	github.com/a-h/templ v0.3.920
+	github.com/coder/websocket v1.8.15
 	github.com/dector/pwk/api v0.0.0
 	github.com/starfederation/datastar-go v1.2.2
 )
@@ -21,7 +22,6 @@ require (
 	github.com/andybalholm/brotli v1.2.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cli/browser v1.3.0 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dector/gust v0.0.0-20261013133243-24a644c007ca // indirect
 	github.com/dector/nettw v0.1.1 // indirect
 	github.com/dector/serv v0.8.4-0.20260923002515-7a5ec94db582 // indirect
