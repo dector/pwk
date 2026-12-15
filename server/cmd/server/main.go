@@ -10,17 +10,21 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
 	apiv2 "github.com/dector/pwk/server/internal/api/v2"
 	"github.com/dector/pwk/server/internal/huddles"
-	durable "github.com/dector/pwk/server/internal/pwkengine"
-	"github.com/joho/godotenv"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "+init" {
+		if err := runInit(os.Args[2:]); err != nil {
+			slog.Error("init failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
@@ -44,6 +48,10 @@ func run() error {
 	defer close(finished)
 	ctx := context.Background()
 
+	provider, err := loadProviderConfig()
+	if err != nil {
+		return err
+	}
 	databasePath := os.Getenv("DATABASE_PATH")
 	if databasePath == "" {
 		databasePath = "pwk.db"
@@ -54,14 +62,11 @@ func run() error {
 	}
 	defer store.Close()
 
-	if err := loadMoeProviderEnv(os.Getenv("PWK_MOEJS_ENV_FILE")); err != nil {
-		return err
-	}
 	dataDir := os.Getenv("ENGINE_DATA_DIR")
 	if dataDir == "" {
 		dataDir = ".pwk/engine"
 	}
-	worker, err := newServerWorker(ctx, dataDir, moeProviderConfigFromEnv())
+	worker, err := newServerWorker(ctx, dataDir, provider)
 	if err != nil {
 		return err
 	}
@@ -177,42 +182,4 @@ func run() error {
 	chat.Close()
 	closeWorker()
 	return <-shutdownErr
-}
-
-func moeProviderConfigFromEnv() durable.ProviderConfig {
-	baseURL := strings.TrimSpace(os.Getenv("PWK_PROVIDER_BASE_URL"))
-	if baseURL == "" {
-		baseURL = "http://127.0.0.1:23162/v1"
-	}
-	return durable.ProviderConfig{
-		BaseURL: baseURL,
-		Model:   os.Getenv("PWK_MODEL"),
-		APIKey:  os.Getenv("PWK_PROVIDER_API_KEY"),
-	}
-}
-
-// Import only provider settings. Explicit environment variables take precedence.
-func loadMoeProviderEnv(path string) error {
-	if path == "" {
-		return nil
-	}
-	values, err := godotenv.Read(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	// A dotenv parse error can contain a line with a secret.
-	if err != nil {
-		return errors.New("could not read provider settings from PWK_MOEJS_ENV_FILE")
-	}
-	for _, key := range []string{"PWK_MODEL", "PWK_PROVIDER_BASE_URL", "PWK_PROVIDER_API_KEY"} {
-		if _, ok := os.LookupEnv(key); ok {
-			continue
-		}
-		if value, ok := values[key]; ok {
-			if err := os.Setenv(key, value); err != nil {
-				return fmt.Errorf("invalid %s in PWK_MOEJS_ENV_FILE", key)
-			}
-		}
-	}
-	return nil
 }
