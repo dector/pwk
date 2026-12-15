@@ -3,8 +3,12 @@ vars {
 }
 
 task server {
-    description "Bundle the moejs guest and run the server with standard storage"
-    cmd "bash server/bundle-moejs.sh .pwk/moejs-source/guest.js && cd server && PWK_MOEJS_ENV_FILE=\"${PWK_MOEJS_ENV_FILE-../worker/.env}\" PWK_MOEJS_BUNDLE=../.pwk/moejs-source/guest.js go run -tags purego ./cmd/server"
+    description "Run the server under Gust with standard storage and no hot reload"
+    cmd #"""
+        cd server && go tool gust --no-watch \
+        --e.before 'bash bundle-moejs.sh ../.pwk/moejs-source/guest.js && go build -tags purego -o ../.pwk/pwkd ./cmd/server' \
+        -e 'PWK_MOEJS_ENV_FILE="${PWK_MOEJS_ENV_FILE-../worker/.env}" PWK_MOEJS_BUNDLE=../.pwk/moejs-source/guest.js exec ../.pwk/pwkd'
+    """#
 }
 
 task ui {
