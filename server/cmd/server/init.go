@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -42,7 +43,21 @@ func runInit(args []string) error {
 	if withSystemd {
 		return installUserService()
 	}
-	return nil
+	return startSmolVMIfDetected()
+}
+
+const smolVMServeArg = "+smolvm-serve"
+
+func serviceStateDir() (string, error) {
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(dataHome) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(dataHome, "pwkd"), nil
 }
 
 func promptForProviderSettings(settings *providerSettings) error {

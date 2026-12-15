@@ -25,15 +25,10 @@ func installUserService() error {
 	if err != nil {
 		return err
 	}
-	dataHome := os.Getenv("XDG_DATA_HOME")
-	if !filepath.IsAbs(dataHome) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		dataHome = filepath.Join(home, ".local", "share")
+	stateDir, err := serviceStateDir()
+	if err != nil {
+		return err
 	}
-	stateDir := filepath.Join(dataHome, "pwkd")
 	executable, err := os.Executable()
 	if err != nil {
 		return err
