@@ -83,6 +83,7 @@ type model struct {
 	kittyLogoFailed     bool
 	fantailEnabled      bool
 	vimModeEnabled      bool
+	editorDisabled      bool
 	fantail             fantail.Animation
 	drafts              map[string]*chatScreen
 	draftStore          draftStore
@@ -214,10 +215,18 @@ func (m model) screenView() tea.View {
 
 func run() error {
 	args := os.Args[1:]
-	vimModeEnabled := true
-	if len(args) == 1 && (args[0] == "+f.vmod" || args[0] == "-f.vmod") {
-		vimModeEnabled = args[0] != "-f.vmod"
-		args = nil
+	vimModeEnabled, editorDisabled := true, false
+features:
+	for len(args) > 0 {
+		switch args[0] {
+		case "+f.vmod", "-f.vmod":
+			vimModeEnabled = args[0] != "-f.vmod"
+		case "+f.editor", "-f.editor":
+			editorDisabled = args[0] == "-f.editor"
+		default:
+			break features
+		}
+		args = args[1:]
 	}
 	if len(args) > 0 {
 		var path string
@@ -243,7 +252,7 @@ func run() error {
 		default:
 			options, err := parseHeadlessArgs(args)
 			if err != nil {
-				return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] [--no-headless] [--title TITLE] | ai | +init [--no.uuid] | +config | -f.vmod]", err, os.Args[0])
+				return fmt.Errorf("%w\nusage: %s [-p PROMPT [-m MODEL[,r=LEVEL]] [--json] [--in HUDDLE_ID] [--no-headless] [--title TITLE] | ai | +init [--no.uuid] | +config | -f.vmod | -f.editor]", err, os.Args[0])
 			}
 			return runHeadlessCommand(options)
 		}
@@ -275,6 +284,7 @@ func run() error {
 		kittyLogo:        kittyLogoSupported(),
 		fantailEnabled:   true, // Temporary animation preview.
 		vimModeEnabled:   vimModeEnabled,
+		editorDisabled:   editorDisabled,
 		focusView:        true,
 		width:            80,
 		height:           24,
@@ -295,6 +305,7 @@ func run() error {
 		final.stopDraftHistoryLoad()
 		final.closeGitloom()
 		if final.chat != nil {
+			final.chat.closeComposerEditor()
 			final.chat.closeChatSubHuddles()
 			final.chat.disconnect()
 		}

@@ -13,7 +13,9 @@ func (c *chatScreen) wrappedDraftViewport(screenWidth, minRows, maxRows int, box
 	if width-ansi.StringWidth(softWrapMarker) >= 2 {
 		v.wrapMarker = softWrapMarker
 	}
-	v.wrapDraft(c.draft, width)
+	// i can insert literal tabs. Keep their byte offsets without rendering
+	// terminal tab stops in the regular composer.
+	v.wrapDraft(strings.ReplaceAll(c.draft, "\t", " "), width)
 	c.positionDraftViewport(&v, c.draftCursorByte(), minRows, maxRows)
 	return v
 }

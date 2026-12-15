@@ -162,6 +162,15 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "alt+t":
 		return m, openTimeline(&m)
+	case "ctrl+alt+e":
+		if !key.IsRepeat && !m.editorDisabled && !c.sidebarFocused {
+			if c.composerEditor == nil {
+				c.openComposerEditor()
+			} else {
+				c.closeComposerEditor()
+			}
+		}
+		return m, nil
 	case "alt+e":
 		if !key.IsRepeat {
 			c.composerSize = (c.composerSize + 1) % (composerMax + 1)
@@ -172,6 +181,10 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !m.sidebarExclusive() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
 			c.jumpToTop, c.jumpToLatest = false, true
 		}
+		return m, nil
+	}
+	if c.composerEditor != nil && !c.sidebarFocused && stroke != "shift+tab" && stroke != "ctrl+q" {
+		m.updateComposerEditorKey(key)
 		return m, nil
 	}
 	if key.String() == "tab" && key.IsRepeat && m.width < sidebarMinimumWidth {

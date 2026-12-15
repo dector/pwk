@@ -32,6 +32,7 @@ type chatScreen struct {
 	stagedTools       map[string]bool
 	toneSelection     chatTone // Local override until a direct send is acknowledged.
 	draft             string
+	composerEditor    *composerEditor
 	draftErr          error
 	draftDirty        bool // The latest attempted save failed and can be retried.
 	draftSync         draftSyncState

@@ -25,6 +25,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	next, cmd := m.updateWithDraftTracking(msg)
 	if updated, ok := next.(model); ok {
+		if m.chat != nil && m.chat != updated.chat {
+			m.chat.closeComposerEditor()
+		}
+		if c := updated.chat; c != nil && c.composerEditor != nil && c.composerEditor.text != c.draft {
+			// A server update or draft review replaced the draft. Reopen on the
+			// new baseline so undo in i cannot restore a stale version.
+			c.closeComposerEditor()
+			c.openComposerEditor()
+		}
 		if tick := updated.scheduleDraftWrites(); tick != nil {
 			cmd = tea.Batch(cmd, tick)
 		}
@@ -431,8 +440,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else if p.searching {
 					p.setQuery(p.query + plain(msg.Content))
 				}
-			} else if !m.chat.timeline && !m.chat.vimNormalMode && m.chat.queueView == nil && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
-				m.chat.insert(msg.Content)
+			} else if !m.chat.timeline && m.chat.queueView == nil && !m.chat.showShortcuts && !m.chat.completing && !m.chat.sidebarFocused {
+				if m.chat.composerEditor != nil {
+					m.chat.pasteComposerEditor(msg.Content)
+				} else if !m.chat.vimNormalMode {
+					m.chat.insert(msg.Content)
+				}
 			}
 		} else if m.form != nil && !m.form.submitting {
 			m.form.insertText(msg.Content)

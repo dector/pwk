@@ -11,9 +11,9 @@ import (
 
 const maxComposerRows = 7
 
-func (c *chatScreen) insert(text string) {
+func composerInputText(text string) string {
 	text = strings.ReplaceAll(ansi.Strip(text), "\r\n", "\n")
-	text = strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if r == '\r' {
 			return '\n'
 		}
@@ -22,6 +22,10 @@ func (c *chatScreen) insert(text string) {
 		}
 		return r
 	}, text)
+}
+
+func (c *chatScreen) insert(text string) {
+	text = composerInputText(text)
 	if text == "" {
 		return
 	}
@@ -168,6 +172,7 @@ type composerLine struct {
 }
 
 type composerViewport struct {
+	editor                  *composerEditor
 	lines                   []composerLine
 	cursorRow, cursorColumn int // Column is a byte offset within the cursor row.
 	top, rows               int
@@ -242,7 +247,9 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		maxRows = min(maxComposerRows, max(1, available-minChatRows))
 	}
 	actionFeedback := v.actionFeedback
-	if m.width > 0 {
+	if c.composerEditor != nil {
+		v = composerViewport{editor: c.composerEditor, rows: clamp(strings.Count(c.draft, "\n")+2, minRows, maxRows)}
+	} else if m.width > 0 {
 		v = c.wrappedDraftViewport(m.width, minRows, maxRows, boxed)
 	} else {
 		v = c.draftViewport(minRows, maxRows)

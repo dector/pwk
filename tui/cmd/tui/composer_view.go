@@ -169,7 +169,22 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		y++
 	}
 	var cursor *tea.Cursor
-	for row := 0; row < v.rows; row++ {
+	if v.editor != nil {
+		var lines []string
+		lines, cursor = v.editor.draw(available, v.rows, s.styled)
+		if cursor != nil {
+			cursor.X += ansi.StringWidth(prefix)
+			cursor.Y += y
+		}
+		edge := ""
+		if v.boxed {
+			edge = paint("┃")
+		}
+		for _, line := range lines {
+			s.line(prefix + line + suffix + edge)
+		}
+	}
+	for row := 0; v.editor == nil && row < v.rows; row++ {
 		index := v.top + row
 		var line composerLine
 		if index < len(v.lines) {

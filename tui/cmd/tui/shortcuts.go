@@ -47,6 +47,14 @@ var chatShortcuts = [...]struct{ key, action string }{
 	{"/new", "Complete huddle and open the new huddle form"},
 	{"/info", "Show huddle info"},
 	{"/tools", "Show tool results"},
+	{"Ctrl+Alt+E", "Toggle draft editor"},
+}
+
+func (m model) visibleChatShortcuts() []struct{ key, action string } {
+	if m.editorDisabled {
+		return chatShortcuts[:len(chatShortcuts)-1]
+	}
+	return chatShortcuts[:]
 }
 
 func (m model) handleShortcutKey(key tea.KeyPressMsg) bool {
@@ -95,12 +103,12 @@ func (m model) shortcutDialogLayout() shortcutDialogLayout {
 	if l.footer {
 		l.rows--
 	}
-	l.rows = min(l.rows, len(chatShortcuts))
+	l.rows = min(l.rows, len(m.visibleChatShortcuts()))
 	return l
 }
 
 func (m model) scrollShortcuts(delta int) {
-	limit := len(chatShortcuts) - m.shortcutDialogLayout().rows
+	limit := len(m.visibleChatShortcuts()) - m.shortcutDialogLayout().rows
 	m.chat.shortcutsTop = clamp(min(m.chat.shortcutsTop, limit)+delta, 0, limit)
 }
 
@@ -123,8 +131,9 @@ func (m model) renderShortcutDialog(s *screen, chat string) string {
 	if l.header {
 		row(s.bold("Keyboard shortcuts"))
 	}
-	first := min(m.chat.shortcutsTop, len(chatShortcuts)-l.rows)
-	for _, shortcut := range chatShortcuts[first : first+l.rows] {
+	shortcuts := m.visibleChatShortcuts()
+	first := min(m.chat.shortcutsTop, len(shortcuts)-l.rows)
+	for _, shortcut := range shortcuts[first : first+l.rows] {
 		gap := 2
 		if inner >= 44 {
 			gap = 21 - ansi.StringWidth(shortcut.key)
@@ -137,7 +146,7 @@ func (m model) renderShortcutDialog(s *screen, chat string) string {
 	}
 	if l.footer {
 		text := "Esc Close"
-		if l.rows < len(chatShortcuts) {
+		if l.rows < len(shortcuts) {
 			text += " · ↑/↓ Scroll"
 		}
 		row(s.muted(text))
