@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	menuKey     = "ctrl+,"
-	menuWidth   = 47
-	menuChevron = "›"
+	menuKey      = "ctrl+,"
+	closeMenuKey = "ctrl+esc"
+	menuWidth    = 47
+	menuChevron  = "›"
 )
 
 func isMenuKey(key tea.KeyPressMsg) bool {

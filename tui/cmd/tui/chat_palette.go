@@ -199,11 +199,11 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 	if p == nil || p.archiving || (p.share != nil && p.share.saving) {
 		return nil
 	}
-	if isMenuKey(key) {
+	pressed := key.String()
+	if isMenuKey(key) || pressed == closeMenuKey {
 		*palette = nil
 		return nil
 	}
-	pressed := key.String()
 	if pressed == "esc" {
 		switch {
 		case p.searching:
