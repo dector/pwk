@@ -235,6 +235,7 @@ func (v menuView) render(s *screen, height int, background string) string {
 			if !active && right != "" {
 				right = dim.Styled(right)
 			}
+			shortcut := right
 			if item.opensMenu {
 				label += " " + menuChevron
 			}
@@ -274,6 +275,9 @@ func (v menuView) render(s *screen, height int, background string) string {
 			}
 			if item.toggleChange != "" {
 				right = s.paint(item.toggleChange, ansi.AttrBrightYellowForegroundColor) + " " + right
+			}
+			if item.toggle != menuToggleNone && shortcut != "" {
+				right = shortcut + "  " + right
 			}
 			row(label, right, active)
 		}

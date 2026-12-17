@@ -10,6 +10,13 @@ import (
 
 var chatToolActions = chatPaletteLevel{section: "Tools", itemsForChat: chatToolItems}
 
+var chatToolHotkeys = map[string]string{
+	"codemode":   "c",
+	"web_fetch":  "wf",
+	"web_search": "ws",
+	"worker":     "ww",
+}
+
 func chatToolItems(c *chatScreen) []chatAction {
 	if c == nil || c.huddle.Config == nil {
 		return nil
@@ -33,7 +40,7 @@ func chatToolItems(c *chatScreen) []chatAction {
 			active := slices.Contains(enabled, name)
 			state, change := toolSwitch(active, c.stagedTools, name)
 			items = append(items, chatAction{
-				label: plain(name), toggle: state, toggleChange: change,
+				label: plain(name), hotkey: chatToolHotkeys[name], toggle: state, toggleChange: change,
 				run: stageChatTool(name), disabled: cannotStageChatTool,
 			})
 		}

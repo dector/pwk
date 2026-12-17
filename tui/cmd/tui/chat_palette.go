@@ -119,6 +119,7 @@ type chatPalette struct {
 	levels          []*chatPaletteLevel
 	index           int
 	searching       bool
+	toolPrefix      bool
 	query           string
 	archiving       bool
 	share           *chatShareMenu
@@ -204,6 +205,18 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		*palette = nil
 		return nil
 	}
+	if p.toolPrefix {
+		if key.IsRepeat {
+			return nil
+		}
+		p.toolPrefix = false
+		for _, item := range p.items() {
+			if item.hotkey == "w"+pressed {
+				return m.selectPaletteAction(palette, item)
+			}
+		}
+		return nil
+	}
 	if pressed == "esc" {
 		switch {
 		case p.searching:
@@ -284,6 +297,20 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		}
 		return m.selectPaletteAction(palette, items[p.index])
 	default:
+		if p.level() == &chatToolActions {
+			if key.IsRepeat {
+				return nil
+			}
+			if pressed == "w" {
+				for _, item := range items {
+					if strings.HasPrefix(item.hotkey, "w") && !item.isDisabled(p.chat) {
+						p.toolPrefix = true
+						break
+					}
+				}
+				return nil
+			}
+		}
 		for _, item := range items {
 			shifted := item.hotkey != strings.ToLower(item.hotkey) && strings.EqualFold(key.Keystroke(), "shift+"+item.hotkey)
 			if pressed == item.hotkey || shifted || (item.submenu == &chatSkillActions && pressed == "s") {
@@ -411,7 +438,9 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	items := p.items()
 	if p.level() == &chatToolActions {
 		v.extraHint = "Enter Toggle · / Search"
-		if len(p.chat.stagedTools) > 0 {
+		if p.toolPrefix {
+			v.extraHint = "w… · Esc Cancel"
+		} else if len(p.chat.stagedTools) > 0 {
 			v.extraHint = "Applies on next send"
 		} else if !p.chat.toolChangesOnSend {
 			v.extraHint = "Update server to stage tools"
@@ -449,6 +478,7 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	}
 	if p.searching || p.query != "" {
 		v.search = &menuSearch{query: p.query, editing: p.searching}
+		v.showHints = p.toolPrefix
 	} else {
 		v.showHints = true
 		if v.extraHint == "" {
