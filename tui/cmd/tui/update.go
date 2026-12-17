@@ -507,6 +507,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.notice = msg.err.Error()
 			return m, nil
 		}
+		c.huddle.Archived = true
 		c.disconnect()
 		m.chat = nil
 		return m.refreshHistory()
@@ -534,6 +535,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.closeHuddleMenu()
 		m.err = msg.err
 		if msg.err == nil {
+			if c := m.drafts[msg.uid]; c != nil {
+				c.huddle.Archived = true
+			}
 			return m.refreshHistory()
 		}
 	case huddlesLoaded:

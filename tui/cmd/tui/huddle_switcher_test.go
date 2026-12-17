@@ -15,8 +15,8 @@ func TestAttentionShortcutsLocalAndGlobal(t *testing.T) {
 		name, repo, query, want string
 		key                     tea.KeyPressMsg
 	}{
-		{"repo", "/project", "top_level=true", "04-local", tea.KeyPressMsg{Code: 'i', Mod: tea.ModAlt}},
-		{"workdir", "", "top_level=true", "04-local", tea.KeyPressMsg{Code: 'i', Mod: tea.ModAlt}},
+		{"repo", "/project", "top_level=true", "04-local", tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl | tea.ModAlt}},
+		{"workdir", "", "top_level=true", "04-local", tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl | tea.ModAlt}},
 		{"anywhere", "/project", "archived=all", "01-outside", tea.KeyPressMsg{Code: 'I', Mod: tea.ModCtrl | tea.ModAlt | tea.ModShift}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,9 +67,9 @@ func TestAttentionShortcutsLocalAndGlobal(t *testing.T) {
 
 func TestRecentHuddleShortcut(t *testing.T) {
 	m := model{chat: &chatScreen{}}
-	_, cmd := m.updateChatKey(tea.KeyPressMsg{Code: 'i', Mod: tea.ModAlt})
+	_, cmd := m.updateChatKey(tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl | tea.ModAlt})
 	if cmd != nil || m.chat.recentDialog != nil {
-		t.Fatal("Alt+I should not fall back to recents when the local queue is empty")
+		t.Fatal("Ctrl+Alt+I should not fall back to recents when the local queue is empty")
 	}
 	m.attentionQueue = []string{"unread"}
 	m.localHuddleAttention = map[string]bool{"unread": true}
@@ -83,13 +83,13 @@ func TestRecentHuddleShortcut(t *testing.T) {
 			t.Fatalf("removed shortcut %s still triggers an action", key.Keystroke())
 		}
 	}
-	key := tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl | tea.ModAlt}
+	key := tea.KeyPressMsg{Code: 'i', Mod: tea.ModAlt}
 	m.updateChatKey(key)
 	if m.chat.recentDialog == nil {
-		t.Fatal("Ctrl+Alt+I did not open recents")
+		t.Fatal("Alt+I did not open recents")
 	}
 	m.updateChatKey(key)
 	if m.chat.recentDialog != nil {
-		t.Fatal("Ctrl+Alt+I did not close recents")
+		t.Fatal("Alt+I did not close recents")
 	}
 }

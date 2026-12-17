@@ -11,7 +11,7 @@ import (
 
 const (
 	recentHuddleLimit = 10
-	recentHuddleKey   = "ctrl+alt+i"
+	recentHuddleKey   = "alt+i"
 )
 
 type recentHuddleDialog struct{ selected int }
@@ -63,9 +63,18 @@ func (m model) updateRecentHuddles(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m model) renderRecentHuddles(s *screen, background string) string {
 	v := menuView{title: "Recent huddles", selected: m.chat.recentDialog.selected, showHints: true, extraHint: "Enter Switch · Esc Close"}
 	for _, uid := range m.recentHuddles {
-		item := menuItem{label: huddleLabel(m.drafts[uid].huddle)}
-		if !m.statusDisconnected && m.historyAttention[uid] {
-			item.label = notificationBell + " " + item.label
+		h := m.drafts[uid].huddle
+		item := menuItem{label: huddleLabel(h)}
+		if !m.statusDisconnected {
+			if m.historyAttention[uid] {
+				item.label = notificationBell + " " + item.label
+			}
+			if m.workingHuddles[uid] {
+				item.label = historyRunningIcon + " " + item.label
+			}
+		}
+		if h.Archived {
+			item.label = s.muted("A " + item.label)
 		}
 		if uid == m.chat.huddle.UID {
 			item.hotkey = "Current"
@@ -119,7 +128,7 @@ type attentionJumpLoaded struct {
 
 func attentionJumpScope(stroke string) attentionScope {
 	switch stroke {
-	case "alt+i":
+	case "ctrl+alt+i":
 		return localAttention
 	case "ctrl+alt+shift+i", "ctrl+alt+shift+I", "ctrl+alt+I":
 		return globalAttention
