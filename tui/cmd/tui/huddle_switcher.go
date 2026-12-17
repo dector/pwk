@@ -64,6 +64,9 @@ func (m model) renderRecentHuddles(s *screen, background string) string {
 	v := menuView{title: "Recent huddles", selected: m.chat.recentDialog.selected, showHints: true, extraHint: "Enter Switch · Esc Close"}
 	for _, uid := range m.recentHuddles {
 		item := menuItem{label: huddleLabel(m.drafts[uid].huddle)}
+		if !m.statusDisconnected && m.historyAttention[uid] {
+			item.label = notificationBell + " " + item.label
+		}
 		if uid == m.chat.huddle.UID {
 			item.hotkey = "Current"
 		}

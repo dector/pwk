@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	notificationBell               = "\U000f009a" // nf-md-bell
 	notificationBadgeShakeInterval = 10 * time.Second
 	notificationBadgeShakeStep     = 60 * time.Millisecond
 	notificationBadgeShakeCount    = 3
@@ -43,7 +44,7 @@ func (m model) notificationBadge() string {
 	if count == 0 {
 		return ""
 	}
-	label := " \U000f009a " + strconv.Itoa(count) + " " // nf-md-bell
+	label := " " + notificationBell + " " + strconv.Itoa(count) + " "
 	if ansi.StringWidth(label) > m.width {
 		return ""
 	}
