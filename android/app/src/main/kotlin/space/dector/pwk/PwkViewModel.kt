@@ -133,7 +133,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
     fun openHuddle(uid: String) {
         val server = api ?: return
         if (uid.isBlank() || chat?.uid == uid) return
-        stopChat()
+        stopChat(flushDraft = foreground)
         val item = ui.value.items.firstOrNull { it.uid == uid }
         val notice = ui.value.notices.firstOrNull { it.huddleUid == uid }
         val key = huddleStorageKey(server.baseUrl, uid)
@@ -149,7 +149,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeHuddle() {
-        stopChat()
+        stopChat(flushDraft = foreground)
         chat = null
         publishChat()
         if (foreground) refreshList()
@@ -214,6 +214,11 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
                     val items = server.listHuddles()
                     if (listEpoch != epoch) return@launch
                     ui.value = ui.value.copy(items = ordered(server.baseUrl, items), listError = null)
+                    for (item in items) {
+                        if (item.archived && item.uid != chat?.uid) {
+                            drafts[huddleStorageKey(server.baseUrl, item.uid)]?.setActive(false, false)
+                        }
+                    }
                     chat?.takeIf { !it.hasMetadata }?.let { session ->
                         items.firstOrNull { it.uid == session.uid }?.let {
                             session.title = it.title
@@ -327,13 +332,15 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun stopChat() {
+    private fun stopChat(flushDraft: Boolean = false) {
+        // Backgrounding or changing servers also revokes flushes for already closed huddles.
+        if (!flushDraft) drafts.values.forEach { it.setActive(false, false) }
         chat?.let { session ->
             session.connection = null
             session.ready = false
             session.hasMetadata = false
             session.connectionError = null
-            session.draft.setActive(false, false)
+            if (flushDraft) session.draft.setActive(false, false, flushOnDetach = true)
             abandonSend(session)
             clearSettling(session)
         }
@@ -422,8 +429,8 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun updateDraftAccess(session: Session) {
-        // Wait for the initial chat state before writing, including when opening from a notice.
-        session.draft.setActive(foreground, session.ready && !session.readOnly)
+        // Require both archive metadata and chat state before writing, even when opened from a notice.
+        session.draft.setActive(foreground, session.hasMetadata && session.ready && !session.readOnly)
     }
 
     private fun canSend(session: Session): Boolean = foreground && session.ready && !session.readOnly &&

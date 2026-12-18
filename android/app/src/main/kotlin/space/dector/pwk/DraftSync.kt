@@ -36,6 +36,7 @@ internal class DraftSync(
     private var held = false
     private var active = false
     private var writable = false
+    private var flushPending = false
     private var inFlight = false
     private var timer: Job? = null
     private var readAt = 0L
@@ -51,21 +52,23 @@ internal class DraftSync(
         get() = when {
             storageError -> "Could not save draft on this device"
             conflict != null -> "Draft changed on the server"
-            syncError != null -> syncError
+            syncError != null -> if (active) "$syncError. Retrying…" else syncError
             inFlight -> "Syncing draft…"
             dirty -> "Draft saved on this device"
             base == null && active -> "Loading draft…"
             else -> null
         }
 
-    fun setActive(active: Boolean, writable: Boolean) {
-        if (this.active == active && this.writable == writable) return
+    fun setActive(active: Boolean, writable: Boolean, flushOnDetach: Boolean = false) {
+        val flush = !active && flushOnDetach && this.writable && dirty && conflict == null
+        if (this.active == active && this.writable == writable && flushPending == flush) return
         if (active && !this.active) {
             readAt = 0
             retryAt = 0
         }
         this.active = active
         this.writable = writable
+        flushPending = flush
         schedule()
     }
 
@@ -142,10 +145,11 @@ internal class DraftSync(
     private fun schedule() {
         timer?.cancel()
         timer = null
-        if (!active || inFlight || held) return
+        if (!dirty || conflict != null) flushPending = false
+        if (inFlight || held || (!active && !flushPending)) return
         val canWrite = dirty && writable && base != null && conflict == null
         val due = if (canWrite) minOf(readAt, writeAt) else readAt
-        val wait = (maxOf(due, retryAt) - now()).coerceAtLeast(0)
+        val wait = if (flushPending) 0L else (maxOf(due, retryAt) - now()).coerceAtLeast(0)
         timer = scope.launch {
             // Yield even for an immediate pulse so the timer handle is set before clearing it.
             delay(wait.coerceAtLeast(1))
@@ -155,20 +159,22 @@ internal class DraftSync(
     }
 
     private suspend fun sync() {
-        val revision = base
-        val read = now() >= readAt
-        val local = text
-        val version = editVersion
-        val choice = resolution
         inFlight = true
-        changed()
         try {
-            if (read || revision == null) {
+            changed()
+            if (!active && !flushPending) return
+            val revision = base
+            // A detached draft only reads to establish a safe CAS base, then gets one write attempt.
+            if (revision == null || (active && now() >= readAt)) {
+                val choice = resolution
                 val remote = api.getDraft(uid)
                 if (choice == resolution) reconcileRead(remote)
                 readAt = now() + READ_INTERVAL_MS
             } else {
-                val result = api.putDraft(uid, revision, local)
+                if (!dirty || conflict != null || (!writable && !flushPending)) return
+                flushPending = false
+                val version = editVersion
+                val result = api.putDraft(uid, revision, text)
                 if (result.conflict) {
                     if (result.version.text == text) adopt(result.version)
                     else conflict = result.version
@@ -183,7 +189,8 @@ internal class DraftSync(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            syncError = "Draft sync unavailable. Retrying…"
+            flushPending = false
+            syncError = "Draft sync unavailable"
             retryAt = now() + RETRY_MS
         } finally {
             inFlight = false
