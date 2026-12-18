@@ -352,6 +352,29 @@ func TestStartupBannerScrollsWithTranscript(t *testing.T) {
 	}
 }
 
+func TestChatScrollBadgeFitsTranscriptRow(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	const prefix = "0123456789"
+	for _, tc := range []struct {
+		name, suffix, want string
+	}{
+		{"fits after truncation", "xy", "> [1] " + prefix + "x↓ 1"},
+		// x/ansi's truncation can count the keycap as one cell, but its measured width is two.
+		{"keycap exceeds badge column", "1️⃣x", "> [1] " + prefix + "1️⃣x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &chatScreen{state: chatState{Messages: []chatMessage{{Role: "user", Content: prefix + tc.suffix}}}}
+			m := model{chat: c, width: 20, height: 3}
+			m.chatView() // Set the scroll range before scrolling up to the message row.
+			c.scrollBy(-1)
+			row, _, _ := strings.Cut(m.chatView().Content, "\n")
+			if row != tc.want {
+				t.Fatalf("transcript row = %q, want %q", row, tc.want)
+			}
+		})
+	}
+}
+
 func TestStartupMottoIsKeptWhenReopeningHuddle(t *testing.T) {
 	m := model{serverURL: "http://localhost"}
 	s := huddle{wireHuddle: wireHuddle{UID: "huddle-id"}}

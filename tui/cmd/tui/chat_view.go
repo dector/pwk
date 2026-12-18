@@ -121,12 +121,15 @@ func (m model) chatBodyView() tea.View {
 			line = lines[start+row]
 		}
 		if badge != "" && row == room-1 {
-			line = ansi.Truncate(line, badgeCol, "")
-			padding := badgeCol - ansi.StringWidth(line)
-			if s.styled && strings.IndexByte(line, ansi.ESC) >= 0 && !strings.HasSuffix(line, ansi.ResetStyle) {
-				line += ansi.ResetStyle
+			clipped := ansi.Truncate(line, badgeCol, "")
+			// Truncate can leave some graphemes wider than the requested cut.
+			// Keep the original row if the badge still would not fit.
+			if padding := badgeCol - ansi.StringWidth(clipped); padding >= 0 {
+				if s.styled && strings.IndexByte(clipped, ansi.ESC) >= 0 && !strings.HasSuffix(clipped, ansi.ResetStyle) {
+					clipped += ansi.ResetStyle
+				}
+				line = clipped + strings.Repeat(" ", padding) + badge
 			}
-			line += strings.Repeat(" ", padding) + badge
 		}
 		if sidebarVisible {
 			line = ansi.Truncate(line, mainWidth, "…")
