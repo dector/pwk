@@ -14,6 +14,7 @@ import (
 )
 
 type promptTemplate struct {
+	canonicalID string
 	text        string
 	description string
 }
@@ -54,16 +55,20 @@ func parsePromptTemplates(data string) (promptTemplates, error) {
 			return nil, fmt.Errorf("expected a template with one lowercase ID (letters, digits, hyphens or underscores)")
 		}
 		id := node.Arguments[0].Value
-		if _, ok := templates[id]; ok {
-			return nil, fmt.Errorf("duplicate template ID %q", id)
-		}
-		var template promptTemplate
+		template := promptTemplate{canonicalID: id}
+		names := []string{id}
 		var hasText, hasDescription bool
 		for _, child := range node.Children {
 			if !hasSingleString(child) || len(child.Properties) != 0 || len(child.Children) != 0 {
 				return nil, fmt.Errorf("template %q: expected %s to contain one string", id, child.Name)
 			}
 			switch child.Name {
+			case "alias":
+				alias := child.Arguments[0].Value
+				if !templateIDPattern.MatchString(alias) {
+					return nil, fmt.Errorf("template %q: invalid alias %q (must follow the same rules as an ID)", id, alias)
+				}
+				names = append(names, alias)
 			case "text":
 				if hasText {
 					return nil, fmt.Errorf("template %q: duplicate text", id)
@@ -81,7 +86,12 @@ func parsePromptTemplates(data string) (promptTemplates, error) {
 		if strings.TrimSpace(template.text) == "" {
 			return nil, fmt.Errorf("template %q: expected non-empty text", id)
 		}
-		templates[id] = template
+		for _, name := range names {
+			if existing, ok := templates[name]; ok {
+				return nil, fmt.Errorf("template %q: ID or alias %q already used by template %q", id, name, existing.canonicalID)
+			}
+			templates[name] = template
+		}
 	}
 	return templates, nil
 }
@@ -129,8 +139,34 @@ func (templates promptTemplates) hint(draft string) string {
 		if a.rank != b.rank {
 			return a.rank - b.rank
 		}
+		if fuzzy {
+			aCanonical := a.id == templates[a.id].canonicalID
+			bCanonical := b.id == templates[b.id].canonicalID
+			if aCanonical != bCanonical {
+				if aCanonical {
+					return -1
+				}
+				return 1
+			}
+		}
 		return strings.Compare(a.id, b.id)
 	})
+	if fuzzy {
+		// The sorted order lets us keep only the best-matching name for each template.
+		seen := make(map[string]bool)
+		unique := matches[:0]
+		for _, match := range matches {
+			id := templates[match.id].canonicalID
+			if !seen[id] {
+				seen[id] = true
+				unique = append(unique, match)
+				if len(unique) == 5 {
+					break
+				}
+			}
+		}
+		matches = unique
+	}
 	if len(matches) == 1 {
 		id := matches[0].id
 		if description := strings.TrimSpace(plain(templates[id].description)); description != "" {
@@ -141,9 +177,6 @@ func (templates promptTemplates) hint(draft string) string {
 		return "No matching templates"
 	}
 	var labels []string
-	if fuzzy && len(matches) > 5 {
-		matches = matches[:5]
-	}
 	for _, match := range matches {
 		labels = append(labels, "@"+match.id)
 	}
