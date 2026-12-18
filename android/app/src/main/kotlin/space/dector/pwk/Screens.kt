@@ -23,14 +23,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -58,6 +59,7 @@ import space.dector.pwk.net.Tone
 
 internal enum class ArchiveFilter { Open, Archived, All }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HuddleScreen(
     state: PwkUiState,
@@ -121,36 +123,41 @@ internal fun HuddleScreen(
         FilterMenu("Workdir", workdir, workdirs, onWorkdir, Modifier.weight(1f))
         FilterMenu("Project", project, projects, onProject, Modifier.weight(1f))
     }
-    if (state.listLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    LazyColumn(
+    PullToRefreshBox(
+        isRefreshing = state.listLoading,
+        onRefresh = { if (!state.listLoading && state.serverUrl.isNotBlank()) onRefresh() },
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val errors = listOfNotNull(state.serverError, state.listError, state.archiveError).distinct()
-        items(errors) { error -> Feedback("Error: $error") }
-        if (state.serverUrl.isBlank()) {
-            item {
-                Feedback("Set a server URL to load huddles.")
-                Button(onClick = onSettings) { Text("Open server settings") }
-            }
-        } else if (visible.isEmpty()) {
-            item {
-                when {
-                    state.listLoading -> Feedback("Loading huddles…")
-                    errors.isNotEmpty() -> Unit
-                    state.items.isEmpty() -> Feedback("No huddles on this server.")
-                    else -> Feedback("No huddles match these filters.")
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val errors = listOfNotNull(state.serverError, state.listError, state.archiveError).distinct()
+            items(errors) { error -> Feedback("Error: $error") }
+            if (state.serverUrl.isBlank()) {
+                item {
+                    Feedback("Set a server URL to load huddles.")
+                    Button(onClick = onSettings) { Text("Open server settings") }
+                }
+            } else if (visible.isEmpty()) {
+                item {
+                    when {
+                        state.listLoading -> Feedback("Loading huddles…")
+                        errors.isNotEmpty() -> Unit
+                        state.items.isEmpty() -> Feedback("No huddles on this server.")
+                        else -> Feedback("No huddles match these filters.")
+                    }
                 }
             }
-        }
-        items(visible, key = { it.uid }) { item ->
-            HuddleRow(
-                item = item,
-                archiving = item.uid in state.archivingUids,
-                onOpen = { onOpen(item.uid) },
-                onArchive = { onArchiveHuddle(item.uid) },
-            )
+            items(visible, key = { it.uid }) { item ->
+                HuddleRow(
+                    item = item,
+                    archiving = item.uid in state.archivingUids,
+                    onOpen = { onOpen(item.uid) },
+                    onArchive = { onArchiveHuddle(item.uid) },
+                )
+            }
         }
     }
 }
