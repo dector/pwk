@@ -20,6 +20,15 @@ android {
     versionName = "1.0"
   }
 
+  // Shared debug key for Parcel builds. Never use it to sign production releases.
+  signingConfigs.getByName("debug") {
+    storeFile = rootProject.file("debug.keystore")
+    storeType = "PKCS12"
+    storePassword = "android"
+    keyAlias = "androiddebugkey"
+    keyPassword = "android"
+  }
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
