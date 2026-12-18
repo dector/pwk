@@ -1,0 +1,101 @@
+package space.dector.pwk.net
+
+import java.io.IOException
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+
+internal val wireJson = Json { ignoreUnknownKeys = true }
+
+internal fun JsonObject.eventType(): String = (get("type") as? JsonPrimitive)
+    ?.takeIf { it.isString }?.content ?: throw IOException("PWK event is missing its type")
+
+@Serializable
+internal data class HuddleListFrame(val items: List<HuddleListItem>)
+
+@Serializable
+internal data class HuddleListItem(
+    val uid: String,
+    val title: String,
+    val location: Location,
+    val project: Project? = null,
+    @SerialName("created_at") val createdAt: String,
+    val archived: Boolean,
+    val completed: Boolean,
+    @SerialName("has_draft") val hasDraft: Boolean,
+) {
+    fun toModel() = Huddle(uid, title, location.cwd, project?.id, project?.name, createdAt, archived, completed, hasDraft)
+
+    @Serializable
+    data class Location(val cwd: String)
+
+    @Serializable
+    data class Project(val id: String, val name: String)
+}
+
+@Serializable
+internal data class DraftPutFrame(@SerialName("base_revision") val baseRevision: Long, val text: String)
+
+@Serializable
+internal data class NoticeFrame(val id: String, @SerialName("huddle_uid") val huddleUid: String, val title: String)
+
+internal fun decodeChatEvent(type: String, frame: JsonObject): ChatEvent? = when (type) {
+    "snapshot", "update" -> ChatEvent.State(wireJson.decodeFromJsonElement<StateFrame>(frame).state.toModel())
+    "huddle" -> wireJson.decodeFromJsonElement<MetadataFrame>(frame).huddle.let {
+        ChatEvent.Metadata(it.title, it.archived)
+    }
+    "activity" -> ChatEvent.Activity(wireJson.decodeFromJsonElement<ActivityFrame>(frame).activity)
+    "ack" -> ChatEvent.Ack(wireJson.decodeFromJsonElement<AckFrame>(frame).requestId)
+    "error" -> wireJson.decodeFromJsonElement<ErrorFrame>(frame).let { ChatEvent.Error(it.requestId, it.message) }
+    else -> null
+}
+
+@Serializable
+private data class StateFrame(val state: State)
+
+@Serializable
+private data class State(
+    val messages: List<Message>,
+    val tone: String = "", // Absent in read-only snapshots and on engines without tone support.
+    val status: String,
+    val error: String = "",
+    val finishedReplyId: Long = 0,
+) {
+    fun toModel() = ChatState(
+        messages.map { ChatMessage(it.id, it.role, it.content, it.thinking, it.toolCalls.map { tool -> tool.name }) },
+        Tone.entries.firstOrNull { it.wireName == tone } ?: Tone.RAW,
+        status,
+        error,
+        finishedReplyId,
+    )
+}
+
+@Serializable
+private data class Message(
+    val id: String,
+    val role: String,
+    val content: String,
+    val thinking: String = "",
+    val toolCalls: List<ToolCall> = emptyList(),
+)
+
+@Serializable
+private data class ToolCall(val name: String)
+
+@Serializable
+private data class MetadataFrame(val huddle: Metadata) {
+    @Serializable
+    data class Metadata(val title: String, val archived: Boolean)
+}
+
+@Serializable
+private data class ActivityFrame(val activity: String)
+
+@Serializable
+private data class AckFrame(val requestId: String)
+
+@Serializable
+private data class ErrorFrame(val requestId: String = "", val message: String)
