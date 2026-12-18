@@ -49,6 +49,7 @@ type chatMessage struct {
 type questionBatch struct {
 	ID        string             `json:"id"`
 	Questions []askuser.Question `json:"questions"`
+	Skipped   bool               `json:"skipped,omitempty"`
 }
 
 type chatToolCall struct {
@@ -109,7 +110,15 @@ func projectChatState(kind string, version durable.VersionedState, policy pwkpol
 		SessionUsage:          (*chatSessionUsage)(s.SessionUsage),
 		ThinkingLevels:        (*chatModelThinkingLevels)(s.ThinkingLevels),
 	}
+	var pending *questionBatch
 	for i, m := range s.Messages {
+		if m.Role == "user" && pending != nil {
+			// A user message advances the conversation whether it answers the
+			// picker or not. Drafts and queued prompts are not transcript entries.
+			first, _, _ := strings.Cut(m.Content, "\n")
+			pending.Skipped = first != askuser.AnswerPrefix+pending.ID
+			pending = nil
+		}
 		message := chatMessage{
 			ID: m.ID, ForkEntryID: m.ForkEntryID, Role: m.Role, Content: m.Content,
 			ToneChange: string(policy.MessageTones[i]), Thinking: m.Thinking, LatestActivity: m.LatestActivity, Timestamp: m.Timestamp,
@@ -122,20 +131,20 @@ func projectChatState(kind string, version durable.VersionedState, policy pwkpol
 					var args struct{ Questions string }
 					if json.Unmarshal(call.Arguments, &args) == nil {
 						if questions, err := askuser.Parse(args.Questions); err == nil {
-							message.QuestionBatch = &questionBatch{ID: call.ResultEntryID, Questions: questions}
-							state.PendingQuestionID = call.ResultEntryID
+							if pending != nil {
+								pending.Skipped = true
+							}
+							pending = &questionBatch{ID: call.ResultEntryID, Questions: questions}
+							message.QuestionBatch = pending
 						}
 					}
 				}
 			}
 		}
-		if message.Role == "user" && state.PendingQuestionID != "" {
-			first, _, _ := strings.Cut(message.Content, "\n")
-			if first == askuser.AnswerPrefix+state.PendingQuestionID {
-				state.PendingQuestionID = ""
-			}
-		}
 		state.Messages[i] = message
+	}
+	if pending != nil {
+		state.PendingQuestionID = pending.ID
 	}
 	if limits := s.RateLimits; limits != nil {
 		state.RateLimits = &chatRateLimits{Model: limits.Model}

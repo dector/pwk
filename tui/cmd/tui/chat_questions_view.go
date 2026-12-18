@@ -96,7 +96,9 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 		return rows, &questionPlacement{line: clamp(e.reviewLine, 0, len(rows)-1)}
 	}
 	title := "Agent questions"
-	if pending && !active {
+	if batch.Skipped {
+		title += " · Skipped"
+	} else if pending && !active {
 		title += " · Reply requested"
 	}
 	header(title)

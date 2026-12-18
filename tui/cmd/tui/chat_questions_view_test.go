@@ -86,3 +86,27 @@ func TestQuestionCardFitsNarrowWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestSkippedQuestionView(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c, batch := questionTestChat()
+	m := model{chat: c, width: 60, height: 20}
+	if !c.focusQuestions() {
+		t.Fatal("could not focus questions")
+	}
+	skipped := *batch
+	skipped.Skipped = true
+	messages := append([]chatMessage(nil), c.state.Messages...)
+	messages[0].QuestionBatch = &skipped
+	messages = append(messages, chatMessage{Role: "user", Content: "Let's move on"})
+	m.applySocketState(serverEvent{Type: "update", Revision: 1, State: chatState{Messages: messages}})
+	view := m.chatBodyView().Content
+	if c.questions != nil || c.focusQuestions() || strings.Contains(view, questionFocusLabel) {
+		t.Fatalf("skipped picker is still actionable:\n%s", view)
+	}
+	for _, text := range []string{"Agent questions · Skipped", "Pick a topic", "Draft stays here"} {
+		if !strings.Contains(view, text) {
+			t.Fatalf("expected %q in view:\n%s", text, view)
+		}
+	}
+}

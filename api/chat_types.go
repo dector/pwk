@@ -77,6 +77,7 @@ type ChatMessage struct {
 type QuestionBatch struct {
 	ID        string     `json:"id"`
 	Questions []Question `json:"questions"`
+	Skipped   bool       `json:"skipped,omitempty"`
 }
 
 type Question struct {
