@@ -25,7 +25,7 @@ func TestExpandKDLV2MultilineTemplate(t *testing.T) {
 		t.Fatalf("description = %q", got)
 	}
 
-	c := &chatScreen{draft: "@review", cursor: len("@review")}
+	c := &chatScreen{draft: "@@review", cursor: len("@@review")}
 	m := model{chat: c, templates: templates}
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	want := "Review the proposed change.\n\n  Lead with bugs and regressions.\nFinish with a résumé."

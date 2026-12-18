@@ -32,7 +32,8 @@ func composerInputAccent(input string) ansi.RGBColor {
 		return composerBashColor
 	case strings.HasPrefix(strings.TrimSpace(input), "/"):
 		return composerCommandColor
-	case strings.HasPrefix(strings.TrimSpace(input), "@"):
+	case strings.HasPrefix(strings.TrimSpace(input), templateActivationMarker),
+		strings.HasPrefix(strings.TrimSpace(input), templateSearchMarker):
 		return composerTemplateColor
 	default:
 		return ansi.RGBColor{}

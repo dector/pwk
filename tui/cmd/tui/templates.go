@@ -21,6 +21,11 @@ type promptTemplate struct {
 
 type promptTemplates map[string]promptTemplate
 
+const (
+	templateActivationMarker = "@@"
+	templateSearchMarker     = "@/"
+)
+
 var templateIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 func loadPromptTemplates() (promptTemplates, error) {
@@ -101,7 +106,7 @@ func hasSingleString(node kdly.Node) bool {
 }
 
 func (templates promptTemplates) exact(draft string) (promptTemplate, bool) {
-	id, ok := strings.CutPrefix(strings.TrimSpace(draft), "@")
+	id, ok := strings.CutPrefix(strings.TrimSpace(draft), templateActivationMarker)
 	if !ok || strings.ContainsAny(draft, "\r\n") {
 		return promptTemplate{}, false
 	}
@@ -110,13 +115,17 @@ func (templates promptTemplates) exact(draft string) (promptTemplate, bool) {
 }
 
 func (templates promptTemplates) hint(draft string) string {
-	query, ok := strings.CutPrefix(strings.TrimSpace(draft), "@")
-	if !ok || strings.ContainsAny(draft, "\r\n") {
+	if strings.ContainsAny(draft, "\r\n") {
 		return ""
 	}
-	query, fuzzy := strings.CutPrefix(query, "/")
+	draft = strings.TrimSpace(draft)
+	query, fuzzy := strings.CutPrefix(draft, templateSearchMarker)
 	if fuzzy {
 		query = strings.ToLower(strings.Join(strings.Fields(query), ""))
+	} else if prefix, ok := strings.CutPrefix(draft, templateActivationMarker); ok {
+		query = prefix
+	} else {
+		return ""
 	}
 	type match struct {
 		id   string
@@ -170,7 +179,7 @@ func (templates promptTemplates) hint(draft string) string {
 	if len(matches) == 1 {
 		id := matches[0].id
 		if description := strings.TrimSpace(plain(templates[id].description)); description != "" {
-			return "@" + id + " — " + description
+			return templateActivationMarker + id + " — " + description
 		}
 	}
 	if fuzzy && len(matches) == 0 {
@@ -178,7 +187,7 @@ func (templates promptTemplates) hint(draft string) string {
 	}
 	var labels []string
 	for _, match := range matches {
-		labels = append(labels, "@"+match.id)
+		labels = append(labels, templateActivationMarker+match.id)
 	}
 	return strings.Join(labels, " ")
 }
@@ -195,11 +204,11 @@ func templateSubsequence(id, query string) bool {
 func (m model) invokeTemplate(key string) bool {
 	c := m.chat
 	draft := strings.TrimLeftFunc(c.draft, unicode.IsSpace)
-	if !strings.HasPrefix(draft, "@") {
-		return false
-	}
-	if strings.HasPrefix(draft, "@/") {
+	if strings.HasPrefix(draft, templateSearchMarker) {
 		return true
+	}
+	if !strings.HasPrefix(draft, templateActivationMarker) {
+		return false
 	}
 	if template, ok := m.templates.exact(c.draft); ok {
 		if key == "enter" {
