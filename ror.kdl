@@ -36,6 +36,23 @@ task pub:android {
     cmd #"""
         set -eu
         cd android
+
+        if [ -z "${JAVA_HOME:-}" ] && ! command -v java >/dev/null 2>&1; then
+            if ! JAVA_HOME=$(mise where java@temurin-25 2>/dev/null) || [ ! -x "$JAVA_HOME/bin/java" ]; then
+                echo 'JDK 25 not found. Set JAVA_HOME or install java@temurin-25 with mise.' >&2
+                exit 1
+            fi
+            export JAVA_HOME
+        fi
+
+        if [ -z "${ANDROID_HOME:-}${ANDROID_SDK_ROOT:-}" ] && ! grep -Eq '^[[:space:]]*sdk\.dir([[:space:]]|[=:])' local.properties 2>/dev/null; then
+            if ! ANDROID_HOME=$(mise where android-sdk 2>/dev/null) || [ ! -d "$ANDROID_HOME/platforms" ]; then
+                echo 'Android SDK not found. Set ANDROID_HOME or configure sdk.dir in android/local.properties.' >&2
+                exit 1
+            fi
+            export ANDROID_HOME
+        fi
+
         commit=$(git rev-parse --short HEAD)
         notes=$(git log -1 --format=%B "$commit")
         timestamp=$(date -u +%Y%m%d-%H%M%S)
