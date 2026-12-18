@@ -97,13 +97,29 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.timeline {
 		return m, m.updateTimelineKey(key)
 	}
-	if key.String() == "ctrl+x" && !c.showShortcuts {
+	if key.String() == "ctrl+x" && !c.showShortcuts && (c.questions == nil || !c.questions.focused) {
 		if key.IsRepeat {
 			return m, nil
 		}
 		return m, c.tapInterrupt()
 	}
 	if m.handleShortcutKey(key) {
+		return m, nil
+	}
+	if e := c.questions; e != nil && e.focused {
+		switch stroke {
+		case "ctrl+r":
+			return m.connectChat()
+		case "alt+r":
+			if c.pending != nil && c.pending.questionBatchID != "" && !key.IsRepeat {
+				return m, c.sendChatInput("alt+r", "", true)
+			}
+			return m, nil
+		default:
+			return m, c.updateQuestionKey(key)
+		}
+	}
+	if stroke == questionFocusKey && c.queueView == nil && !key.IsRepeat && c.focusQuestions() {
 		return m, nil
 	}
 	if stroke == recentHuddleKey || attention != noAttentionJump {

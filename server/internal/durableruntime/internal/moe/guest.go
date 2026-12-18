@@ -20,6 +20,7 @@ import (
 	"github.com/MoeForge/moejs/node"
 	"github.com/MoeForge/moejs/webapi"
 
+	"github.com/dector/pwk/server/internal/askuser"
 	"github.com/dector/pwk/server/internal/durableruntime/internal/moe/shell"
 	"github.com/dector/pwk/server/internal/durableruntime/internal/moe/sqlstore"
 	"github.com/dector/pwk/server/internal/durableruntime/internal/moe/toolfs"
@@ -121,6 +122,12 @@ func (b *Backend) Start(parent context.Context, dataDir string, onEvent func(str
 				return moejs.Undefined(), err
 			}
 			return moejs.String(hex.EncodeToString(data)), nil
+		}),
+		"hostValidateQuestions": jsbridge.StringArgs(1, func(a []string) (moejs.Value, error) {
+			if err := askuser.Validate(a[0]); err != nil {
+				return moejs.String(err.Error()), nil
+			}
+			return moejs.String(""), nil
 		}),
 		"hostToolFS":   fs.Native(ctx, loop),
 		"hostCodemode": codemodeNative(ctx, loop),

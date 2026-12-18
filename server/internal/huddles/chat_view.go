@@ -2,7 +2,9 @@ package huddles
 
 import (
 	"encoding/json"
+	"strings"
 
+	"github.com/dector/pwk/server/internal/askuser"
 	durable "github.com/dector/pwk/server/internal/pwkengine"
 	"github.com/dector/pwk/server/internal/pwkpolicy"
 )
@@ -19,6 +21,7 @@ type chatState struct {
 	FinishedReplyID       uint64                   `json:"finishedReplyId,omitempty"`
 	SteeringQueued        bool                     `json:"steeringQueued,omitempty"`
 	Messages              []chatMessage            `json:"messages"`
+	PendingQuestionID     string                   `json:"pendingQuestionId,omitempty"`
 	Status                string                   `json:"status"`
 	Error                 string                   `json:"error,omitempty"`
 	ContinueFailureID     string                   `json:"continueFailureId,omitempty"`
@@ -40,6 +43,12 @@ type chatMessage struct {
 	LatestActivity string         `json:"latestActivity,omitempty"`
 	Timestamp      int64          `json:"timestamp,omitempty"`
 	ToolCalls      []chatToolCall `json:"toolCalls,omitempty"`
+	QuestionBatch  *questionBatch `json:"questionBatch,omitempty"`
+}
+
+type questionBatch struct {
+	ID        string             `json:"id"`
+	Questions []askuser.Question `json:"questions"`
 }
 
 type chatToolCall struct {
@@ -109,6 +118,21 @@ func projectChatState(kind string, version durable.VersionedState, policy pwkpol
 			message.ToolCalls = make([]chatToolCall, len(m.ToolCalls))
 			for j, call := range m.ToolCalls {
 				message.ToolCalls[j] = chatToolCall(call)
+				if call.Name == askuser.Tool && call.Status == "succeeded" && !call.ArgumentsTruncated && call.ResultEntryID != "" {
+					var args struct{ Questions string }
+					if json.Unmarshal(call.Arguments, &args) == nil {
+						if questions, err := askuser.Parse(args.Questions); err == nil {
+							message.QuestionBatch = &questionBatch{ID: call.ResultEntryID, Questions: questions}
+							state.PendingQuestionID = call.ResultEntryID
+						}
+					}
+				}
+			}
+		}
+		if message.Role == "user" && state.PendingQuestionID != "" {
+			first, _, _ := strings.Cut(message.Content, "\n")
+			if first == askuser.AnswerPrefix+state.PendingQuestionID {
+				state.PendingQuestionID = ""
 			}
 		}
 		state.Messages[i] = message

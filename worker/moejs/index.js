@@ -15,6 +15,7 @@ import { defaultModelConfig, discoverWorkerProvider, ModelUnavailableError, Prov
 import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "../protocol.ts";
 import { runFailureText, snapshot } from "../state.ts";
 import { readTone, submitDirectInput } from "../tone.ts";
+import { askUser } from "./ask-user.js";
 import { codemode } from "./codemode.js";
 import { discoverActivationStages } from "./pwk-recovery.js";
 import { bindHuddle, boundConversationId, planPwkActivation, readPwkHistory, readWorkspace, rejectConflict } from "./pwk-storage.js";
@@ -50,15 +51,16 @@ function safeError(error) {
 function makeWorkerTools(huddleIds) {
   return {
     name: moeFileTools.name,
-    tools: [...moeFileTools.tools, bashTool, ...createWebTools(id => huddles.get(huddleIds.get(id))),
+    tools: [...moeFileTools.tools, bashTool, askUser, ...createWebTools(id => huddles.get(huddleIds.get(id))),
       delegation.tool(id => huddleIds.get(id)),
       delegation.handoffTool(id => huddleIds.get(id), id => huddles.get(id)?.handoff)],
   };
 }
 function agentTools(workerTools, config, webTools, handoff = false) {
   if (!workerTools) return { extensions: [], tools: [] };
-  const extensions = config.tools.length || handoff ? [workerTools] : [];
-  const tools = workerTools.tools.filter(tool => (config.tools.includes(tool.name) && (!isWebTool(tool.name) || webTools?.has(tool.name))) ||
+  const extensions = [workerTools];
+  const tools = workerTools.tools.filter(tool => tool === askUser ||
+    (config.tools.includes(tool.name) && (!isWebTool(tool.name) || webTools?.has(tool.name))) ||
     (handoff && tool.name === "handoff"));
   if (config.tools.includes("codemode")) {
     extensions.push(codemode);

@@ -426,6 +426,12 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else if m.chat != nil {
 			m.chat.cancelAttentionJump()
+			if e := m.chat.questions; e != nil && e.focused && !m.chat.showShortcuts {
+				if e.typing {
+					e.answers[e.question].insert(msg.Content)
+				}
+				return m, nil
+			}
 			if m.chat.recentDialog != nil || m.chat.subs != nil || m.chat.filePicker != nil {
 				return m, nil
 			}
@@ -545,7 +551,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseClickMsg:
 		if m.chat != nil {
 			m.chat.cancelAttentionJump()
-			if m.chat.recentDialog != nil || m.chat.palette != nil && m.chat.palette.custom != nil {
+			if m.chat.recentDialog != nil || m.chat.palette != nil && m.chat.palette.custom != nil || m.chat.questions != nil && m.chat.questions.focused {
 				return m, nil
 			}
 		}
@@ -571,6 +577,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				peek.scrollBy(delta)
 			} else if m.chat.showShortcuts {
 				m.scrollShortcuts(delta)
+			} else if e := m.chat.questions; e != nil && e.focused {
+				if e.review {
+					e.reviewLine = clamp(e.reviewLine+delta, 0, max(0, e.reviewLen-1))
+				}
 			} else if delta != 0 && !m.sidebarExclusive() {
 				return m, m.scrollChatAt(msg.Y, delta)
 			}

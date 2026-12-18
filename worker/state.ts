@@ -150,6 +150,9 @@ export function snapshot(view: ConversationView, contextUsage?: ContextUsage, ca
       if (result) {
         call.resultEntryId = result.entryId;
         call.status = result.status;
+        if (call.name === "ask_user" && result.status === "succeeded") {
+          finishedReplyId = Math.max(finishedReplyId ?? 0, Number(message.id.split(":")[0]));
+        }
       }
       const slot = slots.get(call.id);
       if (!slot) continue;

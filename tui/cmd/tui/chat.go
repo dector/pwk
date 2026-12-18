@@ -68,6 +68,7 @@ type chatScreen struct {
 	commands          []helpCommand
 	infoScroll        int
 	state             chatState
+	questions         *questionEditor
 	queue             queueSummary
 	queueView         *queueView
 	subs              *chatSubHuddles

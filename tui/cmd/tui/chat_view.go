@@ -27,7 +27,8 @@ func (m model) chatBodyView() tea.View {
 	if !c.timeline && !c.composerListOpen() {
 		c.composerTop = composer.top
 	}
-	showTranscript := c.timeline || c.composerListOpen() || c.composerSize != composerMax
+	answering := c.questions != nil && c.questions.focused
+	showTranscript := answering || c.timeline || c.composerListOpen() || c.composerSize != composerMax
 	fullPanel := !c.timeline && (c.showInfo || c.showHelp || c.showTools)
 	mainWidth := s.width
 	sidebarVisible := m.sidebarVisible(room)
@@ -92,8 +93,22 @@ func (m model) chatBodyView() tea.View {
 		start += c.timelineScroll
 		end = min(len(lines), start+room)
 	}
+	var answerCursor *tea.Cursor
+	if answering && !fullPanel && !c.timeline && room > 0 && c.transcript.question != nil {
+		p := c.transcript.question
+		top := p.line
+		if !c.questions.review {
+			top -= room / 2
+		}
+		start = clamp(top, 0, max(0, len(lines)-room))
+		end = min(len(lines), start+room)
+		if p.cursor != nil && p.cursor.Y >= start && p.cursor.Y < end {
+			answerCursor = p.cursor
+			answerCursor.Y -= start
+		}
+	}
 	badge, badgeCol := "", 0
-	if showTranscript && !fullPanel && !c.timeline && room > 0 && end < len(lines) {
+	if !answering && showTranscript && !fullPanel && !c.timeline && room > 0 && end < len(lines) {
 		badge = s.scrollBadge(len(lines) - end)
 		badgeCol = mainWidth - ansi.StringWidth(badge)
 		if badgeCol < 0 {
@@ -172,6 +187,9 @@ func (m model) chatBodyView() tea.View {
 	if layout.perch {
 		view.Content = m.perchFantail(view.Content, composer, layout.width)
 	}
+	if answering {
+		cursor = answerCursor
+	}
 	return m.finishChatView(s, view, cursor)
 }
 
@@ -225,6 +243,18 @@ func (m model) footerLines() (string, string) {
 		status = "preparing"
 	}
 	var statusParts []string
+	if e := c.questions; e != nil && e.focused {
+		switch {
+		case e.review:
+			statusParts = append(statusParts, "Enter / Ctrl+Enter Send · Esc Edit · ↑/↓ Scroll")
+		case e.typing:
+			statusParts = append(statusParts, "Enter Done · Ctrl+Enter Review")
+		default:
+			statusParts = append(statusParts, "↑/↓ Move · Enter / Space Toggle · Ctrl+Enter Review · Esc Back")
+		}
+	} else if c.state.PendingQuestionID != "" && !c.modelUnavailable() && !c.huddle.Archived {
+		statusParts = append(statusParts, "Ctrl+Alt+K Answer questions")
+	}
 	if status != "" {
 		statusParts = append(statusParts, status)
 	}

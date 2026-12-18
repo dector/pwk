@@ -19,11 +19,12 @@ type wireCommand = pwkapi.ChatCommand
 type command struct {
 	wireCommand
 
-	recalledDraft string // Client-only: edited queue text to restore after acknowledgement.
-	shellDraft    string // Original composer text, including the prefix.
-	workerDraft   string // Original /worker input.
-	startsHuddle  bool   // Client-only: this request starts a preview huddle.
-	keepDraft     bool   // Client-only: the command did not come from the composer.
+	recalledDraft   string // Client-only: edited queue text to restore after acknowledgement.
+	shellDraft      string // Original composer text, including the prefix.
+	workerDraft     string // Original /worker input.
+	startsHuddle    bool   // Client-only: this request starts a preview huddle.
+	keepDraft       bool   // Client-only: the command did not come from the composer.
+	questionBatchID string // Client-only: close the inline review after acknowledgement.
 }
 
 type dialResult struct {
@@ -354,6 +355,9 @@ func (m model) applySocketState(e serverEvent) (gitRefresh, queueRefresh tea.Cmd
 	}
 	c.observeFollowState(e.State, e.Type == "update" && newReply)
 	c.state, c.revision, c.ready = e.State, e.Revision, true
+	if c.questions != nil && c.questions.batch.ID != c.state.PendingQuestionID {
+		c.questions = nil
+	}
 	if turnEnded {
 		c.interruptDisarmed = true
 		gitRefresh = m.loadSidebarGit()
@@ -409,6 +413,16 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 		}
 	}
 	c.notice = "Accepted"
+	if c.pending.questionBatchID != "" {
+		if c.questions != nil && c.questions.batch.ID == c.pending.questionBatchID {
+			c.questions = nil
+		}
+		if c.state.PendingQuestionID == c.pending.questionBatchID {
+			c.state.PendingQuestionID = ""
+		}
+		c.notice = "Answers sent"
+		c.scrollToBottom(autoScroll)
+	}
 	if c.pending.Type == "enqueue" {
 		c.notice = "Prompt queued"
 	} else if c.pending.Type == "enqueue_auto" {

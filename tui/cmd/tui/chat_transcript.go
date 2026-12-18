@@ -95,10 +95,11 @@ type transcriptBannerKey struct {
 }
 
 type transcriptCache struct {
-	width  int
-	styled bool
-	frame  uint64
-	lines  []string
+	width    int
+	styled   bool
+	frame    uint64
+	lines    []string
+	question *questionPlacement
 
 	banner   transcriptBlock[transcriptBannerKey]
 	messages []transcriptMessageRows
@@ -128,6 +129,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 	t.private = resizeTranscriptCache(t.private, len(c.privateShell))
 	t.workers = resizeTranscriptCache(t.workers, len(c.workers))
 	t.frame++
+	t.question = nil
 	end := 0
 	appendRows := func(rows []string, p *transcriptPlacement) {
 		start := end
@@ -337,6 +339,23 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			}
 		} else {
 			for i, call := range message.ToolCalls {
+				if batch := message.QuestionBatch; batch != nil && call.ResultEntryID == batch.ID {
+					appendGap()
+					rows, placement := c.questionRows(s, batch, mainWidth)
+					if placement != nil && !peek {
+						placement.line += end
+						if placement.cursor != nil {
+							placement.cursor.Y += end
+						}
+						t.question = placement
+					}
+					appendEntry(rows, nil)
+					if !peek && c.followTarget(message, finishedPrefix) {
+						replyToFollow = followReply{followAnchor{message.ID, message.Timestamp}, latestEntry}
+					}
+					appendGap()
+					continue
+				}
 				b := &cached.tools[i]
 				appendEntry(transcriptToolRows(b, s, call, mainWidth), &b.placement)
 			}

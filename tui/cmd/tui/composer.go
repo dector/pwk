@@ -253,7 +253,9 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		}
 	}
 	actionFeedback := v.actionFeedback
-	if c.composerEditor != nil {
+	if c.questions != nil && c.questions.focused && m.width > 0 {
+		v = c.wrappedDraftViewport(m.width, 1, 1, boxed)
+	} else if c.composerEditor != nil {
 		v = composerViewport{editor: c.composerEditor, rows: clamp(strings.Count(c.draft, "\n")+2, minRows, maxRows)}
 	} else if m.width > 0 {
 		v = c.wrappedDraftViewport(m.width, minRows, maxRows, boxed)

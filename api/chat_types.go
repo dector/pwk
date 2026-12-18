@@ -63,15 +63,32 @@ type ChatCommand struct {
 }
 
 type ChatMessage struct {
-	ID          string     `json:"id"`
-	ForkEntryID string     `json:"forkEntryId"`
-	Role        string     `json:"role"`
-	Content     string     `json:"content"`
-	ToneChange  ChatTone   `json:"toneChange"`
-	Thinking    string     `json:"thinking"`
-	Timestamp   int64      `json:"timestamp"`
-	ToolCalls   []ToolCall `json:"toolCalls,omitempty"`
+	ID            string         `json:"id"`
+	ForkEntryID   string         `json:"forkEntryId"`
+	Role          string         `json:"role"`
+	Content       string         `json:"content"`
+	ToneChange    ChatTone       `json:"toneChange"`
+	Thinking      string         `json:"thinking"`
+	Timestamp     int64          `json:"timestamp"`
+	ToolCalls     []ToolCall     `json:"toolCalls,omitempty"`
+	QuestionBatch *QuestionBatch `json:"questionBatch,omitempty"`
 }
+
+type QuestionBatch struct {
+	ID        string     `json:"id"`
+	Questions []Question `json:"questions"`
+}
+
+type Question struct {
+	Prompt      string   `json:"prompt"`
+	Options     []string `json:"options"`
+	Recommended []int    `json:"recommended,omitempty"` // Zero-based option indexes.
+	Reason      string   `json:"reason,omitempty"`
+	Assumptions []string `json:"assumptions,omitempty"`
+}
+
+// QuestionAnswerPrefix identifies the batch in an ordinary user submission.
+const QuestionAnswerPrefix = "Answers to question batch #"
 
 type ContextUsage struct {
 	Tokens        int64 `json:"tokens"`
@@ -100,6 +117,7 @@ type ChatState struct {
 	FinishedReplyID       uint64               `json:"finishedReplyId"`
 	SteeringQueued        bool                 `json:"steeringQueued"`
 	Messages              []ChatMessage        `json:"messages"`
+	PendingQuestionID     string               `json:"pendingQuestionId,omitempty"`
 	Status                string               `json:"status"`
 	Error                 string               `json:"error"`
 	ContinueFailureID     string               `json:"continueFailureId,omitempty"`
