@@ -1,8 +1,6 @@
 package space.dector.pwk
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -24,15 +21,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -54,127 +48,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import space.dector.pwk.net.ChatMessage
-import space.dector.pwk.net.Huddle
-import space.dector.pwk.net.HuddleStatus
 import space.dector.pwk.net.Notice
 import space.dector.pwk.net.Tone
 
-internal enum class ArchiveFilter { Open, Archived, All }
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HuddleScreen(
-    state: PwkUiState,
-    archive: ArchiveFilter,
-    workdir: String?,
-    project: String?,
-    onArchive: (ArchiveFilter) -> Unit,
-    onWorkdir: (String?) -> Unit,
-    onProject: (String?) -> Unit,
-    onOpen: (String) -> Unit,
-    onShowCreate: (Boolean) -> Unit,
-    onCreate: (String) -> Unit,
-    onArchiveHuddle: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onSettings: () -> Unit,
-) {
-    val workdirs = remember(state.items) {
-        state.items.map { it.cwd }.filter { it.isNotBlank() }.distinct().sorted()
-            .map { MenuOption(it, it) }
-    }
-    val projects = remember(state.items) {
-        state.items.mapNotNull { item ->
-            item.projectId?.takeIf { it.isNotBlank() }?.let { id ->
-                MenuOption(id, item.projectName?.takeIf { it.isNotBlank() } ?: id)
-            }
-        }.distinctBy { it.id }.let { distinct ->
-            val labels = distinct.groupingBy { it.label }.eachCount()
-            distinct.map { option ->
-                if (labels[option.label] == 1) option else option.copy(label = "${option.label} (${option.id})")
-            }.sortedBy { it.label.lowercase() }
-        }
-    }
-    val visible = remember(state.items, archive, workdir, project) {
-        state.items.filter { item ->
-            val archiveMatches = when (archive) {
-                ArchiveFilter.Open -> !item.archived
-                ArchiveFilter.Archived -> item.archived
-                ArchiveFilter.All -> true
-            }
-            archiveMatches && (workdir == null || item.cwd == workdir) &&
-                (project == null || item.projectId == project)
-        }
-    }
-
-    if (state.showCreate) {
-        CreateHuddleDialog(state, onDismiss = { onShowCreate(false) }, onCreate = onCreate)
-    }
-    Header("Huddles") {
-        TextButton(onClick = { onShowCreate(true) }, enabled = state.serverUrl.isNotBlank()) {
-            Text("New")
-        }
-        TextButton(onClick = onRefresh, enabled = !state.listLoading && state.serverUrl.isNotBlank()) {
-            Text("Refresh")
-        }
-        TextButton(onClick = onSettings) { Text("Settings") }
-    }
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        ArchiveFilter.entries.forEach { option ->
-            FilterChip(selected = archive == option, onClick = { onArchive(option) }, label = { Text(option.name) })
-        }
-    }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FilterMenu("Workdir", workdir, workdirs, onWorkdir, Modifier.weight(1f))
-        FilterMenu("Project", project, projects, onProject, Modifier.weight(1f))
-    }
-    PullToRefreshBox(
-        isRefreshing = state.listLoading,
-        onRefresh = { if (!state.listLoading && state.serverUrl.isNotBlank()) onRefresh() },
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val errors = listOfNotNull(state.serverError, state.listError, state.archiveError).distinct()
-            items(errors) { error -> Feedback("Error: $error") }
-            if (state.serverUrl.isBlank()) {
-                item {
-                    Feedback("Set a server URL to load huddles.")
-                    Button(onClick = onSettings) { Text("Open server settings") }
-                }
-            } else if (visible.isEmpty()) {
-                item {
-                    when {
-                        state.listLoading -> Feedback("Loading huddles…")
-                        errors.isNotEmpty() -> Unit
-                        state.items.isEmpty() -> Feedback("No huddles on this server.")
-                        else -> Feedback("No huddles match these filters.")
-                    }
-                }
-            }
-            items(visible, key = { it.uid }) { item ->
-                HuddleRow(
-                    item = item,
-                    status = state.huddleStatuses[item.uid],
-                    archiving = item.uid in state.archivingUids,
-                    onOpen = { onOpen(item.uid) },
-                    onArchive = { onArchiveHuddle(item.uid) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CreateHuddleDialog(state: PwkUiState, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+internal fun CreateHuddleDialog(state: PwkUiState, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     val (projects, paths) = remember(state.items) {
         val open = state.items.filter { !it.archived && !it.completed && it.cwd.isNotBlank() }
         val named = open.sortedByDescending { it.createdAt.removeSuffix("Z") }
@@ -263,91 +141,6 @@ private fun CreateHuddleDialog(state: PwkUiState, onDismiss: () -> Unit, onCreat
             TextButton(onClick = onDismiss, enabled = !state.creating) { Text("Cancel") }
         },
     )
-}
-
-@Composable
-private fun HuddleRow(
-    item: Huddle,
-    status: HuddleStatus?,
-    archiving: Boolean,
-    onOpen: () -> Unit,
-    onArchive: () -> Unit,
-) {
-    val canArchive = !item.archived && !archiving
-    var menuOpen by remember(canArchive) { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        Card(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.fillMaxWidth().combinedClickable(
-                    role = Role.Button,
-                    onClick = onOpen,
-                    onLongClickLabel = if (canArchive) "Show thread actions" else null,
-                    onLongClick = if (canArchive) ({ menuOpen = true }) else null,
-                ).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(item.title.ifBlank { item.uid }, style = MaterialTheme.typography.titleMedium)
-                item.projectName?.takeIf { it.isNotBlank() }?.let { Caption(it) }
-                if (item.cwd.isNotBlank()) Caption(item.cwd)
-                val badges = listOfNotNull(
-                    status?.label,
-                    "Archived".takeIf { item.archived },
-                    "Archiving…".takeIf { archiving },
-                    "Completed".takeIf { item.completed },
-                    "Draft".takeIf { item.hasDraft },
-                )
-                if (badges.isNotEmpty()) Caption(badges.joinToString(" · "))
-            }
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text("Archive") },
-                onClick = {
-                    menuOpen = false
-                    onArchive()
-                },
-            )
-        }
-    }
-}
-
-private data class MenuOption(val id: String, val label: String)
-
-@Composable
-private fun FilterMenu(
-    name: String,
-    selectedId: String?,
-    options: List<MenuOption>,
-    onSelect: (String?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val label = options.firstOrNull { it.id == selectedId }?.label ?: selectedId ?: "Any"
-    Box(modifier) {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("$name: $label", maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text("Any ${name.lowercase()}") },
-                modifier = Modifier.semantics { selected = selectedId == null },
-                onClick = {
-                    expanded = false
-                    onSelect(null)
-                },
-            )
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.label) },
-                    modifier = Modifier.semantics { selected = selectedId == option.id },
-                    onClick = {
-                        expanded = false
-                        onSelect(option.id)
-                    },
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -624,6 +417,6 @@ private fun Caption(text: String, maxLines: Int = Int.MAX_VALUE) {
 }
 
 @Composable
-private fun Feedback(text: String) {
+internal fun Feedback(text: String) {
     Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
 }

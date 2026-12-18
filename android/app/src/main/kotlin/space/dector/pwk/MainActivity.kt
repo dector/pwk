@@ -83,11 +83,18 @@ private fun PwkApp(model: PwkViewModel = viewModel()) {
     var archive by rememberSaveable { mutableStateOf(ArchiveFilter.Open) }
     var workdir by rememberSaveable { mutableStateOf<String?>(null) }
     var project by rememberSaveable { mutableStateOf<String?>(null) }
+    var openProject by rememberSaveable(state.serverUrl) { mutableStateOf<String?>(null) }
+    val projectsScroll = key(state.serverUrl) { rememberLazyListState() }
+    val projectChatsScroll = key(openProject) { rememberLazyListState() }
     val chat = state.chat
     val history = key(chat?.uid) { rememberLazyListState() }
 
-    BackHandler(enabled = settings || chat != null) {
-        if (settings) settings = false else model.closeHuddle()
+    BackHandler(enabled = settings || chat != null || openProject != null) {
+        when {
+            settings -> settings = false
+            chat != null -> model.closeHuddle()
+            else -> openProject = null
+        }
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -114,11 +121,14 @@ private fun PwkApp(model: PwkViewModel = viewModel()) {
                     )
                 }
                 if (chat == null) {
-                    HuddleScreen(
+                    ProjectsScreen(
                         state = state,
                         archive = archive,
                         workdir = workdir,
                         project = project,
+                        openProject = openProject,
+                        listState = if (openProject == null) projectsScroll else projectChatsScroll,
+                        onProjectChats = { openProject = it },
                         onArchive = { archive = it },
                         onWorkdir = { workdir = it },
                         onProject = { project = it },
