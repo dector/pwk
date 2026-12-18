@@ -164,6 +164,32 @@ func TestChatComposerDeleteShortcuts(t *testing.T) {
 	}
 }
 
+func TestChatComposerDeleteWordChunks(t *testing.T) {
+	for _, tc := range []struct {
+		draft string
+		steps []string
+	}{
+		{"goo/bar", []string{"goo/", "goo", ""}},
+		{`goo\bar`, []string{`goo\`, "goo"}},
+		{"some-file_name.txt", []string{"some-file_name.", "some-file_name", "some-file_", "some-file", "some-", "some"}},
+		{"https://host", []string{"https://", "https"}},
+		{"name@host", []string{"name@", "name"}},
+		{"goo/界\u2003", []string{"goo/", "goo"}},
+	} {
+		t.Run(tc.draft, func(t *testing.T) {
+			c := &chatScreen{draft: tc.draft, cursor: len([]rune(tc.draft))}
+			m := model{chat: c}
+			key := tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl}
+			for i, want := range tc.steps {
+				_, cmd := m.Update(key)
+				if wantCursor := len([]rune(want)); cmd != nil || c.draft != want || c.cursor != wantCursor {
+					t.Fatalf("press %d: got draft=%q cursor=%d; want %q at %d", i+1, c.draft, c.cursor, want, wantCursor)
+				}
+			}
+		})
+	}
+}
+
 func TestChatComposerClearAndQuitShortcuts(t *testing.T) {
 	c := &chatScreen{draft: " \n", cursor: 2, ready: true, composerTop: 1, composerManualScroll: true}
 	m := model{chat: c}

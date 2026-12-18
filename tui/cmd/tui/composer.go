@@ -123,9 +123,22 @@ func draftNextWordStart(r []rune, pos int) int {
 }
 
 func (c *chatScreen) deletePreviousWord(r []rune) {
-	start := draftPreviousWordStart(r, c.cursor)
+	start := c.cursor
+	for start > 0 && unicode.IsSpace(r[start-1]) {
+		start--
+	}
+	if start > 0 {
+		separator := draftWordSeparator(r[start-1])
+		for start > 0 && !unicode.IsSpace(r[start-1]) && draftWordSeparator(r[start-1]) == separator {
+			start--
+		}
+	}
 	c.draft = string(r[:start]) + string(r[c.cursor:])
 	c.cursor = start
+}
+
+func draftWordSeparator(r rune) bool {
+	return strings.ContainsRune(`/\.-_:@`, r)
 }
 
 func (c *chatScreen) moveDraftCursor(r []rune, key string) {
