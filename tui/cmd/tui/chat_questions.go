@@ -3,16 +3,21 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/dector/pwk/api"
 )
 
-const questionFocusKey = "ctrl+alt+k"
+const (
+	questionFocusKey   = "ctrl+alt+k"
+	questionFocusLabel = "Ctrl+Alt+K"
+)
+
+func (c *chatScreen) hasAnswerableQuestions() bool {
+	return c.state.PendingQuestionID != "" && !c.modelUnavailable() && !c.huddle.Archived
+}
 
 type questionAnswer struct {
 	checked      []bool // The last checkbox is Custom.
@@ -31,7 +36,7 @@ type questionEditor struct {
 
 func (c *chatScreen) focusQuestions() bool {
 	id := c.state.PendingQuestionID
-	if id == "" || c.modelUnavailable() || c.huddle.Archived {
+	if !c.hasAnswerableQuestions() {
 		return false
 	}
 	if c.questions == nil || c.questions.batch.ID != id {
@@ -157,10 +162,16 @@ func (c *chatScreen) updateQuestionKey(key tea.KeyPressMsg) tea.Cmd {
 }
 
 func (e *questionEditor) answerText() string {
+	return pwkapi.QuestionAnswerPrefix + e.batch.ID + "\n\n" + e.answerSummary()
+}
+
+func (e *questionEditor) answerSummary() string {
 	var text strings.Builder
-	text.WriteString(pwkapi.QuestionAnswerPrefix + e.batch.ID)
 	for i, q := range e.batch.Questions {
-		fmt.Fprintf(&text, "\n\n%d. %s", i+1, q.Prompt)
+		if i > 0 {
+			text.WriteString("\n\n")
+		}
+		fmt.Fprintf(&text, "%d. %s", i+1, q.Prompt)
 		a := e.answers[i]
 		answered := false
 		for j, option := range q.Options {
@@ -201,81 +212,4 @@ func (c *chatScreen) submitQuestionAnswers(e *questionEditor) tea.Cmd {
 	c.pending = &cmd
 	c.notice = "Sending answers…"
 	return writeSocket(c, cmd)
-}
-
-type questionPlacement struct {
-	line   int
-	cursor *tea.Cursor
-}
-
-func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width int) ([]string, *questionPlacement) {
-	e := c.questions
-	active := e != nil && e.focused && e.batch.ID == batch.ID
-	if active && e.review {
-		rows := append([]string{s.bold("Review answers")}, toolTextLines(e.answerText(), width)...)
-		e.reviewLen = len(rows)
-		return rows, &questionPlacement{line: clamp(e.reviewLine, 0, len(rows)-1)}
-	}
-	header := "Agent questions"
-	pending := batch.ID == c.state.PendingQuestionID
-	if pending && !active && !c.modelUnavailable() && !c.huddle.Archived {
-		header += " · Ctrl+Alt+K to answer"
-	}
-	rows := toolTextLines(header, width)
-	rows[0] = s.bold(rows[0])
-	var placement *questionPlacement
-	for i, q := range batch.Questions {
-		rows = append(rows, toolTextLines(fmt.Sprintf("%d. %s", i+1, q.Prompt), width)...)
-		for j := 0; j <= len(q.Options); j++ {
-			label := "Custom"
-			custom := j == len(q.Options)
-			var checked bool
-			if !custom {
-				label = q.Options[j]
-				if slices.Contains(q.Recommended, j) {
-					label += " ← Recommended"
-				}
-			}
-			if e != nil && e.batch.ID == batch.ID {
-				checked = e.answers[i].checked[j]
-				if custom && checked && e.answers[i].custom != "" && !(active && e.typing && e.question == i) {
-					label += ": " + plain(e.answers[i].custom)
-				}
-			}
-			selected := active && e.question == i && e.option == j
-			prefix := "  [ ] "
-			if checked {
-				prefix = "  [x] "
-			}
-			if selected {
-				prefix = "›" + prefix[1:]
-				placement = &questionPlacement{line: len(rows)}
-			}
-			lines := toolTextLines(prefix+label, width)
-			if selected {
-				lines[0] = s.accent(lines[0])
-			}
-			rows = append(rows, lines...)
-			if selected && custom && e.typing {
-				a := e.answers[i]
-				runes := []rune(a.custom)
-				before, after := plain(string(runes[:a.customCursor])), plain(string(runes[a.customCursor:]))
-				pad := strings.Repeat(" ", min(4, width/2))
-				value, col := composerCursorLine(before, after, max(1, width-len(pad)))
-				if a.custom == "" {
-					value = s.muted(ansi.Truncate("Type your answer…", width-len(pad), "…"))
-				}
-				placement.line = len(rows)
-				placement.cursor = tea.NewCursor(min(width-1, col+len(pad)), len(rows))
-				rows = append(rows, pad+value)
-			}
-		}
-		if q.Reason != "" {
-			rows = append(rows, toolTextLines("  Why: "+q.Reason, width)...)
-		}
-		for _, assumption := range q.Assumptions {
-			rows = append(rows, toolTextLines("  Assumes: "+assumption, width)...)
-		}
-	}
-	return rows, placement
 }

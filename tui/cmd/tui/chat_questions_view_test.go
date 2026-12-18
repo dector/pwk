@@ -1,0 +1,88 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/dector/pwk/api"
+)
+
+func questionTestChat() (*chatScreen, *pwkapi.QuestionBatch) {
+	batch := &pwkapi.QuestionBatch{ID: "test-batch", Questions: []pwkapi.Question{
+		{Prompt: "Pick a topic", Options: []string{"A game 🎮", "A project"}, Recommended: []int{0}, Reason: "Easy to try"},
+		{Prompt: "When?", Options: []string{"Today"}},
+	}}
+	c := &chatScreen{ready: true, draft: "Draft stays here", state: chatState{
+		PendingQuestionID: batch.ID,
+		Messages:          []chatMessage{{Role: "assistant", QuestionBatch: batch, ToolCalls: []toolCall{{Name: "ask_user", ResultEntryID: batch.ID}}}},
+	}}
+	return c, batch
+}
+
+func TestQuestionViewFlow(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	c, batch := questionTestChat()
+	m := model{chat: c, width: 60, height: 20}
+	assertView := func(want ...string) tea.View {
+		t.Helper()
+		v := m.chatBodyView()
+		for _, text := range want {
+			if !strings.Contains(v.Content, text) {
+				t.Fatalf("expected %q in view:\n%s", text, v.Content)
+			}
+		}
+		return v
+	}
+	assertView("╭─ Agent questions · Reply requested", questionActionLabel, "[ ] A game 🎮 · ★ Recommended", "Draft stays here")
+	if !c.focusQuestions() {
+		t.Fatal("could not focus questions")
+	}
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	v := assertView("› [x] A game", "Question 1/2", "[Ctrl+Enter] Review", "[Space] Toggle")
+	if strings.Contains(v.Content, "Draft stays here") || v.Cursor != nil {
+		t.Fatal("focused question view still shows the draft editor")
+	}
+	c.questions.move(1)
+	c.questions.move(1)
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	v = assertView("Type your answer…", "[Enter] Done")
+	if v.Cursor == nil || !strings.Contains(strings.Split(v.Content, "\n")[v.Cursor.Y], "Type your answer…") {
+		t.Fatalf("cursor not placed on the custom answer: %+v", v.Cursor)
+	}
+	c.questions.answers[0].insert("My own topic")
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl})
+	v = assertView("╭─ Review answers", "[Enter] Send answers", "- A game", "- Custom: My own topic", "- Skipped")
+	if strings.Contains(v.Content, batch.ID) || c.draft != "Draft stays here" {
+		t.Fatal("review exposed the internal batch ID or changed the draft")
+	}
+	want := pwkapi.QuestionAnswerPrefix + batch.ID + "\n\n1. Pick a topic\n- A game 🎮\n- Custom: My own topic\n\n2. When?\n- Skipped"
+	if got := c.questions.answerText(); got != want {
+		t.Fatalf("wire answer changed: %q, want %q", got, want)
+	}
+}
+
+func TestQuestionCardFitsNarrowWidths(t *testing.T) {
+	c, batch := questionTestChat()
+	if !c.focusQuestions() {
+		t.Fatal("could not focus questions")
+	}
+	c.questions.option = 2
+	c.questions.answers[0].checked[2] = true
+	c.questions.typing = true
+	c.questions.answers[0].insert("例🎮custom answer")
+	for _, styled := range []bool{false, true} {
+		for width := 1; width <= 32; width++ {
+			rows, p := c.questionRows(&screen{width: width, styled: styled}, batch, width)
+			for _, row := range rows {
+				if ansi.StringWidth(row) > width {
+					t.Fatalf("row overflows width %d: %q", width, row)
+				}
+			}
+			if p == nil || p.cursor == nil || p.cursor.X >= width || p.cursor.Y != p.line || p.line >= len(rows) {
+				t.Fatalf("invalid custom cursor at width %d: %+v", width, p)
+			}
+		}
+	}
+}

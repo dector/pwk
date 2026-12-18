@@ -24,10 +24,10 @@ func (m model) chatBodyView() tea.View {
 		return m.renderExclusiveSidebar(s)
 	}
 	room, composer := m.chatLayout()
-	if !c.timeline && !c.composerListOpen() {
+	answering := c.questions != nil && c.questions.focused
+	if !answering && !c.timeline && !c.composerListOpen() {
 		c.composerTop = composer.top
 	}
-	answering := c.questions != nil && c.questions.focused
 	showTranscript := answering || c.timeline || c.composerListOpen() || c.composerSize != composerMax
 	fullPanel := !c.timeline && (c.showInfo || c.showHelp || c.showTools)
 	mainWidth := s.width
@@ -156,6 +156,9 @@ func (m model) chatBodyView() tea.View {
 		if composer.actionFeedback {
 			s.line("")
 		}
+	} else if answering {
+		c.questions.renderControls(s, composer.height)
+		cursor = answerCursor
 	} else if c.queueView != nil {
 		cursor = c.renderQueue(s, composer)
 	} else if c.subs != nil {
@@ -186,9 +189,6 @@ func (m model) chatBodyView() tea.View {
 	view := s.view()
 	if layout.perch {
 		view.Content = m.perchFantail(view.Content, composer, layout.width)
-	}
-	if answering {
-		cursor = answerCursor
 	}
 	return m.finishChatView(s, view, cursor)
 }
@@ -243,18 +243,6 @@ func (m model) footerLines() (string, string) {
 		status = "preparing"
 	}
 	var statusParts []string
-	if e := c.questions; e != nil && e.focused {
-		switch {
-		case e.review:
-			statusParts = append(statusParts, "Enter / Ctrl+Enter Send · Esc Edit · ↑/↓ Scroll")
-		case e.typing:
-			statusParts = append(statusParts, "Enter Done · Ctrl+Enter Review")
-		default:
-			statusParts = append(statusParts, "↑/↓ Move · Enter / Space Toggle · Ctrl+Enter Review · Esc Back")
-		}
-	} else if c.state.PendingQuestionID != "" && !c.modelUnavailable() && !c.huddle.Archived {
-		statusParts = append(statusParts, "Ctrl+Alt+K Answer questions")
-	}
 	if status != "" {
 		statusParts = append(statusParts, status)
 	}
@@ -356,6 +344,17 @@ func (m model) chatStatusLine(s *screen, layout sidebarLayout) string {
 			line = " · " + line
 		}
 		line = s.accent(badge) + line
+	}
+	if c.hasAnswerableQuestions() && (c.questions == nil || !c.questions.focused) && !c.timeline && !c.composerListOpen() {
+		action := reviewGold(s, questionActionLabel)
+		switch {
+		case line == "":
+			line = action
+		case notice != "" || c.state.Error != "" || c.draftErr != nil:
+			line += " · " + action
+		default:
+			line = action + " · " + line
+		}
 	}
 	if line == "" && m.width < sidebarMinimumWidth && !c.timeline && !c.composerListOpen() && c.composerSize != composerMax && !c.showInfo && !c.showHelp && !c.showTools {
 		return c.git.stats.compactRow(m.width).render(s)

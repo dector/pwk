@@ -225,6 +225,11 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		v.statusRow = statusRows > 0
 		return v.y - statusRows, v
 	}
+	if e := c.questions; e != nil && e.focused {
+		rows := clamp(height-statusRows-3, 1, 3) // Prefer to leave at least three transcript rows.
+		v.height, v.y, v.statusRow = rows, height-rows, statusRows > 0
+		return v.y - statusRows, v
+	}
 	boxed := m.width >= 5 && height >= 7
 	borderRows := 0
 	if boxed {
@@ -253,9 +258,7 @@ func (m model) chatLayout() (room int, v composerViewport) {
 		}
 	}
 	actionFeedback := v.actionFeedback
-	if c.questions != nil && c.questions.focused && m.width > 0 {
-		v = c.wrappedDraftViewport(m.width, 1, 1, boxed)
-	} else if c.composerEditor != nil {
+	if c.composerEditor != nil {
 		v = composerViewport{editor: c.composerEditor, rows: clamp(strings.Count(c.draft, "\n")+2, minRows, maxRows)}
 	} else if m.width > 0 {
 		v = c.wrappedDraftViewport(m.width, minRows, maxRows, boxed)
