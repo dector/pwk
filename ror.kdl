@@ -31,6 +31,23 @@ task build:ext {
     cmd "cd tui && mkdir -p ../bin && go build -tags %%feature-tags%% -o ../bin/pwk-ext ./cmd/tui"
 }
 
+task pub:android {
+    description "Build and publish the Android debug APK to Parcel"
+    cmd #"""
+        set -eu
+        cd android
+        commit=$(git rev-parse --short HEAD)
+        notes=$(git log -1 --format=%B "$commit")
+        timestamp=$(date -u +%Y%m%d-%H%M%S)
+        apk="build/parcel/pwk-$timestamp-$commit.apk"
+
+        ./gradlew :app:assembleDebug
+        mkdir -p build/parcel
+        cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+        parcel upload --include-git --notes "$notes" "$apk"
+    """#
+}
+
 task ui:install {
     description "Install the terminal UI with all features"
     cmd "cd tui && mkdir -p ~/.local/bin && go build -tags %%feature-tags%% -o ~/.local/bin/pwk ./cmd/tui"
