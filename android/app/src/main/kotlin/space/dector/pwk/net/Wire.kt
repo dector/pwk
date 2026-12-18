@@ -37,6 +37,12 @@ internal data class HuddleListItem(
 }
 
 @Serializable
+internal data class CreateHuddleFrame(val cwd: String)
+
+@Serializable
+internal data class CreatedHuddleFrame(val uid: String, val title: String)
+
+@Serializable
 internal data class DraftPutFrame(@SerialName("base_revision") val baseRevision: Long, val text: String)
 
 @Serializable

@@ -123,6 +123,8 @@ private fun PwkApp(model: PwkViewModel = viewModel()) {
                         onWorkdir = { workdir = it },
                         onProject = { project = it },
                         onOpen = model::openHuddle,
+                        onShowCreate = model::showCreateHuddle,
+                        onCreate = model::createHuddle,
                         onArchiveHuddle = model::archiveHuddle,
                         onRefresh = model::refresh,
                         onSettings = { settings = true },

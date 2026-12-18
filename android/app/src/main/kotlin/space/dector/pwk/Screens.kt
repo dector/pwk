@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -70,6 +71,8 @@ internal fun HuddleScreen(
     onWorkdir: (String?) -> Unit,
     onProject: (String?) -> Unit,
     onOpen: (String) -> Unit,
+    onShowCreate: (Boolean) -> Unit,
+    onCreate: (String) -> Unit,
     onArchiveHuddle: (String) -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
@@ -102,7 +105,13 @@ internal fun HuddleScreen(
         }
     }
 
+    if (state.showCreate) {
+        CreateHuddleDialog(state, onDismiss = { onShowCreate(false) }, onCreate = onCreate)
+    }
     Header("Huddles") {
+        TextButton(onClick = { onShowCreate(true) }, enabled = state.serverUrl.isNotBlank()) {
+            Text("New")
+        }
         TextButton(onClick = onRefresh, enabled = !state.listLoading && state.serverUrl.isNotBlank()) {
             Text("Refresh")
         }
@@ -160,6 +169,98 @@ internal fun HuddleScreen(
             }
         }
     }
+}
+
+@Composable
+private fun CreateHuddleDialog(state: PwkUiState, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    val (projects, paths) = remember(state.items) {
+        val open = state.items.filter { !it.archived && !it.completed && it.cwd.isNotBlank() }
+        val named = open.sortedByDescending { it.createdAt.removeSuffix("Z") }
+            .filter { !it.projectId.isNullOrBlank() && !it.projectName.isNullOrBlank() }
+            .distinctBy { it.projectId }.sortedBy { it.projectName.orEmpty().lowercase() }
+        named to open.map { it.cwd }.distinct().sorted()
+    }
+    var expanded by remember { mutableStateOf(false) }
+    var label by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var custom by rememberSaveable { mutableStateOf(false) }
+    var customPath by rememberSaveable { mutableStateOf("~/") }
+    val cwd = if (custom) {
+        val path = customPath.trim()
+        when {
+            path.isEmpty() || path.startsWith('/') -> null
+            path == "~" || path.startsWith("~/") -> path
+            path.startsWith('~') -> null
+            else -> "~/$path"
+        }
+    } else selectedPath
+
+    fun select(name: String, path: String?) {
+        expanded = false
+        label = name
+        selectedPath = path
+        custom = path == null
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!state.creating) onDismiss() },
+        title = { Text("New huddle") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    OutlinedButton(
+                        onClick = { expanded = true },
+                        enabled = !state.creating,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(label ?: "Choose a working directory", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                        projects.forEach { project ->
+                            val name = project.projectName.orEmpty()
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(name)
+                                        Caption(project.cwd)
+                                    }
+                                },
+                                onClick = { select(name, project.cwd) },
+                            )
+                        }
+                        if (projects.isNotEmpty() && paths.isNotEmpty()) HorizontalDivider()
+                        paths.forEach { path ->
+                            DropdownMenuItem(text = { Text(path) }, onClick = { select(path, path) })
+                        }
+                        if (paths.isNotEmpty()) HorizontalDivider()
+                        DropdownMenuItem(text = { Text("Other") }, onClick = { select("Other", null) })
+                    }
+                }
+                if (custom) {
+                    OutlinedTextField(
+                        value = customPath,
+                        onValueChange = { customPath = it },
+                        label = { Text("Path relative to server home") },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.creating,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                    )
+                } else if (selectedPath != null && label != selectedPath) {
+                    Caption(selectedPath.orEmpty())
+                }
+                state.createError?.let { Feedback(it) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { cwd?.let(onCreate) }, enabled = cwd != null && !state.creating) {
+                Text(if (state.creating) "Creating…" else "Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !state.creating) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

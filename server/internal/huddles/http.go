@@ -103,6 +103,20 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "thinking_level must be off, minimal, low, medium, high, xhigh, or max")
 		return
 	}
+	if input.CWD == "~" || strings.HasPrefix(input.CWD, "~/") {
+		relative := strings.TrimPrefix(input.CWD, "~")
+		relative = strings.TrimPrefix(relative, "/")
+		if relative != "" && !filepath.IsLocal(relative) {
+			writeError(w, http.StatusBadRequest, "~/ paths must be relative to the server home directory")
+			return
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			internalError(w, err)
+			return
+		}
+		input.CWD = filepath.Join(home, relative)
+	}
 	cwd, err := filepath.Abs(input.CWD)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "cwd cannot be resolved to an absolute path")

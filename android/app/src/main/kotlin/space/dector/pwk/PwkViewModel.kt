@@ -33,6 +33,9 @@ data class PwkUiState(
     val listError: String? = null,
     val archivingUids: Set<String> = emptySet(),
     val archiveError: String? = null,
+    val showCreate: Boolean = false,
+    val creating: Boolean = false,
+    val createError: String? = null,
     val chat: ChatUiState? = null,
     val notices: List<Notice> = emptyList(),
 )
@@ -132,6 +135,36 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         chat?.draft?.refresh()
     }
 
+    fun showCreateHuddle(show: Boolean) {
+        if (api == null || ui.value.creating) return
+        ui.value = ui.value.copy(showCreate = show, createError = null)
+    }
+
+    fun createHuddle(cwd: String) {
+        val server = api ?: return
+        if (!ui.value.showCreate || ui.value.creating || cwd.isBlank()) return
+        ui.value = ui.value.copy(creating = true, createError = null)
+        viewModelScope.launch {
+            try {
+                val created = server.createHuddle(cwd)
+                if (api !== server) return@launch
+                ui.value = ui.value.copy(showCreate = false)
+                openHuddle(created.uid, created.title)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (api === server) {
+                    ui.value = ui.value.copy(createError = "Could not confirm creation: ${e.message ?: "Unknown error"}")
+                }
+            } finally {
+                if (api === server) {
+                    ui.value = ui.value.copy(creating = false)
+                    if (foreground) refreshList()
+                }
+            }
+        }
+    }
+
     fun archiveHuddle(uid: String) {
         val server = api ?: return
         val state = ui.value
@@ -167,7 +200,9 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openHuddle(uid: String) {
+    fun openHuddle(uid: String) = openHuddle(uid, createdTitle = null)
+
+    private fun openHuddle(uid: String, createdTitle: String?) {
         val server = api ?: return
         if (uid.isBlank() || chat?.uid == uid) return
         stopChat(flushDraft = foreground)
@@ -175,7 +210,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         val notice = ui.value.notices.firstOrNull { it.huddleUid == uid }
         val key = huddleStorageKey(server.baseUrl, uid)
         val draft = drafts.getOrPut(key) { DraftSync(server, uid, draftPrefs, viewModelScope, ::publishChat) }
-        val session = Session(server, uid, key, item?.title ?: notice?.title ?: uid, item?.archived ?: false, draft)
+        val session = Session(server, uid, key, item?.title ?: createdTitle ?: notice?.title ?: uid, item?.archived ?: false, draft)
         chat = session
         recordRecent(server.baseUrl, uid)
         if (foreground) {

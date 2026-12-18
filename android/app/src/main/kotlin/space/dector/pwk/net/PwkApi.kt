@@ -33,6 +33,17 @@ class PwkApi(serverUrl: String) {
         }
     }
 
+    internal suspend fun createHuddle(cwd: String): CreatedHuddleFrame {
+        val url = root.newBuilder().addPathSegment("huddles").build()
+        val body = wireJson.encodeToString(CreateHuddleFrame(cwd)).toRequestBody(JSON_MEDIA_TYPE)
+        val request = pwkRequest(url).post(body).build()
+        return execute(request, limit = 64L shl 10, expectedStatus = 201) { _, payload ->
+            wireJson.decodeFromString<CreatedHuddleFrame>(payload).also {
+                if (it.uid.isBlank() || it.uid == "." || it.uid == "..") throw IOException("Invalid huddle UID")
+            }
+        }
+    }
+
     suspend fun archiveHuddle(uid: String) {
         val request = pwkRequest(huddleRoute(uid, "archive")).post("".toRequestBody()).build()
         execute(request, limit = 1L shl 20) { _, _ -> Unit }
@@ -80,6 +91,7 @@ class PwkApi(serverUrl: String) {
         request: Request,
         limit: Long,
         allowConflict: Boolean = false,
+        expectedStatus: Int = 200,
         decode: (Int, String) -> T,
     ): T = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
@@ -92,7 +104,7 @@ class PwkApi(serverUrl: String) {
                 val value = try {
                     response.use {
                         checkVersion(it)
-                        if (it.code != 200 && !(allowConflict && it.code == 409)) throw httpError(it)
+                        if (it.code != expectedStatus && !(allowConflict && it.code == 409)) throw httpError(it)
                         decode(it.code, it.body.readLimited(limit))
                     }
                 } catch (e: SerializationException) {
