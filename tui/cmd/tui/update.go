@@ -86,6 +86,11 @@ func (m model) updateWithDraftTracking(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.gitloom.update(msg)
 		}
 	}
+	// Let all TUI text fields handle Shift+Backspace as plain Backspace.
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.Code == tea.KeyBackspace && key.Mod == tea.ModShift {
+		key.Mod = 0
+		msg = key
+	}
 	if result, ok := msg.(draftSyncResult); ok {
 		uid := result.job.uid
 		before := m.historyDraftText(uid)
