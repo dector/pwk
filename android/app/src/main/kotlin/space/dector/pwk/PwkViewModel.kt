@@ -15,10 +15,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import space.dector.pwk.net.ChatConfig
 import space.dector.pwk.net.ChatConnection
 import space.dector.pwk.net.ChatEvent
 import space.dector.pwk.net.ChatMessage
 import space.dector.pwk.net.ChatState
+import space.dector.pwk.net.ContextUsage
+import space.dector.pwk.net.SessionUsage
 import space.dector.pwk.net.DraftVersion
 import space.dector.pwk.net.Huddle
 import space.dector.pwk.net.HuddleStatus
@@ -56,6 +59,12 @@ data class ChatUiState(
     val tone: Tone,
     val sending: Boolean,
     val canSend: Boolean,
+    val config: ChatConfig? = null,
+    val contextUsage: ContextUsage? = null,
+    val sessionUsage: SessionUsage? = null,
+    val quotaUsedPercent: Double? = null,
+    val activeModel: String? = null,
+    val readOnly: Boolean = archived,
 )
 
 /** Owns UI state and foreground connections. All state changes run on the main thread. */
@@ -483,6 +492,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
                 session.hasMetadata = true
                 session.title = event.title
                 session.archived = event.archived
+                session.config = event.config
                 updateDraftAccess(session)
             }
             is ChatEvent.Activity -> session.activity = event.activity
@@ -573,6 +583,12 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
                 tone = session.tone,
                 sending = session.pending != null,
                 canSend = canSend(session),
+                config = session.config,
+                contextUsage = snapshot?.contextUsage,
+                sessionUsage = snapshot?.sessionUsage,
+                quotaUsedPercent = snapshot?.quotaUsedPercent,
+                activeModel = snapshot?.activeModel,
+                readOnly = session.readOnly,
             )
         })
     }
@@ -594,6 +610,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         var connection: ChatConnection? = null
         var ready = false
         var snapshot: ChatState? = null
+        var config: ChatConfig? = null
         var snapshotNumber = 0L
         var activity = "idle"
         var chosenTone: Tone? = null

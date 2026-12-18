@@ -40,8 +40,19 @@ data class ChatMessage(
     val role: String,
     val content: String,
     val thinking: String,
-    val toolCalls: List<String>,
+    val toolCalls: List<ChatToolCall>,
+    val timestamp: Long = 0,
 )
+
+data class ChatToolCall(val name: String, val status: String, val command: String?)
+
+@Serializable
+data class ContextUsage(val tokens: Long, val contextWindow: Long)
+
+@Serializable
+data class SessionUsage(val input: Long, val output: Long, val cacheRead: Long? = null)
+
+data class ChatConfig(val project: String = "", val model: String = "", val reasoning: String = "")
 
 data class ChatState(
     val messages: List<ChatMessage>,
@@ -49,11 +60,15 @@ data class ChatState(
     val status: String,
     val error: String,
     val finishedReplyId: Long,
+    val contextUsage: ContextUsage? = null,
+    val sessionUsage: SessionUsage? = null,
+    val quotaUsedPercent: Double? = null,
+    val activeModel: String? = null,
 )
 
 sealed interface ChatEvent {
     data class State(val state: ChatState) : ChatEvent
-    data class Metadata(val title: String, val archived: Boolean) : ChatEvent
+    data class Metadata(val title: String, val archived: Boolean, val config: ChatConfig?) : ChatEvent
     data class Activity(val activity: String) : ChatEvent
     data class Ack(val requestId: String) : ChatEvent
     data class Error(val requestId: String, val message: String) : ChatEvent

@@ -4,17 +4,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,8 +24,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,14 +36,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import space.dector.pwk.net.ChatMessage
 import space.dector.pwk.net.Notice
-import space.dector.pwk.net.Tone
 
 @Composable
 internal fun CreateHuddleDialog(state: PwkUiState, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
@@ -208,181 +199,6 @@ internal fun NoticeBanner(notice: Notice, remaining: Int, onOpen: () -> Unit, on
                 if (remaining > 0) Caption("+$remaining more")
             }
             TextButton(onClick = onDismiss) { Text("Dismiss") }
-        }
-    }
-}
-
-@Composable
-internal fun ChatScreen(
-    chat: ChatUiState,
-    history: LazyListState,
-    onBack: () -> Unit,
-    onSettings: () -> Unit,
-    onDraft: (String) -> Unit,
-    onResolve: (Boolean) -> Unit,
-    onTone: (Tone) -> Unit,
-    onSend: () -> Unit,
-) {
-    Header(chat.title.ifBlank { "Chat" }, onBack = onBack) {
-        TextButton(onClick = onSettings) { Text("Settings") }
-    }
-    val connection = if (chat.connected) "Connected" else "Disconnected"
-    val status = chat.status.replaceFirstChar { it.titlecase() }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Caption(if (status.isBlank()) connection else "$connection · $status")
-            chat.error?.takeIf { it.isNotBlank() }?.let { Feedback("Error: $it") }
-        }
-        ChatHistory(chat.messages, history, Modifier.weight(1f))
-        HorizontalDivider()
-        if (chat.archived) {
-            Text("Archived · Read-only", Modifier.padding(12.dp))
-        } else {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                chat.draftConflict?.let { conflict -> DraftConflict(chat.draft, conflict.text, onResolve) }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TonePicker(chat.tone, onTone)
-                    chat.draftStatus?.takeIf { it.isNotBlank() }?.let { Caption(it, maxLines = 2) }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    OutlinedTextField(
-                        value = chat.draft,
-                        onValueChange = onDraft,
-                        modifier = Modifier.weight(1f),
-                        label = { Text("Prompt") },
-                        maxLines = 4,
-                    )
-                    Button(
-                        enabled = chat.canSend && !chat.sending && chat.draftConflict == null,
-                        onClick = onSend,
-                    ) { Text(if (chat.sending) "Sending…" else "Send") }
-                }
-            }
-        }
-    }
-}
-
-private class LatestMessage(var id: String?)
-
-@Composable
-private fun ChatHistory(messages: List<ChatMessage>, history: LazyListState, modifier: Modifier) {
-    val atLatest by remember(history) {
-        derivedStateOf {
-            history.firstVisibleItemIndex == 0 && history.firstVisibleItemScrollOffset == 0
-        }
-    }
-    val latestId = messages.lastOrNull()?.id
-    val displayed = remember { LatestMessage(latestId) }
-    if (displayed.id != latestId) {
-        // Sample the old layout. Stable keys preserve the reader's anchor otherwise.
-        val follow = atLatest && !history.isScrollInProgress
-        SideEffect {
-            displayed.id = latestId
-            if (follow && latestId != null) history.requestScrollToItem(0)
-        }
-    }
-    Box(modifier.fillMaxWidth()) {
-        if (messages.isEmpty()) {
-            Text("No messages yet.", Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            LazyColumn(
-                state = history,
-                reverseLayout = true,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(
-                    count = messages.size,
-                    key = { index -> messages[messages.lastIndex - index].id },
-                ) { index -> MessageCard(messages[messages.lastIndex - index]) }
-            }
-            if (!atLatest) {
-                Button(
-                    onClick = { history.requestScrollToItem(0) },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                ) { Text("Jump to latest") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MessageCard(message: ChatMessage) {
-    val role = when (message.role.lowercase()) {
-        "user" -> "You"
-        "assistant" -> "Assistant"
-        "tool" -> "Tool"
-        "shell" -> "Shell"
-        "toolresult", "tool_result" -> "Tool result"
-        "system" -> "System"
-        else -> message.role.replaceFirstChar { it.titlecase() }.ifBlank { "Message" }
-    }
-    Card(Modifier.fillMaxWidth()) {
-        SelectionContainer {
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(role, style = MaterialTheme.typography.labelLarge)
-                if (message.thinking.isNotBlank()) Caption("Thinking\n${message.thinking}")
-                if (message.toolCalls.isNotEmpty()) Caption("Tools: ${message.toolCalls.joinToString()}")
-                if (message.content.isNotBlank()) Text(message.content)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DraftConflict(device: String, server: String, onResolve: (Boolean) -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(8.dp)) {
-            Feedback("Draft conflict: choose which version to keep.")
-            Caption("Device: ${device.ifBlank { "(empty)" }}", maxLines = 2)
-            Caption("Server: ${server.ifBlank { "(empty)" }}", maxLines = 2)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onResolve(true) }) { Text("Keep device") }
-                TextButton(onClick = { onResolve(false) }) { Text("Use server") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TonePicker(active: Tone, onTone: (Tone) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    val groups = listOf(
-        "Primary" to listOf(Tone.RAW, Tone.ITERATE, Tone.TELL),
-        "Secondary" to listOf(Tone.ASKME, Tone.ASKME_MK2),
-    )
-    Box {
-        OutlinedButton(onClick = { expanded = true }) { Text("Tone: ${active.label}") }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            groups.forEachIndexed { index, (group, tones) ->
-                if (index != 0) HorizontalDivider()
-                Text(
-                    group,
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp).semantics { heading() },
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                tones.forEach { tone ->
-                    DropdownMenuItem(
-                        text = { Text(tone.label) },
-                        trailingIcon = if (tone == active) ({ Text("✓") }) else null,
-                        modifier = Modifier.semantics { selected = tone == active },
-                        onClick = {
-                            expanded = false
-                            if (tone != active) onTone(tone)
-                        },
-                    )
-                }
-            }
         }
     }
 }
