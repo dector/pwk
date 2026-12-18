@@ -323,7 +323,8 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "alt+r", "ctrl+p":
 		return m, c.sendChatInput(pressed, c.draft, false)
 	case "enter", "ctrl+enter", "alt+enter", "ctrl+alt+enter":
-		if !c.vimNormalMode {
+		// Holding Enter must not send a template immediately after expanding it.
+		if !c.vimNormalMode && !key.IsRepeat && !m.invokeTemplate(pressed) {
 			return m, c.sendChatInput(pressed, c.draft, false)
 		}
 	default:

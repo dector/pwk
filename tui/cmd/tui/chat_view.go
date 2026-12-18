@@ -167,6 +167,7 @@ func (m model) chatBodyView() tea.View {
 		composer.vimNormalMode = c.vimNormalMode
 		composer.tone = c.selectedTone()
 		composer.inputAccent = composerInputAccent(c.draft)
+		_, composer.templateExact = m.templates.exact(c.draft)
 		toneBadge := c.toneBadge()
 		composer.toneLoading = c.composerBusy()
 		if composer.toneLoading {
@@ -337,6 +338,14 @@ func (m model) chatStatusLine(s *screen, layout sidebarLayout) string {
 	case c.commandHintVisible():
 		if hint := slashCommandHint(c.draft, c.commands); hint != "" {
 			line = s.paint(plain(hint), ansi.AttrBrightBlackForegroundColor)
+		}
+	}
+	if c.composerEditor == nil && c.composerHintVisible() && c.draftErr == nil && c.state.Error == "" {
+		if hint := m.templates.hint(c.draft); hint != "" {
+			if line != "" {
+				line = " · " + line
+			}
+			line = s.paint(hint, ansi.AttrBrightBlackForegroundColor) + line
 		}
 	}
 	if badge := c.stagedSettingsBadge(); badge != "" && !c.timeline && !c.composerListOpen() {

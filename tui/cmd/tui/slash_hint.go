@@ -8,9 +8,13 @@ import (
 )
 
 func (c *chatScreen) commandHintVisible() bool {
-	return len(c.commands) > 0 && !c.timeline && !c.composerListOpen() &&
+	return len(c.commands) > 0 && c.composerHintVisible() &&
+		strings.HasPrefix(strings.TrimLeftFunc(c.draft, unicode.IsSpace), "/")
+}
+
+func (c *chatScreen) composerHintVisible() bool {
+	return !c.timeline && !c.composerListOpen() &&
 		!c.showInfo && !c.showHelp && !c.showTools && !c.sidebarFocused && !c.vimNormalMode &&
-		strings.HasPrefix(strings.TrimLeftFunc(c.draft, unicode.IsSpace), "/") &&
 		c.cursor == utf8.RuneCountInString(c.draft)
 }
 

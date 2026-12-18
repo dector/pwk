@@ -36,6 +36,7 @@ type huddlesLoaded struct {
 
 type model struct {
 	config               userConfig
+	templates            promptTemplates
 	serverURL            string
 	client               *pwkapi.Client
 	huddles              []huddle
@@ -269,6 +270,10 @@ features:
 	if err != nil {
 		return err
 	}
+	templates, err := loadPromptTemplates()
+	if err != nil {
+		return err
+	}
 	store, err := newDraftStore(serverURL)
 	if err != nil {
 		return err
@@ -277,6 +282,7 @@ features:
 	cwd, _ := os.Getwd()
 	m := model{
 		config:           config,
+		templates:        templates,
 		serverURL:        serverURL,
 		historyMotto:     pickStartupMotto(),
 		repoRoot:         repoRoot,

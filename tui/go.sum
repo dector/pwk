@@ -60,8 +60,8 @@ github.com/dector/git-loom v0.0.0-20261218102820-6aaaad737b85 h1:GQ0DmzwzGHTldJA
 github.com/dector/git-loom v0.0.0-20261218102820-6aaaad737b85/go.mod h1:+a08rmRNidSXKoUWyQr9ednBAAPqrn6dFHY6Ln2Jc48=
 github.com/dector/i v0.0.0-20261216220607-e4eaa4a56f0d h1:3VM1+32zDYE0o3cvojU2QirV2jWnQ+jj4FgoI15EYiE=
 github.com/dector/i v0.0.0-20261216220607-e4eaa4a56f0d/go.mod h1:RN9MuC14RpOrtOZyGF0HPovqRyRt3mO1YOovMRIbU6E=
-github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c h1:Io2vrid5baiNChM4S8CKvbdGTU62+XOIETvARDSPJvw=
-github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c/go.mod h1:jwmJB4v16YixEIGM/dKIiVc4AEG3uygIdXUr4tg9bqo=
+github.com/dector/kdly v0.0.0-20261213085454-19c2a92adb68 h1:eQap9ff3gQdhWYibpABN3LvhHv4EYjwTxJ97NmYfrAQ=
+github.com/dector/kdly v0.0.0-20261213085454-19c2a92adb68/go.mod h1:n9ZLHZSOO9AWOZmI7yyV+RCx6YEpENwe/k6Tnnr3ZVk=
 github.com/dlclark/regexp2/v2 v2.2.1 h1:mf4KkFUj0gJuarK8P+LgiS+Lit7m9N1yAwEfPbee7R0=
 github.com/dlclark/regexp2/v2 v2.2.1/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/emirpasic/gods v1.18.1 h1:FXtiHYKDGKCW2KzwZKx0iC0PQmdlorYgdFG9jPXJ1Bc=

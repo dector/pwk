@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -18,6 +19,7 @@ var composerMutedGold = mutedComposerColor(composerGold)
 var composerLabelColor = ansi.RGBColor{R: 145, G: 137, B: 120}         // #918978
 var composerAlertColor = ansi.RGBColor{R: 255, G: 95, B: 92}           // #FF5F5C
 var composerCommandColor = ansi.RGBColor{R: 143, G: 191, B: 120}       // #8FBF78
+var composerTemplateColor = ansi.RGBColor{R: 245, G: 211, B: 79}       // #F5D34F
 var composerBashColor = ansi.RGBColor{R: 240, G: 107, B: 154}          // #F06B9A
 var composerInvisibleBashColor = ansi.RGBColor{R: 115, G: 191, B: 255} // #73BFFF
 
@@ -30,6 +32,8 @@ func composerInputAccent(input string) ansi.RGBColor {
 		return composerBashColor
 	case strings.HasPrefix(strings.TrimSpace(input), "/"):
 		return composerCommandColor
+	case strings.HasPrefix(strings.TrimSpace(input), "@"):
+		return composerTemplateColor
 	default:
 		return ansi.RGBColor{}
 	}
@@ -190,11 +194,11 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		if index < len(v.lines) {
 			line = v.lines[index]
 		}
-		var content string
+		var content, marker string
 		var column int
 		if v.softWrap {
-			marker := v.lineMarker(line)
-			content = s.muted(marker) + ansi.Truncate(line.text, textWidth-ansi.StringWidth(marker), "…")
+			marker = v.lineMarker(line)
+			content = ansi.Truncate(line.text, textWidth-ansi.StringWidth(marker), "…")
 			if index == v.cursorRow {
 				column = min(textWidth, ansi.StringWidth(marker+line.text[:v.cursorColumn]))
 			}
@@ -203,6 +207,15 @@ func (s *screen) composer(v composerViewport, config *huddleConfig, usage *conte
 		} else {
 			content = ansi.Truncate(line.text, available, "")
 		}
+		if v.templateExact && s.styled {
+			start := len(content) - len(strings.TrimLeftFunc(content, unicode.IsSpace))
+			end := len(strings.TrimRightFunc(content, unicode.IsSpace))
+			if start < end {
+				color := ansi.NewStyle().ForegroundColor(composerTemplateColor)
+				content = content[:start] + color.Styled(content[start:end]) + content[end:]
+			}
+		}
+		content = s.muted(marker) + content
 		if index == v.cursorRow && !v.vimNormalMode {
 			cursor = tea.NewCursor(min(s.width-1, ansi.StringWidth(prefix)+column), y+row)
 			cursor.Shape, cursor.Blink = tea.CursorBar, false
