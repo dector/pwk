@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,8 +57,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -132,12 +135,19 @@ internal fun ProjectsScreen(
                 (project == null || item.projectId == project)
         }
     }
-    val featured = visible.firstOrNull { state.huddleStatuses[it.uid] == HuddleStatus.Running }
+    var selectedUid by rememberSaveable(archive, workdir, project) { mutableStateOf<String?>(null) }
+    var pinnedUid by rememberSaveable(archive, workdir, project) { mutableStateOf<String?>(null) }
+    val automatic = visible.firstOrNull { state.huddleStatuses[it.uid] == HuddleStatus.Running }
         ?: visible.firstOrNull()
-    val featuredProject = featured?.projectKey()
-    val groups = remember(visible, featuredProject) {
+    val selected = visible.firstOrNull { it.uid == selectedUid }
+    val expanded = selected ?: automatic
+    val expandedProject = expanded?.projectKey()
+    // Keep the original featured slot and project order when the user expands a row in place.
+    val pinned = if (selected == null) automatic else visible.firstOrNull { it.uid == pinnedUid }
+    val pinnedProject = pinned?.projectKey()
+    val groups = remember(visible, pinnedProject) {
         visible.groupBy(Huddle::projectKey).map { (key, chats) -> ProjectGroup(key, chats) }
-            .sortedBy { it.key != featuredProject }
+            .sortedBy { it.key != pinnedProject }
     }
     val opened = groups.firstOrNull { it.key == openProject }
     val canRefresh = !state.listLoading && state.serverUrl.isNotBlank()
@@ -211,16 +221,25 @@ internal fun ProjectsScreen(
                             }
                             else -> items(groups, key = { it.key }) { group ->
                                 ProjectCard(
-                                    group, featured?.takeIf { group.key == featuredProject }, state,
-                                    onOpen, onArchiveHuddle, { onProjectChats(group.key) },
+                                    group = group,
+                                    expandedUid = expanded?.uid,
+                                    pinned = pinned?.takeIf { group.key == pinnedProject },
+                                    state = state,
+                                    onOpen = onOpen,
+                                    onExpand = { uid ->
+                                        if (selected == null) pinnedUid = automatic?.uid
+                                        selectedUid = uid
+                                    },
+                                    onArchive = onArchiveHuddle,
+                                    onChats = { onProjectChats(group.key) },
                                 )
                             }
                         }
                     }
                 }
                 ProjectsBar(
-                    onActiveChat = featured?.let { { onOpen(it.uid) } },
-                    onChats = featuredProject?.let { { onProjectChats(it) } },
+                    onActiveChat = automatic?.let { { onOpen(it.uid) } },
+                    onChats = expandedProject?.let { { onProjectChats(it) } },
                     onNew = { onShowCreate(true) },
                     onFilters = { showFilters = true },
                     onSettings = onSettings,
@@ -236,14 +255,16 @@ internal fun ProjectsScreen(
 @Composable
 private fun ProjectCard(
     group: ProjectGroup,
-    featured: Huddle?,
+    expandedUid: String?,
+    pinned: Huddle?,
     state: PwkUiState,
     onOpen: (String) -> Unit,
+    onExpand: (String) -> Unit,
     onArchive: (String) -> Unit,
     onChats: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val path = featured?.cwd ?: group.chats.first().cwd
+    val path = pinned?.cwd ?: group.chats.first().cwd
     val statuses = group.chats.mapNotNull { state.huddleStatuses[it.uid] }
     val (dot, description) = when {
         HuddleStatus.Blocked in statuses -> TerminalCoral to "Has blocked chats"
@@ -275,16 +296,23 @@ private fun ProjectCard(
                 }
                 HorizontalDivider(color = colors.outlineVariant)
             }
-            if (featured != null) {
-                key(featured.uid) {
-                    FeaturedChat(featured, state, group.chats.size, onOpen, onArchive, onChats)
+            val expandedChat = group.chats.firstOrNull { it.uid == expandedUid }
+            val limit = ChatPreviewLimit + if (expandedChat != null) 1 else 0
+            val leading = (listOfNotNull(pinned) + group.chats.filter { it.uid != pinned?.uid }).take(limit)
+            // A refresh can move the selected chat below the preview cutoff.
+            val previews = if (expandedChat != null && expandedChat !in leading) {
+                leading.dropLast(1) + expandedChat
+            } else leading
+            for (chat in previews) {
+                key(chat.uid) {
+                    if (chat.uid == expandedUid) {
+                        FeaturedChat(chat, state, group.chats.size, onOpen, onArchive, onChats, showPath = chat.cwd != path)
+                    } else {
+                        ProjectChatRow(chat, state, onOpen, onArchive, showPath = chat.cwd != path, onExpand = onExpand)
+                    }
                 }
             }
-            val previews = group.chats.asSequence().filter { it.uid != featured?.uid }.take(ChatPreviewLimit).toList()
-            for (chat in previews) {
-                key(chat.uid) { ProjectChatRow(chat, state, onOpen, onArchive, showPath = chat.cwd != path) }
-            }
-            if (featured == null && group.chats.size > previews.size) {
+            if (expandedChat == null && group.chats.size > previews.size) {
                 ChatAction(chatCount(group.chats.size), onChats, modifier = Modifier.align(Alignment.End))
             }
         }
@@ -299,10 +327,11 @@ private fun FeaturedChat(
     onOpen: (String) -> Unit,
     onArchive: (String) -> Unit,
     onChats: () -> Unit,
+    showPath: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val badges = chatBadges(chat, state)
-    ChatRowSurface(chat, state, colors.surfaceContainer, onOpen, onArchive, PaddingValues(14.dp), 12) {
+    ChatRowSurface(chat, state, colors.surfaceContainer, onArchive, PaddingValues(14.dp), gap = 12) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ConsoleText(chat.title.ifBlank { chat.uid }, colors.onSurface, Modifier.weight(1f), large = true)
             Box(Modifier.background(colors.surfaceContainerHighest, RoundedCornerShape(12.dp))
@@ -313,6 +342,7 @@ private fun FeaturedChat(
         Text(Missing, Modifier.semantics { stateDescription = "Chat summary unavailable" },
             color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
         if (badges.isNotEmpty()) ConsoleText(badges, colors.onSurfaceVariant, maxLines = Int.MAX_VALUE)
+        if (showPath) ConsoleText(chat.cwd.ifBlank { Missing }, colors.onSurfaceVariant, maxLines = Int.MAX_VALUE)
         Row(
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -335,13 +365,18 @@ private fun ProjectChatRow(
     onArchive: (String) -> Unit,
     showPath: Boolean,
     fullTitle: Boolean = false,
+    onExpand: ((String) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val blocked = state.huddleStatuses[chat.uid] == HuddleStatus.Blocked
     val muted = if (blocked) colors.onErrorContainer else colors.onSurfaceVariant
     val background = if (blocked) colors.errorContainer.copy(alpha = 0.5f) else colors.surfaceContainerLow
     val badges = chatBadges(chat, state)
-    ChatRowSurface(chat, state, background, onOpen, onArchive, PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+    ChatRowSurface(
+        chat, state, background, onArchive, PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        onClick = { (onExpand ?: onOpen)(chat.uid) },
+        clickLabel = if (onExpand == null) "Open chat" else "Expand chat",
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 ConsoleText(chat.title.ifBlank { chat.uid }, colors.onSurface, maxLines = if (fullTitle) Int.MAX_VALUE else 1)
@@ -369,24 +404,38 @@ private fun ChatRowSurface(
     chat: Huddle,
     state: PwkUiState,
     background: Color,
-    onOpen: (String) -> Unit,
     onArchive: (String) -> Unit,
     padding: PaddingValues,
     gap: Int = 0,
+    onClick: (() -> Unit)? = null,
+    clickLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     val canArchive = !chat.archived && chat.uid !in state.archivingUids
     var menuOpen by remember(canArchive) { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
+    val actionsLabel = "Show thread actions"
+    val interaction = when {
+        onClick != null -> Modifier.combinedClickable(
+            role = Role.Button,
+            onClickLabel = clickLabel,
+            onClick = onClick,
+            onLongClickLabel = if (canArchive) actionsLabel else null,
+            onLongClick = if (canArchive) ({ menuOpen = true }) else null,
+        )
+        canArchive -> Modifier.pointerInput(chat.uid) {
+            detectTapGestures(onLongPress = { menuOpen = true })
+        }.semantics {
+            onLongClick(label = actionsLabel) {
+                menuOpen = true
+                true
+            }
+        }
+        else -> Modifier
+    }
     Box(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(background).combinedClickable(
-                role = Role.Button,
-                onClickLabel = "Open chat",
-                onClick = { onOpen(chat.uid) },
-                onLongClickLabel = if (canArchive) "Show thread actions" else null,
-                onLongClick = if (canArchive) ({ menuOpen = true }) else null,
-            ).padding(padding),
+            Modifier.fillMaxWidth().clip(shape).background(background).then(interaction).padding(padding),
             verticalArrangement = Arrangement.spacedBy(gap.dp),
         ) { content() }
         if (canArchive) DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

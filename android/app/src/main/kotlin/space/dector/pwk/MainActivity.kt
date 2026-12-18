@@ -26,6 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,6 +85,7 @@ private fun PwkApp(model: PwkViewModel = viewModel()) {
     var workdir by rememberSaveable { mutableStateOf<String?>(null) }
     var project by rememberSaveable { mutableStateOf<String?>(null) }
     var openProject by rememberSaveable(state.serverUrl) { mutableStateOf<String?>(null) }
+    val projectsState = key(state.serverUrl) { rememberSaveableStateHolder() }
     val projectsScroll = key(state.serverUrl) { rememberLazyListState() }
     val projectChatsScroll = key(openProject) { rememberLazyListState() }
     val chat = state.chat
@@ -121,24 +123,26 @@ private fun PwkApp(model: PwkViewModel = viewModel()) {
                     )
                 }
                 if (chat == null) {
-                    ProjectsScreen(
-                        state = state,
-                        archive = archive,
-                        workdir = workdir,
-                        project = project,
-                        openProject = openProject,
-                        listState = if (openProject == null) projectsScroll else projectChatsScroll,
-                        onProjectChats = { openProject = it },
-                        onArchive = { archive = it },
-                        onWorkdir = { workdir = it },
-                        onProject = { project = it },
-                        onOpen = model::openHuddle,
-                        onShowCreate = model::showCreateHuddle,
-                        onCreate = model::createHuddle,
-                        onArchiveHuddle = model::archiveHuddle,
-                        onRefresh = model::refresh,
-                        onSettings = { settings = true },
-                    )
+                    projectsState.SaveableStateProvider("projects") {
+                        ProjectsScreen(
+                            state = state,
+                            archive = archive,
+                            workdir = workdir,
+                            project = project,
+                            openProject = openProject,
+                            listState = if (openProject == null) projectsScroll else projectChatsScroll,
+                            onProjectChats = { openProject = it },
+                            onArchive = { archive = it },
+                            onWorkdir = { workdir = it },
+                            onProject = { project = it },
+                            onOpen = model::openHuddle,
+                            onShowCreate = model::showCreateHuddle,
+                            onCreate = model::createHuddle,
+                            onArchiveHuddle = model::archiveHuddle,
+                            onRefresh = model::refresh,
+                            onSettings = { settings = true },
+                        )
+                    }
                 } else {
                     key(chat.uid) {
                         ChatScreen(
