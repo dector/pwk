@@ -14,6 +14,12 @@ data class Huddle(
     val hasDraft: Boolean,
 )
 
+enum class HuddleStatus(val label: String) {
+    Running("Running"),
+    Blocked("Blocked"),
+    ReadyToCheck("Ready to check"),
+}
+
 @Serializable
 data class DraftVersion(val text: String, val revision: Long)
 

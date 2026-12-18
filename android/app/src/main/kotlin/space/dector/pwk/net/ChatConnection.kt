@@ -27,7 +27,9 @@ class ChatConnection internal constructor(client: OkHttpClient, request: Request
     /** Collect once. Cancel collection to disconnect; call [PwkApi.chat] for a new connection. */
     val events: Flow<ChatEvent> = flow {
         check(collected.compareAndSet(false, true)) { "ChatConnection events can only be collected once" }
-        emitAll(socketEvents(client, request, commands, ::decodeChatReadiness, ::decodeChatEvent))
+        emitAll(socketEvents(client, request, commands, ::decodeChatReadiness) { frame ->
+            decodeChatEvent(frame.eventType(), frame)
+        })
     }
 
     /** True means queued on the socket, not accepted by the server. Wait for Ack or Error. */
@@ -48,8 +50,8 @@ class ChatConnection internal constructor(client: OkHttpClient, request: Request
     }
 }
 
-private fun decodeChatReadiness(type: String, event: ChatEvent): Boolean? =
-    if (type == "snapshot" && event is ChatEvent.State) event.state.status != "read_only" else null
+private fun decodeChatReadiness(frame: JsonObject, event: ChatEvent): Boolean? =
+    if (event is ChatEvent.State && frame.eventType() == "snapshot") event.state.status != "read_only" else null
 
 internal class SocketCommands {
     private var boundSend: ((String) -> Boolean)? = null
@@ -80,8 +82,8 @@ internal fun <T : Any> socketEvents(
     client: OkHttpClient,
     request: Request,
     commands: SocketCommands? = null,
-    readiness: (String, T) -> Boolean? = { _, _ -> null },
-    decode: (String, JsonObject) -> T?,
+    readiness: (JsonObject, T) -> Boolean? = { _, _ -> null },
+    decode: (JsonObject) -> T?,
 ): Flow<T> = callbackFlow {
     fun fail(socket: WebSocket, error: Throwable) {
         commands?.stop()
@@ -103,9 +105,8 @@ internal fun <T : Any> socketEvents(
             if (!isActive) return
             try {
                 val frame = wireJson.decodeFromString<JsonObject>(text)
-                val type = frame.eventType()
-                val event = decode(type, frame) ?: return
-                when (readiness(type, event)) {
+                val event = decode(frame) ?: return
+                when (readiness(frame, event)) {
                     true -> commands?.bind { message ->
                         if (!isActive) false
                         else if (webSocket.send(message)) true

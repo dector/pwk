@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import space.dector.pwk.net.ChatMessage
 import space.dector.pwk.net.Huddle
+import space.dector.pwk.net.HuddleStatus
 import space.dector.pwk.net.Notice
 import space.dector.pwk.net.Tone
 
@@ -162,6 +163,7 @@ internal fun HuddleScreen(
             items(visible, key = { it.uid }) { item ->
                 HuddleRow(
                     item = item,
+                    status = state.huddleStatuses[item.uid],
                     archiving = item.uid in state.archivingUids,
                     onOpen = { onOpen(item.uid) },
                     onArchive = { onArchiveHuddle(item.uid) },
@@ -264,7 +266,13 @@ private fun CreateHuddleDialog(state: PwkUiState, onDismiss: () -> Unit, onCreat
 }
 
 @Composable
-private fun HuddleRow(item: Huddle, archiving: Boolean, onOpen: () -> Unit, onArchive: () -> Unit) {
+private fun HuddleRow(
+    item: Huddle,
+    status: HuddleStatus?,
+    archiving: Boolean,
+    onOpen: () -> Unit,
+    onArchive: () -> Unit,
+) {
     val canArchive = !item.archived && !archiving
     var menuOpen by remember(canArchive) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
@@ -282,6 +290,7 @@ private fun HuddleRow(item: Huddle, archiving: Boolean, onOpen: () -> Unit, onAr
                 item.projectName?.takeIf { it.isNotBlank() }?.let { Caption(it) }
                 if (item.cwd.isNotBlank()) Caption(item.cwd)
                 val badges = listOfNotNull(
+                    status?.label,
                     "Archived".takeIf { item.archived },
                     "Archiving…".takeIf { archiving },
                     "Completed".takeIf { item.completed },

@@ -21,6 +21,7 @@ import space.dector.pwk.net.ChatMessage
 import space.dector.pwk.net.ChatState
 import space.dector.pwk.net.DraftVersion
 import space.dector.pwk.net.Huddle
+import space.dector.pwk.net.HuddleStatus
 import space.dector.pwk.net.Notice
 import space.dector.pwk.net.PwkApi
 import space.dector.pwk.net.Tone
@@ -29,6 +30,7 @@ data class PwkUiState(
     val serverUrl: String = "",
     val serverError: String? = null,
     val items: List<Huddle> = emptyList(),
+    val huddleStatuses: Map<String, HuddleStatus> = emptyMap(),
     val listLoading: Boolean = false,
     val listError: String? = null,
     val archivingUids: Set<String> = emptySet(),
@@ -76,6 +78,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
     private var chat: Session? = null
     private var chatJob: Job? = null
     private var noticeJob: Job? = null
+    private var statusJob: Job? = null
     private var listJob: Job? = null
     private var listEpoch = 0L
     private var listAgain = false
@@ -90,6 +93,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         if (active) {
             refresh()
             startNotifications()
+            startHuddleStatuses()
             chat?.let {
                 updateDraftAccess(it)
                 startChat(it)
@@ -97,6 +101,7 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             stopList()
             stopNotifications()
+            stopHuddleStatuses()
             stopChat()
         }
         publishChat()
@@ -122,11 +127,13 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
         chat = null
         stopList()
         stopNotifications()
+        stopHuddleStatuses()
         api = next
         ui.value = PwkUiState(serverUrl = next.baseUrl, notices = inboxes[next.baseUrl]?.notices.orEmpty())
         if (foreground) {
             refresh()
             startNotifications()
+            startHuddleStatuses()
         }
     }
 
@@ -330,6 +337,35 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun recentKey(server: String, uid: String) = "recent:${huddleStorageKey(server, uid)}"
+
+    private fun startHuddleStatuses() {
+        val server = api ?: return
+        statusJob = viewModelScope.launch {
+            var retry = RETRY_START_MS
+            while (currentCoroutineContext().isActive && foreground && api === server) {
+                try {
+                    server.huddleStatuses().collect { statuses ->
+                        if (!foreground || api !== server) return@collect
+                        retry = RETRY_START_MS
+                        ui.value = ui.value.copy(huddleStatuses = statuses)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Don’t keep showing stale activity while reconnecting.
+                }
+                if (foreground && api === server) ui.value = ui.value.copy(huddleStatuses = emptyMap())
+                delay(retry)
+                retry = nextRetry(retry)
+            }
+        }
+    }
+
+    private fun stopHuddleStatuses() {
+        statusJob?.cancel()
+        statusJob = null
+        ui.value = ui.value.copy(huddleStatuses = emptyMap())
+    }
 
     private fun startNotifications() {
         val server = api ?: return

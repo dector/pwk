@@ -37,6 +37,19 @@ internal data class HuddleListItem(
 }
 
 @Serializable
+internal data class HuddleActivityFrame(
+    val working: List<String>,
+    val failed: List<String>,
+    @SerialName("needs_attention") val needsAttention: List<String>,
+) {
+    fun statuses(): Map<String, HuddleStatus> = buildMap {
+        for (uid in needsAttention) put(uid, HuddleStatus.ReadyToCheck)
+        for (uid in failed) put(uid, HuddleStatus.Blocked)
+        for (uid in working) put(uid, HuddleStatus.Running)
+    }
+}
+
+@Serializable
 internal data class CreateHuddleFrame(val cwd: String)
 
 @Serializable

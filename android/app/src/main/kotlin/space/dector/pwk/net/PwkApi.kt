@@ -66,13 +66,21 @@ class PwkApi(serverUrl: String) {
     fun chat(uid: String): ChatConnection =
         ChatConnection(client, pwkRequest(huddleRoute(uid, "connect")).build())
 
+    fun huddleStatuses(): Flow<Map<String, HuddleStatus>> {
+        val url = root.newBuilder().addPathSegments("huddles/status").build()
+        return socketEvents(client, pwkRequest(url).build()) { frame ->
+            // The snapshot and activity updates carry full lists; queue deltas do not.
+            frame["activity"]?.let { wireJson.decodeFromJsonElement<HuddleActivityFrame?>(it)?.statuses() }
+        }
+    }
+
     fun notifications(): Flow<Notice> {
         val url = root.newBuilder().addPathSegments("v2/notifications")
             .addQueryParameter("type", "reply_ready")
             .addQueryParameter("type", "run_failed")
             .build()
-        return socketEvents(client, pwkRequest(url).build()) { type, frame ->
-            when (type) {
+        return socketEvents(client, pwkRequest(url).build()) { frame ->
+            when (val type = frame.eventType()) {
                 "reply_ready", "run_failed" -> wireJson.decodeFromJsonElement<NoticeFrame>(frame).let {
                     Notice(it.id, it.huddleUid, it.title, type)
                 }
