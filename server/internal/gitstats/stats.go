@@ -97,11 +97,12 @@ func (s *Stats) countLines(ctx context.Context, repo *git.Repository, root *os.R
 	// Pair identical additions and deletions so a pure rename adds no lines.
 	type fileTotal struct{ files, lines int }
 	addedFiles, removedFiles := make(map[plumbing.Hash]fileTotal), make(map[plumbing.Hash]fileTotal)
+	endings := lineEndingRules{root: root}
 	for name, file := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		after, err := readWorktreeFile(ctx, repo, root, name, file, s.Sidebar != nil)
+		after, err := readWorktreeFile(ctx, repo, root, name, file, s.Sidebar != nil, &endings)
 		if err != nil {
 			return err
 		}

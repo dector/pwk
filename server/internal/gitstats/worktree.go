@@ -117,7 +117,7 @@ type worktreeFile struct {
 	binary bool
 }
 
-func readWorktreeFile(ctx context.Context, repo *git.Repository, root *os.Root, name string, file trackedFile, hashBinary bool) (worktreeFile, error) {
+func readWorktreeFile(ctx context.Context, repo *git.Repository, root *os.Root, name string, file trackedFile, hashBinary bool, endings *lineEndingRules) (worktreeFile, error) {
 	if !file.inIndex {
 		// An untracked replacement for a staged deletion doesn't affect the tracked diff.
 		return worktreeFile{}, nil
@@ -163,7 +163,12 @@ func readWorktreeFile(ctx context.Context, repo *git.Repository, root *os.Root, 
 		return worktreeFile{hash: file.before}, nil // The list badge ignores binary contents.
 	}
 	if err == nil && !binary {
-		return worktreeFile{hash: plumbing.ComputeHash(plumbing.BlobObject, text), mode: mode, text: text}, nil
+		hash := plumbing.ComputeHash(plumbing.BlobObject, text)
+		if hash != file.before && bytes.Contains(text, []byte("\r\n")) && endings.normalize(name) {
+			text = bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n"))
+			hash = plumbing.ComputeHash(plumbing.BlobObject, text)
+		}
+		return worktreeFile{hash: hash, mode: mode, text: text}, nil
 	}
 	if !binary && !errors.Is(err, errLargeText) {
 		return worktreeFile{}, err
@@ -175,12 +180,17 @@ func readWorktreeFile(ctx context.Context, repo *git.Repository, root *os.Root, 
 	h := plumbing.NewHasher(plumbing.BlobObject, actual.Size())
 	r := io.LimitReader(f, actual.Size()+1)
 	buf := make([]byte, 32<<10)
+	var hasCRLF, trailingCR bool
 	for {
 		if err := ctx.Err(); err != nil {
 			return worktreeFile{}, err
 		}
 		n, err := r.Read(buf)
 		h.Write(buf[:n])
+		if !binary && !hasCRLF && n > 0 {
+			hasCRLF = (trailingCR && buf[0] == '\n') || bytes.Contains(buf[:n], []byte("\r\n"))
+			trailingCR = buf[n-1] == '\r'
+		}
 		if err == io.EOF {
 			break
 		}
@@ -190,7 +200,64 @@ func readWorktreeFile(ctx context.Context, repo *git.Repository, root *os.Root, 
 	}
 	hash := h.Sum()
 	if !binary && hash != file.before {
-		return worktreeFile{}, errLargeText
+		if !hasCRLF || file.before.IsZero() || !endings.normalize(name) {
+			return worktreeFile{}, errLargeText
+		}
+		blob, err := repo.BlobObject(file.before)
+		if err != nil {
+			return worktreeFile{}, err
+		}
+		if blob.Size >= actual.Size() || blob.Size < (actual.Size()+1)/2 {
+			return worktreeFile{}, errLargeText
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return worktreeFile{}, err
+		}
+		if err := matchNormalizedBlob(ctx, io.LimitReader(f, actual.Size()+1), buf, blob.Size, file.before); err != nil {
+			return worktreeFile{}, err
+		}
+		hash = file.before
 	}
 	return worktreeFile{hash: hash, mode: mode, binary: binary}, nil
+}
+
+// A clean normalized file may exceed the text diff limit on disk. Check it
+// against HEAD's blob size and hash without loading the entire file.
+func matchNormalizedBlob(ctx context.Context, r io.Reader, buf []byte, size int64, want plumbing.Hash) error {
+	h := plumbing.NewHasher(plumbing.BlobObject, size)
+	carry := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := io.ReadFull(r, buf[carry:])
+		n += carry
+		carry = 0
+		done := err == io.EOF || err == io.ErrUnexpectedEOF
+		if err != nil && !done {
+			return err
+		}
+		if !done && buf[n-1] == '\r' {
+			n--
+			carry = 1
+		}
+		chunk := buf[:n]
+		if bytes.Contains(chunk, []byte("\r\n")) {
+			chunk = bytes.ReplaceAll(chunk, []byte("\r\n"), []byte("\n"))
+		}
+		size -= int64(len(chunk))
+		if size < 0 {
+			return errLargeText
+		}
+		h.Write(chunk)
+		if done {
+			if size != 0 || h.Sum() != want {
+				return errLargeText
+			}
+			return nil
+		}
+		if carry != 0 {
+			buf[0] = '\r'
+		}
+	}
 }

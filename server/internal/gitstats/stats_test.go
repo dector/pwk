@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
 // Use Git to build real repository layouts. Stats are always read by go-git.
@@ -79,6 +82,56 @@ func TestNetWorktreeLines(t *testing.T) {
 	if s.Added != 3 || s.Removed != 2 || s.Ahead != nil || s.Behind != nil {
 		t.Fatalf("unexpected line stats from a nested cwd: %+v", s)
 	}
+}
+
+func TestWorktreeLineEndings(t *testing.T) {
+	root := t.TempDir()
+	repo, err := git.PlainInit(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "android"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const script = "android/gradlew.bat"
+	const raw = "android/raw.txt"
+	const large = "android/large.txt"
+	put(t, root, ".gitattributes", "*.txt text eol=lf\n")
+	put(t, root, "android/.gitattributes", "gradlew.bat text eol=crlf\nraw.txt -text\nlarge.txt eol=crlf\n")
+	put(t, root, script, "same\nold\n")
+	put(t, root, raw, "literal\n")
+	put(t, root, large, strings.Repeat("x\n", 1<<21))
+	for _, name := range []string{".gitattributes", "android/.gitattributes", script, raw, large} {
+		if _, err := wt.Add(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := wt.Commit("initial", &git.CommitOptions{Author: &object.Signature{Name: "Test", Email: "test@example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	assert := func(added, removed, modified int) {
+		t.Helper()
+		s, err := ReadSidebar(t.Context(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Added != added || s.Removed != removed || s.Sidebar.Modified != modified || s.Sidebar.Added != 0 || s.Sidebar.Removed != 0 {
+			t.Fatalf("got +%d/-%d, files %+v; want +%d/-%d, %d modified", s.Added, s.Removed, s.Sidebar, added, removed, modified)
+		}
+	}
+	put(t, root, script, "same\r\nold\r\n")
+	put(t, root, large, strings.Repeat("x\r\n", 1<<21))
+	assert(0, 0, 0)
+	put(t, root, script, "same\r\nnew\r\n")
+	assert(1, 1, 1)
+	put(t, root, script, "same\r\nold\r\n")
+	put(t, root, raw, "literal\r\n")
+	assert(1, 1, 1)
 }
 
 func TestDivergenceUsesLocalTrackingRef(t *testing.T) {
