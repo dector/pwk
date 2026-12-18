@@ -9,7 +9,7 @@ require (
 	github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/coder/websocket v1.8.15
-	github.com/dector/git-loom v0.0.0-20261215210600-7c0675395df3
+	github.com/dector/git-loom v0.0.0-20261218102820-6aaaad737b85
 	github.com/dector/kdly v0.0.0-20260216085240-bad894b0852c
 	github.com/dector/pwk/api v0.0.0
 	github.com/gdamore/tcell/v2 v2.13.10
