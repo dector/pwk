@@ -33,6 +33,11 @@ class PwkApi(serverUrl: String) {
         }
     }
 
+    suspend fun archiveHuddle(uid: String) {
+        val request = pwkRequest(huddleRoute(uid, "archive")).post("".toRequestBody()).build()
+        execute(request, limit = 1L shl 20) { _, _ -> Unit }
+    }
+
     suspend fun getDraft(uid: String): DraftVersion =
         execute(pwkRequest(huddleRoute(uid, "draft")).build(), limit = DRAFT_LIMIT) { _, body ->
             decodeDraft(body)

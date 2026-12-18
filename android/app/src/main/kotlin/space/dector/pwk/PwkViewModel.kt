@@ -31,6 +31,8 @@ data class PwkUiState(
     val items: List<Huddle> = emptyList(),
     val listLoading: Boolean = false,
     val listError: String? = null,
+    val archivingUids: Set<String> = emptySet(),
+    val archiveError: String? = null,
     val chat: ChatUiState? = null,
     val notices: List<Notice> = emptyList(),
 )
@@ -128,6 +130,41 @@ class PwkViewModel(application: Application) : AndroidViewModel(application) {
     fun refresh() {
         refreshList()
         chat?.draft?.refresh()
+    }
+
+    fun archiveHuddle(uid: String) {
+        val server = api ?: return
+        val state = ui.value
+        if (uid in state.archivingUids || state.items.none { it.uid == uid && !it.archived }) return
+        ui.value = state.copy(archivingUids = state.archivingUids + uid, archiveError = null)
+        viewModelScope.launch {
+            try {
+                server.archiveHuddle(uid)
+                if (api !== server) return@launch
+                // A list request started before the archive may still return the old row.
+                stopList()
+                ui.value = ui.value.copy(items = ui.value.items.map {
+                    if (it.uid == uid) it.copy(archived = true) else it
+                })
+                val session = chat?.takeIf { it.uid == uid }
+                if (session != null) {
+                    session.archived = true
+                    updateDraftAccess(session)
+                    publishChat()
+                } else {
+                    drafts[huddleStorageKey(server.baseUrl, uid)]?.setActive(false, false)
+                }
+                if (foreground) refreshList()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (api === server) {
+                    ui.value = ui.value.copy(archiveError = "Could not archive huddle: ${e.message ?: "Unknown error"}")
+                }
+            } finally {
+                if (api === server) ui.value = ui.value.copy(archivingUids = ui.value.archivingUids - uid)
+            }
+        }
     }
 
     fun openHuddle(uid: String) {

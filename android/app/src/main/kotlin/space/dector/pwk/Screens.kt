@@ -1,6 +1,7 @@
 package space.dector.pwk
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import space.dector.pwk.net.ChatMessage
+import space.dector.pwk.net.Huddle
 import space.dector.pwk.net.Notice
 import space.dector.pwk.net.Tone
 
@@ -66,6 +68,7 @@ internal fun HuddleScreen(
     onWorkdir: (String?) -> Unit,
     onProject: (String?) -> Unit,
     onOpen: (String) -> Unit,
+    onArchiveHuddle: (String) -> Unit,
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
 ) {
@@ -124,7 +127,7 @@ internal fun HuddleScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val errors = listOfNotNull(state.serverError, state.listError).distinct()
+        val errors = listOfNotNull(state.serverError, state.listError, state.archiveError).distinct()
         items(errors) { error -> Feedback("Error: $error") }
         if (state.serverUrl.isBlank()) {
             item {
@@ -142,19 +145,51 @@ internal fun HuddleScreen(
             }
         }
         items(visible, key = { it.uid }) { item ->
-            Card(onClick = { onOpen(item.uid) }, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(item.title.ifBlank { item.uid }, style = MaterialTheme.typography.titleMedium)
-                    item.projectName?.takeIf { it.isNotBlank() }?.let { Caption(it) }
-                    if (item.cwd.isNotBlank()) Caption(item.cwd)
-                    val badges = listOfNotNull(
-                        "Archived".takeIf { item.archived },
-                        "Completed".takeIf { item.completed },
-                        "Draft".takeIf { item.hasDraft },
-                    )
-                    if (badges.isNotEmpty()) Caption(badges.joinToString(" · "))
-                }
+            HuddleRow(
+                item = item,
+                archiving = item.uid in state.archivingUids,
+                onOpen = { onOpen(item.uid) },
+                onArchive = { onArchiveHuddle(item.uid) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HuddleRow(item: Huddle, archiving: Boolean, onOpen: () -> Unit, onArchive: () -> Unit) {
+    val canArchive = !item.archived && !archiving
+    var menuOpen by remember(canArchive) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().combinedClickable(
+                    role = Role.Button,
+                    onClick = onOpen,
+                    onLongClickLabel = if (canArchive) "Show thread actions" else null,
+                    onLongClick = if (canArchive) ({ menuOpen = true }) else null,
+                ).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(item.title.ifBlank { item.uid }, style = MaterialTheme.typography.titleMedium)
+                item.projectName?.takeIf { it.isNotBlank() }?.let { Caption(it) }
+                if (item.cwd.isNotBlank()) Caption(item.cwd)
+                val badges = listOfNotNull(
+                    "Archived".takeIf { item.archived },
+                    "Archiving…".takeIf { archiving },
+                    "Completed".takeIf { item.completed },
+                    "Draft".takeIf { item.hasDraft },
+                )
+                if (badges.isNotEmpty()) Caption(badges.joinToString(" · "))
             }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Archive") },
+                onClick = {
+                    menuOpen = false
+                    onArchive()
+                },
+            )
         }
     }
 }
