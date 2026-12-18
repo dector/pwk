@@ -199,7 +199,13 @@ private fun FilterMenu(
 }
 
 @Composable
-internal fun ServerSettings(serverUrl: String, error: String?, onSave: (String) -> Unit, onBack: () -> Unit) {
+internal fun ServerSettings(
+    serverUrl: String,
+    error: String?,
+    onSave: (String) -> Unit,
+    onAllowLocalNetwork: (() -> Unit)?,
+    onBack: () -> Unit,
+) {
     var url by rememberSaveable(serverUrl) { mutableStateOf(serverUrl) }
     val focus = LocalFocusManager.current
     Header("Server settings", onBack = onBack)
@@ -227,6 +233,10 @@ internal fun ServerSettings(serverUrl: String, error: String?, onSave: (String) 
             enabled = url.trim() != serverUrl || error != null,
         ) {
             Text("Save server")
+        }
+        if (onAllowLocalNetwork != null) {
+            Caption("For direct connections to a PWK server on a trusted local network. Remote HTTPS servers don’t need this permission.")
+            OutlinedButton(onClick = onAllowLocalNetwork) { Text("Allow local network access") }
         }
     }
 }

@@ -1,11 +1,17 @@
 package space.dector.pwk
 
+import android.Manifest.permission.ACCESS_LOCAL_NETWORK
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -18,10 +24,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,10 +52,32 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PwkApp(model: PwkViewModel = viewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
-    LifecycleStartEffect(model) {
+    val context = LocalContext.current
+    var permissionMissing by remember(context) { mutableStateOf(isLocalNetworkPermissionMissing(context)) }
+
+    fun updateLocalNetworkPermission() {
+        val wasMissing = permissionMissing
+        permissionMissing = isLocalNetworkPermissionMissing(context)
+        if (wasMissing && !permissionMissing) model.refresh()
+    }
+
+    val requestLocalNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        updateLocalNetworkPermission()
+    }
+    fun allowLocalNetwork() {
+        if (isLocalNetworkPermissionMissing(context)) {
+            requestLocalNetwork.launch(ACCESS_LOCAL_NETWORK)
+        } else {
+            updateLocalNetworkPermission()
+        }
+    }
+
+    LifecycleStartEffect(model, context) {
+        permissionMissing = isLocalNetworkPermissionMissing(context)
         model.setForeground(true)
         onStopOrDispose { model.setForeground(false) }
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { updateLocalNetworkPermission() }
 
     var settings by rememberSaveable { mutableStateOf(false) }
     var archive by rememberSaveable { mutableStateOf(ArchiveFilter.Open) }
@@ -61,7 +93,13 @@ private fun PwkApp(model: PwkViewModel = viewModel()) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (settings) {
-                ServerSettings(state.serverUrl, state.serverError, model::saveServer) { settings = false }
+                ServerSettings(
+                    serverUrl = state.serverUrl,
+                    error = state.serverError,
+                    onSave = model::saveServer,
+                    onAllowLocalNetwork = if (permissionMissing) ::allowLocalNetwork else null,
+                    onBack = { settings = false },
+                )
             } else {
                 val notice = state.notices.firstOrNull()
                 if (notice != null) {
@@ -106,6 +144,10 @@ private fun PwkApp(model: PwkViewModel = viewModel()) {
         }
     }
 }
+
+private fun isLocalNetworkPermissionMissing(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+        context.checkSelfPermission(ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
 
 private val Graphite = darkColorScheme(
     primary = Color(0xFFE0E0E0),
