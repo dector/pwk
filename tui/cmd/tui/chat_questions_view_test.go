@@ -35,12 +35,12 @@ func TestQuestionViewFlow(t *testing.T) {
 		}
 		return v
 	}
-	assertView("╭─ Agent questions · Reply requested", questionActionLabel, "[ ] A game 🎮 · ★ Recommended", "Draft stays here")
+	assertView("╭─ Agent questions · Reply requested", questionActionLabel, "[ ] ★ A game 🎮", "Draft stays here")
 	if !c.focusQuestions() {
 		t.Fatal("could not focus questions")
 	}
 	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	v := assertView("› [x] A game", "Question 1/2", "[Ctrl+Enter] Review", "[Space] Toggle")
+	v := assertView("› [x] ★ A game", "Question 1/2", "[Ctrl+Enter] Review", "[Space] Toggle")
 	if strings.Contains(v.Content, "Draft stays here") || v.Cursor != nil {
 		t.Fatal("focused question view still shows the draft editor")
 	}
@@ -50,7 +50,7 @@ func TestQuestionViewFlow(t *testing.T) {
 		t.Fatal("picker shows both questions")
 	}
 	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyLeft})
-	assertView("› [x] A game", "Question 1/2")
+	assertView("› [x] ★ A game", "Question 1/2")
 	c.questions.move(1)
 	c.questions.move(1)
 	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})

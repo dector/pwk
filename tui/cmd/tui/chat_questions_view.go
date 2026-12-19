@@ -17,9 +17,12 @@ type questionPlacement struct {
 }
 
 var (
-	questionCoral = ansi.NewStyle(1).ForegroundColor(ansi.RGBColor{R: 239, G: 155, B: 131})
-	questionBlue  = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 135, G: 186, B: 245})
-	questionGreen = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 179, G: 202, B: 117})
+	questionCoral      = ansi.NewStyle(1).ForegroundColor(ansi.RGBColor{R: 239, G: 155, B: 131})
+	questionBlue       = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 135, G: 186, B: 245})
+	questionGreen      = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 179, G: 202, B: 117})
+	questionFocusBG    = ansi.RGBColor{R: 57, G: 41, B: 45}
+	questionFocusStyle = questionCoral.BackgroundColor(questionFocusBG)
+	questionFocusStar  = questionBlue.BackgroundColor(questionFocusBG)
 )
 
 func questionColor(s *screen, style ansi.Style, text string) string {
@@ -94,16 +97,19 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 		rail, edge = border("│ "), "╭─ "
 	}
 	inner := max(1, width-ansi.StringWidth(rail))
-	add := func(prefix, text string, style func(string) string) {
+	addRows := func(prefix, text string, style func(string, string) string) {
 		if inner-ansi.StringWidth(prefix) < 2 {
 			prefix = strings.TrimRight(prefix, " ")
 			prefix = ansi.Truncate(prefix, max(0, inner-2), "")
 		}
 		indent := ansi.StringWidth(prefix)
 		for _, line := range toolTextLines(text, inner-indent) {
-			rows = append(rows, rail+style(ansi.Truncate(prefix+line, inner, "…")))
+			rows = append(rows, rail+style(prefix, ansi.Truncate(line, inner-indent, "…")))
 			prefix = strings.Repeat(" ", indent)
 		}
+	}
+	add := func(prefix, text string, style func(string) string) {
+		addRows(prefix, text, func(prefix, line string) string { return style(prefix + line) })
 	}
 	header := func(title string) {
 		rows = append(rows, ansi.Truncate(border(edge)+coral(title), width, "…"))
@@ -117,7 +123,7 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 	position := fmt.Sprintf(" · %d/%d", current+1, len(batch.Questions))
 	if active && e.review {
 		header("Review answers" + position)
-		add(fmt.Sprintf("%d. ", current+1), batch.Questions[current].Prompt, coral)
+		add(fmt.Sprintf("%d. ", current+1), batch.Questions[current].Prompt, blue)
 		add("", e.answerDetails(current), func(text string) string { return text })
 		closeCard()
 		e.reviewLen = len(rows)
@@ -146,16 +152,14 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 		if !paged && i > 0 {
 			rows = append(rows, rail)
 		}
-		add(fmt.Sprintf("%d. ", i+1), q.Prompt, coral)
+		add(fmt.Sprintf("%d. ", i+1), q.Prompt, blue)
+		reason := q.Reason
 		for j := 0; j <= len(q.Options); j++ {
 			custom := j == len(q.Options)
 			recommended := !custom && slices.Contains(q.Recommended, j)
 			label := "Custom answer…"
 			if !custom {
 				label = q.Options[j]
-				if recommended {
-					label += " · ★ Recommended"
-				}
 			}
 			selected := active && e.question == i && e.option == j
 			checked := e != nil && e.answers[i].checked[j]
@@ -167,12 +171,10 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 			switch {
 			case selected:
 				pointer = "› "
-				style = coral
+				style = func(text string) string { return questionColor(s, questionFocusStyle, text) }
 				placement = &questionPlacement{line: len(rows)}
 			case checked:
 				style = green
-			case recommended:
-				style = blue
 			case custom:
 				style = s.muted
 			}
@@ -183,7 +185,27 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 				pointer = strings.TrimSuffix(pointer, " ")
 				box = strings.TrimSuffix(box, " ")
 			}
-			add(pointer+box, label, style)
+			prefix := pointer + box
+			if recommended {
+				prefix += "★ "
+			}
+			addRows(prefix, label, func(prefix, line string) string {
+				if selected && s.styled {
+					line += strings.Repeat(" ", max(0, inner-ansi.StringWidth(prefix+line)))
+				}
+				if before, after, starred := strings.Cut(prefix, "★"); starred {
+					star := questionBlue
+					if selected {
+						star = questionFocusStar
+					}
+					return style(before) + questionColor(s, star, "★") + style(after+line)
+				}
+				return style(prefix + line)
+			})
+			if recommended && reason != "" {
+				add(strings.Repeat(" ", ansi.StringWidth(prefix)), reason, s.metadataValue)
+				reason = ""
+			}
 			if selected && custom && e.typing {
 				a := e.answers[i]
 				runes := []rune(a.custom)
@@ -199,11 +221,11 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 				rows = append(rows, rail+pad+value)
 			}
 		}
-		if q.Reason != "" {
-			add("  Why: ", q.Reason, blue)
+		if reason != "" {
+			add("  ", reason, s.metadataValue)
 		}
 		for _, assumption := range q.Assumptions {
-			add("  Assumes: ", assumption, s.muted)
+			add("  Assumes: ", assumption, s.metadataValue)
 		}
 	}
 	closeCard()
