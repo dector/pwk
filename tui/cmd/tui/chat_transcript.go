@@ -343,6 +343,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 					appendGap()
 					rows, placement := c.questionRows(s, batch, mainWidth)
 					if placement != nil && !peek {
+						placement.start, placement.end = end, end+len(rows)
 						placement.line += end
 						if placement.cursor != nil {
 							placement.cursor.Y += end

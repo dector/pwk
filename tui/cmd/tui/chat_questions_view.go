@@ -11,36 +11,55 @@ import (
 )
 
 type questionPlacement struct {
-	line   int
-	cursor *tea.Cursor
+	line       int
+	start, end int
+	cursor     *tea.Cursor
+}
+
+var (
+	questionCoral = ansi.NewStyle(1).ForegroundColor(ansi.RGBColor{R: 239, G: 155, B: 131})
+	questionBlue  = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 135, G: 186, B: 245})
+	questionGreen = ansi.NewStyle().ForegroundColor(ansi.RGBColor{R: 179, G: 202, B: 117})
+)
+
+func questionColor(s *screen, style ansi.Style, text string) string {
+	if !s.styled || text == "" {
+		return text
+	}
+	return style.Styled(text)
 }
 
 func questionAction(s *screen, key, label string) string {
-	return s.bold("["+key+"]") + " " + label
+	return questionColor(s, questionCoral, "["+key+"]") + " " + label
 }
 
 const questionActionLabel = "[" + questionFocusLabel + "] Answer questions"
 
 func (e *questionEditor) renderControls(s *screen, height int) {
 	action := func(key, label string) string { return questionAction(s, key, label) }
+	position := fmt.Sprintf("Question %d/%d", e.question+1, len(e.answers))
+	navigation := ""
+	if len(e.answers) > 1 {
+		navigation = action("←/→ or h/l", "Question") + "  "
+	}
 	var primary, secondary, title string
 	switch {
 	case e.review:
-		title = "Review answers"
-		primary = action("Enter", "Send answers")
-		secondary = action("Esc", "Edit") + "  " + action("↑↓", "Scroll")
+		title = "Review · " + position
+		primary = navigation + action("Enter", "Send answers (all)")
+		secondary = action("↑↓", "Scroll") + "  " + action("Esc", "Edit")
 	case e.typing:
-		title = "Custom answer"
+		title = "Custom answer · " + position
 		primary = action("Enter", "Done")
 		secondary = action("Ctrl+Enter", "Review")
 	default:
-		title = fmt.Sprintf("Question %d/%d", e.question+1, len(e.answers))
-		primary = action("Ctrl+Enter", "Review")
+		title = position
+		primary = navigation + action("Ctrl+Enter", "Review")
 		secondary = action("Space", "Toggle") + "  " + action("↑↓", "Move") + "  " + action("Esc", "Back")
 	}
 	if height >= 3 {
 		heading := "── " + title + " "
-		s.line(reviewGold(s, heading+strings.Repeat("─", max(0, s.width-ansi.StringWidth(heading)))))
+		s.line(questionColor(s, questionCoral, heading) + s.muted(strings.Repeat("─", max(0, s.width-ansi.StringWidth(heading)))))
 		s.line(primary)
 		s.line(secondary)
 	} else if height == 2 {
@@ -58,9 +77,16 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 	}
 	active := e != nil && e.focused
 	pending := batch.ID == c.state.PendingQuestionID && c.hasAnswerableQuestions()
+	coral := func(text string) string { return questionColor(s, questionCoral, text) }
+	blue := func(text string) string { return questionColor(s, questionBlue, text) }
+	green := func(text string) string { return questionColor(s, questionGreen, text) }
 	border := s.muted
 	if pending || active {
-		border = func(text string) string { return reviewGold(s, text) }
+		border = blue
+	}
+	current := 0
+	if e != nil {
+		current = e.question
 	}
 	var rows []string
 	rail, edge := "", ""
@@ -80,7 +106,7 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 		}
 	}
 	header := func(title string) {
-		rows = append(rows, ansi.Truncate(border(edge)+s.bold(title), width, "…"))
+		rows = append(rows, ansi.Truncate(border(edge)+coral(title), width, "…"))
 	}
 	closeCard := func() {
 		if rail != "" {
@@ -88,9 +114,11 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 		}
 	}
 
+	position := fmt.Sprintf(" · %d/%d", current+1, len(batch.Questions))
 	if active && e.review {
-		header("Review answers")
-		add("", e.answerSummary(), func(text string) string { return text })
+		header("Review answers" + position)
+		add(fmt.Sprintf("%d. ", current+1), batch.Questions[current].Prompt, coral)
+		add("", e.answerDetails(current), func(text string) string { return text })
 		closeCard()
 		e.reviewLen = len(rows)
 		return rows, &questionPlacement{line: clamp(e.reviewLine, 0, len(rows)-1)}
@@ -101,23 +129,31 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 	} else if pending && !active {
 		title += " · Reply requested"
 	}
+	paged := pending || active
+	if paged && len(batch.Questions) > 1 {
+		title += position
+	}
 	header(title)
 	if pending && !active {
-		add("", questionActionLabel, s.accent)
+		add("", questionActionLabel, coral)
 		rows = append(rows, rail)
 	}
 	var placement *questionPlacement
 	for i, q := range batch.Questions {
-		if i > 0 {
+		if paged && i != current {
+			continue
+		}
+		if !paged && i > 0 {
 			rows = append(rows, rail)
 		}
-		add(fmt.Sprintf("%d. ", i+1), q.Prompt, s.bold)
+		add(fmt.Sprintf("%d. ", i+1), q.Prompt, coral)
 		for j := 0; j <= len(q.Options); j++ {
 			custom := j == len(q.Options)
+			recommended := !custom && slices.Contains(q.Recommended, j)
 			label := "Custom answer…"
 			if !custom {
 				label = q.Options[j]
-				if slices.Contains(q.Recommended, j) {
+				if recommended {
 					label += " · ★ Recommended"
 				}
 			}
@@ -128,23 +164,24 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 			}
 			pointer, box := "  ", "[ ] "
 			style := func(text string) string { return text }
+			switch {
+			case selected:
+				pointer = "› "
+				style = coral
+				placement = &questionPlacement{line: len(rows)}
+			case checked:
+				style = green
+			case recommended:
+				style = blue
+			case custom:
+				style = s.muted
+			}
 			if checked {
 				box = "[x] "
-				style = s.bold
-			}
-			if selected {
-				pointer = "› "
-				style = func(text string) string {
-					return s.paint(text, 1, ansi.AttrReverse)
-				}
-				placement = &questionPlacement{line: len(rows)}
 			}
 			if inner < 8 {
 				pointer = strings.TrimSuffix(pointer, " ")
-				box = "○ "
-				if checked {
-					box = "✓ "
-				}
+				box = strings.TrimSuffix(box, " ")
 			}
 			add(pointer+box, label, style)
 			if selected && custom && e.typing {
@@ -163,7 +200,7 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 			}
 		}
 		if q.Reason != "" {
-			add("  Why: ", q.Reason, s.muted)
+			add("  Why: ", q.Reason, blue)
 		}
 		for _, assumption := range q.Assumptions {
 			add("  Assumes: ", assumption, s.muted)

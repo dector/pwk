@@ -100,8 +100,8 @@ func (m model) chatBodyView() tea.View {
 		if !c.questions.review {
 			top -= room / 2
 		}
-		start = clamp(top, 0, max(0, len(lines)-room))
-		end = min(len(lines), start+room)
+		start = clamp(top, p.start, max(p.start, p.end-room))
+		end = min(p.end, start+room)
 		if p.cursor != nil && p.cursor.Y >= start && p.cursor.Y < end {
 			answerCursor = p.cursor
 			answerCursor.Y -= start
@@ -358,7 +358,7 @@ func (m model) chatStatusLine(s *screen, layout sidebarLayout) string {
 		line = s.accent(badge) + line
 	}
 	if c.hasAnswerableQuestions() && (c.questions == nil || !c.questions.focused) && !c.timeline && !c.composerListOpen() {
-		action := reviewGold(s, questionActionLabel)
+		action := questionColor(s, questionCoral, questionActionLabel)
 		switch {
 		case line == "":
 			line = action

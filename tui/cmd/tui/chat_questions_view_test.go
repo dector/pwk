@@ -44,6 +44,13 @@ func TestQuestionViewFlow(t *testing.T) {
 	if strings.Contains(v.Content, "Draft stays here") || v.Cursor != nil {
 		t.Fatal("focused question view still shows the draft editor")
 	}
+	c.updateQuestionKey(tea.KeyPressMsg{Code: 'l', Text: "l"})
+	v = assertView("When?", "Question 2/2")
+	if strings.Contains(v.Content, "Pick a topic") {
+		t.Fatal("picker shows both questions")
+	}
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyLeft})
+	assertView("› [x] A game", "Question 1/2")
 	c.questions.move(1)
 	c.questions.move(1)
 	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -53,7 +60,12 @@ func TestQuestionViewFlow(t *testing.T) {
 	}
 	c.questions.answers[0].insert("My own topic")
 	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl})
-	v = assertView("╭─ Review answers", "[Enter] Send answers", "- A game", "- Custom: My own topic", "- Skipped")
+	v = assertView("╭─ Review answers", "[Enter] Send answers", "- A game", "- Custom: My own topic")
+	if strings.Contains(v.Content, "When?") {
+		t.Fatal("review shows both questions")
+	}
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyRight})
+	assertView("When?", "- Skipped", "Question 2/2")
 	if strings.Contains(v.Content, batch.ID) || c.draft != "Draft stays here" {
 		t.Fatal("review exposed the internal batch ID or changed the draft")
 	}
