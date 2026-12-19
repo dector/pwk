@@ -39,13 +39,13 @@ func TestQuestionViewFlow(t *testing.T) {
 	if !c.focusQuestions() {
 		t.Fatal("could not focus questions")
 	}
-	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	v := assertView("› [x] ★ A game", "Question 1/2", "[Ctrl+Enter] Review", "[Space] Toggle")
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeySpace})
+	v := assertView("› [x] ★ A game", "Question 1/2", "[Enter] Next", "[Space] Toggle")
 	if strings.Contains(v.Content, "Draft stays here") || v.Cursor != nil {
 		t.Fatal("focused question view still shows the draft editor")
 	}
-	c.updateQuestionKey(tea.KeyPressMsg{Code: 'l', Text: "l"})
-	v = assertView("When?", "Question 2/2")
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	v = assertView("When?", "Question 2/2", "[Enter] Submit")
 	if strings.Contains(v.Content, "Pick a topic") {
 		t.Fatal("picker shows both questions")
 	}
@@ -53,13 +53,25 @@ func TestQuestionViewFlow(t *testing.T) {
 	assertView("› [x] ★ A game", "Question 1/2")
 	c.questions.move(1)
 	c.questions.move(1)
-	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeySpace})
 	v = assertView("Type your answer…", "[Enter] Done")
 	if v.Cursor == nil || !strings.Contains(strings.Split(v.Content, "\n")[v.Cursor.Y], "Type your answer…") {
 		t.Fatalf("cursor not placed on the custom answer: %+v", v.Cursor)
 	}
 	c.questions.answers[0].insert("My own topic")
 	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl})
+	assertView("My own topic", "[Enter] Done")
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter}) // Finish typing.
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter}) // Next question.
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter}) // Confirm submission.
+	assertView("Submit answers?", "y / n / e")
+	c.updateQuestionKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if strings.Contains(assertView("When?", "[Enter] Submit").Content, "y / n / e") {
+		t.Fatal("cancel did not dismiss the confirmation")
+	}
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	c.updateQuestionKey(tea.KeyPressMsg{Code: 'e', Text: "e"})
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyLeft})
 	v = assertView("╭─ Review answers", "[Enter] Send answers", "- A game", "- Custom: My own topic")
 	if strings.Contains(v.Content, "When?") {
 		t.Fatal("review shows both questions")
@@ -70,7 +82,14 @@ func TestQuestionViewFlow(t *testing.T) {
 		t.Fatal("review exposed the internal batch ID or changed the draft")
 	}
 	want := pwkapi.QuestionAnswerPrefix + batch.ID + "\n\n1. Pick a topic\n- A game 🎮\n- Custom: My own topic\n\n2. When?\n- Skipped"
-	if got := c.questions.answerText(); got != want {
+	c.conn = &pwkapi.ChatConn{}
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	c.updateQuestionKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	cmd := c.updateQuestionKey(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if cmd == nil || c.pending == nil || c.questions.confirmSubmit {
+		t.Fatal("confirm did not queue answers for immediate sending")
+	}
+	if got := c.pending.Content; got != want {
 		t.Fatalf("wire answer changed: %q, want %q", got, want)
 	}
 }

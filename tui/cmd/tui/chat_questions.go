@@ -30,7 +30,7 @@ type questionEditor struct {
 	answers               []questionAnswer
 	question, option      int
 	focused, typing       bool
-	review                bool
+	confirmSubmit, review bool
 	reviewLine, reviewLen int
 }
 
@@ -108,12 +108,26 @@ func (a *questionAnswer) edit(key tea.KeyPressMsg) {
 func (c *chatScreen) updateQuestionKey(key tea.KeyPressMsg) tea.Cmd {
 	e := c.questions
 	stroke := key.Keystroke()
-	if key.IsRepeat && (stroke == "enter" || stroke == "ctrl+enter" || stroke == "space" && !e.typing || stroke == "esc" || stroke == questionFocusKey) {
+	if stroke == "ctrl+enter" || key.IsRepeat && (e.confirmSubmit || stroke == "enter" || stroke == "space" && !e.typing || stroke == "esc" || stroke == questionFocusKey) {
+		return nil
+	}
+	if e.confirmSubmit {
+		switch stroke {
+		case "y":
+			if cmd := c.submitQuestionAnswers(e); cmd != nil {
+				e.confirmSubmit = false
+				return cmd
+			}
+		case "n", "esc":
+			e.confirmSubmit = false
+		case "e":
+			e.confirmSubmit, e.review, e.reviewLine = false, true, 0
+		}
 		return nil
 	}
 	if e.review {
 		switch stroke {
-		case "enter", "ctrl+enter":
+		case "enter":
 			return c.submitQuestionAnswers(e)
 		case "esc":
 			e.review = false
@@ -126,10 +140,6 @@ func (c *chatScreen) updateQuestionKey(key tea.KeyPressMsg) tea.Cmd {
 		case "up", "k":
 			e.reviewLine = max(0, e.reviewLine-1)
 		}
-		return nil
-	}
-	if stroke == "ctrl+enter" {
-		e.typing, e.review, e.reviewLine = false, true, 0
 		return nil
 	}
 	a := &e.answers[e.question]
@@ -153,7 +163,13 @@ func (c *chatScreen) updateQuestionKey(key tea.KeyPressMsg) tea.Cmd {
 		e.moveQuestion(-1)
 	case "right", "l":
 		e.moveQuestion(1)
-	case "enter", "space":
+	case "enter":
+		if e.question == len(e.answers)-1 {
+			e.confirmSubmit = true
+		} else {
+			e.moveQuestion(1)
+		}
+	case "space":
 		a.checked[e.option] = !a.checked[e.option]
 		e.typing = a.checked[e.option] && e.option == len(a.checked)-1
 	default:

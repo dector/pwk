@@ -200,6 +200,10 @@ func (m model) chatBodyView() tea.View {
 	if layout.perch {
 		view.Content = m.perchFantail(view.Content, composer, layout.width)
 	}
+	if p := c.transcript.question; answering && c.questions.confirmSubmit && p != nil && !fullPanel && !c.timeline && room > 0 {
+		top, bottom := max(0, p.start-start), min(end, p.end)-start
+		view.Content = renderQuestionSubmit(s, view.Content, mainWidth, top, bottom)
+	}
 	return m.finishChatView(s, view, cursor)
 }
 

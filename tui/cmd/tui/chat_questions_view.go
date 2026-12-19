@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dector/pwk/api"
 )
@@ -36,7 +37,42 @@ func questionAction(s *screen, key, label string) string {
 	return questionColor(s, questionCoral, "["+key+"]") + " " + label
 }
 
-const questionActionLabel = "[" + questionFocusLabel + "] Answer questions"
+const (
+	questionActionLabel = "[" + questionFocusLabel + "] Answer questions"
+	questionSubmitTitle = "Submit answers?"
+)
+
+func renderQuestionSubmit(s *screen, background string, mainWidth, top, bottom int) string {
+	width := min(mainWidth, len(questionSubmitTitle)+4)
+	height := bottom - top
+	boxed := width >= len(questionSubmitTitle)+4 && height >= 4
+	inner := width
+	if boxed {
+		inner -= 4
+	}
+	row := func(text string) string {
+		text = ansi.Truncate(text, inner, "…")
+		gap := inner - ansi.StringWidth(text)
+		text = strings.Repeat(" ", gap/2) + text + strings.Repeat(" ", gap-gap/2)
+		if boxed {
+			return s.accent("│") + " " + text + " " + s.accent("│")
+		}
+		return text
+	}
+	const keys = "y / n / e"
+	var rows []string
+	switch {
+	case boxed:
+		border := strings.Repeat("─", width-2)
+		rows = []string{s.accent("╭" + border + "╮"), row(questionSubmitTitle), row(keys), s.accent("╰" + border + "╯")}
+	case height >= 2:
+		rows = []string{row(questionSubmitTitle), row(keys)}
+	default:
+		rows = []string{row(keys)}
+	}
+	popup := lipgloss.NewLayer(strings.Join(rows, "\n")).X((mainWidth - width) / 2).Y(top + (height-len(rows))/2).Z(1)
+	return lipgloss.NewCompositor(lipgloss.NewLayer(background), popup).Render()
+}
 
 func (e *questionEditor) renderControls(s *screen, height int) {
 	action := func(key, label string) string { return questionAction(s, key, label) }
@@ -47,6 +83,9 @@ func (e *questionEditor) renderControls(s *screen, height int) {
 	}
 	var primary, secondary, title string
 	switch {
+	case e.confirmSubmit:
+		title = questionSubmitTitle
+		primary = action("y", "Send") + "  " + action("n", "Cancel") + "  " + action("e", "Edit")
 	case e.review:
 		title = "Review · " + position
 		primary = navigation + action("Enter", "Send answers (all)")
@@ -54,10 +93,13 @@ func (e *questionEditor) renderControls(s *screen, height int) {
 	case e.typing:
 		title = "Custom answer · " + position
 		primary = action("Enter", "Done")
-		secondary = action("Ctrl+Enter", "Review")
 	default:
 		title = position
-		primary = navigation + action("Ctrl+Enter", "Review")
+		next := "Next"
+		if e.question == len(e.answers)-1 {
+			next = "Submit"
+		}
+		primary = action("Enter", next) + "  " + strings.TrimSpace(navigation)
 		secondary = action("Space", "Toggle") + "  " + action("↑↓", "Move") + "  " + action("Esc", "Back")
 	}
 	if height >= 3 {
