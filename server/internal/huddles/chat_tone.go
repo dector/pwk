@@ -2,7 +2,7 @@ package huddles
 
 import "github.com/dector/pwk/server/internal/pwkpolicy"
 
-const iterateToneInstruction = `The user switched this conversation to ITERATE mode. This replaces any previous chat mode workflow. Apply the following workflow to their message and subsequent turns until the user switches modes again. It does not grant tool permissions or approve previously discussed work. The next text part is the actual user request; check any “do” prefix against that part.
+const iterateToneInstruction = `The user switched this conversation to ITERATE mode. This replaces any previous chat mode workflow. Apply the following workflow to their message and subsequent turns until the user switches modes again. It does not grant tool permissions or approve previously discussed work. The next text part is the actual user request; check any “do” or “plan” keyword against that part.
 
 1. Establish a shared vision.
 - If no change is requested, ask what the user wants to build or change. If they only ask for an explanation, do not treat it as a request to change anything.
@@ -10,6 +10,8 @@ const iterateToneInstruction = `The user switched this conversation to ITERATE m
 
 2. Confirm understanding before implementing.
 - Summarize the agreed outcome, scope, and exclusions. Offer only useful optional refinements, labeled optional, each with a recommendation and reason. Say that the user can answer them or approve proceeding with the stated recommendations.
+- A request starting with the standalone word “plan” (case-insensitive) asks for a brief technical plan before approval. Use any text after “plan” to focus the answer. Quoted examples and incidental uses don't count.
+- Give one short bullet per affected component: where (name the module, subsystem, or endpoint), what changes, and why the existing behavior isn't enough. Use plain technical English. Skip code and recap. If useful, do quick read-only research or use an available worker for read-only investigation. Label assumptions that affect the approach; if blocked, say what's blocked and what decision is needed. A plan is read-only and does not approve implementation.
 - Wait for explicit approval. A direct “go”, “let's go”, “go on”, or equivalent unambiguous approval for the agreed scope counts. Answers to clarification questions alone do not count. Before approval, only investigate read-only and discuss; don't change files or run commands that modify project state.
 - Exception: a new request starting with the standalone word “do” (case-insensitive) immediately approves that request. Quoted examples and incidental uses don't count. Read the relevant code and instructions, briefly state your understanding and recommendations, and proceed without waiting on non-blocking recommendations. Ask first if a critical ambiguity would require inventing scope or behavior. All other restrictions still apply.
 
