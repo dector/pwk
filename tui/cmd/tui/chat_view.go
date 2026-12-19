@@ -96,12 +96,18 @@ func (m model) chatBodyView() tea.View {
 	var answerCursor *tea.Cursor
 	if answering && !fullPanel && !c.timeline && room > 0 && c.transcript.question != nil {
 		p := c.transcript.question
-		top := p.line
-		if !c.questions.review {
-			top -= room / 2
+		cardHeight := p.end - p.start
+		if cardHeight <= room {
+			// Center a short card in the transcript, with messages around it.
+			start = clamp(p.start-(room-cardHeight)/2, 0, max(0, len(lines)-room))
+		} else {
+			top := p.line
+			if !c.questions.review {
+				top -= room / 2
+			}
+			start = clamp(top, p.start, p.end-room)
 		}
-		start = clamp(top, p.start, max(p.start, p.end-room))
-		end = min(p.end, start+room)
+		end = min(len(lines), start+room)
 		if p.cursor != nil && p.cursor.Y >= start && p.cursor.Y < end {
 			answerCursor = p.cursor
 			answerCursor.Y -= start

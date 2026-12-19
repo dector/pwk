@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	questionFocusKey   = "ctrl+alt+k"
-	questionFocusLabel = "Ctrl+Alt+K"
+	questionFocusKey   = "alt+up"
+	questionFocusLabel = "Alt+↑"
 )
 
 func (c *chatScreen) hasAnswerableQuestions() bool {
