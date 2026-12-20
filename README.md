@@ -50,7 +50,7 @@ Relative paths are resolved from the server process's working directory. With `r
 
 ### Presets and models
 
-- **Bare** is the out-of-box preset: the server's default model, reasoning off, no tools, and Mini mode (no instruction discovery).
+- **Bare** is the out-of-box preset: the server's default model, reasoning off, no optional tools, and Mini mode (no instruction discovery).
 - **Basic** selects Normal mode and medium reasoning, with `read`, `bash`, `edit`, `write`, `codemode`, `web_search`, and `web_fetch` configured. It uses Ruta's advertised default model when available, otherwise the server default. Web tools are only exposed to the model when Ruta advertises them for PWK's key.
 
 Press **Ctrl+P** in preview to switch presets without starting the huddle. Run `pwk +config` to create or fill in the user config (`~/.config/pwk/config.json` on a typical Linux setup). Set `default_preset` to `bare` or `basic`; `PWK_DEFAULT_PRESET` overrides it. The config also supports `timezone` and a list of `models`.

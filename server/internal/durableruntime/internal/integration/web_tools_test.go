@@ -72,9 +72,9 @@ func TestMoeRutaWebTools(t *testing.T) {
 				names = append(names, tool.Function.Name)
 			}
 			slices.Sort(names)
-			var want []string
+			want := []string{"ask_user"}
 			if turn.Load() == 3 {
-				want = []string{"web_fetch", "web_search"}
+				want = append(want, "web_fetch", "web_search")
 			}
 			if !slices.Equal(names, want) {
 				t.Errorf("turn %d advertises %v, want %v", turn.Load(), names, want)

@@ -119,7 +119,7 @@ return file.split("\n")[0];`
 					reject("expected codemode with a code parameter, got tools %v", names)
 					return
 				}
-				want := slices.Clone(selected)
+				want := append([]string{"ask_user"}, selected...)
 				slices.Sort(want)
 				slices.Sort(names)
 				if !slices.Equal(names, want) {
@@ -146,8 +146,8 @@ return file.split("\n")[0];`
 					return
 				}
 			case 3:
-				if discovery || len(request.Tools) != 0 {
-					reject("expected no tools after disabling them, got %+v", request.Tools)
+				if discovery || len(request.Tools) != 1 || request.Tools[0].Function.Name != "ask_user" {
+					reject("expected only ask_user after disabling optional tools, got %+v", request.Tools)
 					return
 				}
 			default:
@@ -238,7 +238,7 @@ return file.split("\n")[0];`
 				t.Fatalf("disable read and Codemode after start: %v", err)
 			}
 			if _, err := worker.SubmitInput(ctx, huddle, next, durable.InputDraft{
-				RequestID: "no-tools-turn", Content: "Reply without tools.", WhenBusy: durable.RejectWhenBusy,
+				RequestID: "no-optional-tools-turn", Content: "Reply without tools.", WhenBusy: durable.RejectWhenBusy,
 			}); err != nil {
 				t.Fatal(err)
 			}

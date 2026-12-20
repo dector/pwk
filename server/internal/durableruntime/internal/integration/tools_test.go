@@ -94,7 +94,7 @@ func TestMoeBasicTools(t *testing.T) {
 				names = append(names, tool.Function.Name)
 			}
 			slices.Sort(names)
-			if request.Model != "sol" || !request.Stream || !slices.Equal(names, []string{"bash", "edit", "read", "write"}) {
+			if request.Model != "sol" || !request.Stream || !slices.Equal(names, []string{"ask_user", "bash", "edit", "read", "write"}) {
 				reject("expected streaming Basic tools on sol, got model=%q stream=%t tools=%v", request.Model, request.Stream, names)
 				return
 			}

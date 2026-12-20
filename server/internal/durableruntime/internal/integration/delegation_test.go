@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,10 +62,15 @@ func testMoeWorkerDelegation(t *testing.T, bundle string, abort bool) {
 				http.Error(w, "invalid fixture request", http.StatusBadRequest)
 				return
 			}
+			var names []string
+			for _, tool := range request.Tools {
+				names = append(names, tool.Function.Name)
+			}
+			slices.Sort(names)
 			var delta string
 			var reason string
 			switch n := posts.Add(1); {
-			case n == 1 && len(request.Tools) == 1 && request.Tools[0].Function.Name == "worker":
+			case n == 1 && slices.Equal(names, []string{"ask_user", "worker"}):
 				args, _ := json.Marshal(map[string]string{"prompt": "  " + prompt + "  "})
 				delta = fmt.Sprintf(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_worker","type":"function","function":{"name":"worker","arguments":%q}}]}`, args)
 				reason = "tool_calls"
