@@ -108,7 +108,7 @@ func (a *questionAnswer) edit(key tea.KeyPressMsg) {
 func (c *chatScreen) updateQuestionKey(key tea.KeyPressMsg) tea.Cmd {
 	e := c.questions
 	stroke := key.Keystroke()
-	if stroke == "ctrl+enter" || key.IsRepeat && (e.confirmSubmit || stroke == "enter" || stroke == "space" && !e.typing || stroke == "esc" || stroke == questionFocusKey) {
+	if key.IsRepeat && (e.confirmSubmit || stroke == "enter" || stroke == "ctrl+enter" || stroke == "space" && !e.typing || stroke == "esc" || stroke == questionFocusKey) {
 		return nil
 	}
 	if e.confirmSubmit {
@@ -147,6 +147,8 @@ func (c *chatScreen) updateQuestionKey(key tea.KeyPressMsg) tea.Cmd {
 		switch stroke {
 		case "enter", "esc":
 			e.typing = false
+		case "ctrl+enter":
+			return nil
 		default:
 			a.edit(key)
 		}
@@ -164,10 +166,11 @@ func (c *chatScreen) updateQuestionKey(key tea.KeyPressMsg) tea.Cmd {
 	case "right", "l":
 		e.moveQuestion(1)
 	case "enter":
+		a.checked[e.option] = true
+		e.typing = e.option == len(a.checked)-1 && strings.TrimSpace(a.custom) == ""
+	case "ctrl+enter":
 		if e.question == len(e.answers)-1 {
 			e.confirmSubmit = true
-		} else {
-			e.moveQuestion(1)
 		}
 	case "space":
 		a.checked[e.option] = !a.checked[e.option]

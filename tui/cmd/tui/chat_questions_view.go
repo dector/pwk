@@ -95,11 +95,13 @@ func (e *questionEditor) renderControls(s *screen, height int) {
 		primary = action("Enter", "Done")
 	default:
 		title = position
-		next := "Next"
+		primary = action("Enter", "Select")
 		if e.question == len(e.answers)-1 {
-			next = "Submit"
+			primary += "  " + action("Ctrl+Enter", "Submit")
 		}
-		primary = action("Enter", next) + "  " + strings.TrimSpace(navigation)
+		if navigation != "" {
+			primary += "  " + strings.TrimSpace(navigation)
+		}
 		secondary = action("Space", "Toggle") + "  " + action("↑↓", "Move") + "  " + action("Esc", "Back")
 	}
 	if height >= 3 {
