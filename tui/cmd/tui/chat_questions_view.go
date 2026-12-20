@@ -245,7 +245,7 @@ func (c *chatScreen) questionRows(s *screen, batch *pwkapi.QuestionBatch, width 
 				return style(prefix + line)
 			})
 			if recommended && reason != "" {
-				add(strings.Repeat(" ", ansi.StringWidth(prefix)), reason, s.metadataValue)
+				add(strings.Repeat(" ", ansi.StringWidth(pointer)), reason, s.metadataValue)
 				reason = ""
 			}
 			if selected && custom && e.typing {
