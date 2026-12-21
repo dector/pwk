@@ -29,8 +29,7 @@ func startupView(w *gui.Window) gui.View {
 
 func openLinkServer(ctx gui.EventCtx) {
 	ctx.Consume()
-	// The reference shows sample values. Keep them editable and local to this screen.
-	draft := linkServerDraft{url: "https://pwk-core-01.internal:8443", alias: "core-01"}
+	draft := linkServerDraft{}
 	ctx.Window.SetView(draft.view)
 }
 
