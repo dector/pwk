@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 
+	"pwk/ui/internal/graphitezen"
+
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
 )
@@ -39,6 +41,6 @@ func main() {
 		},
 	}
 	w := gui.NewWindow(cfg)
-	w.SetTheme(warmAmberTheme())
+	w.SetTheme(graphitezen.Theme())
 	backend.Run(w)
 }

@@ -12,19 +12,10 @@ import (
 var onboardingFonts embed.FS
 
 const (
-	instrumentSans = "Instrument Sans"
-	// go-glyph groups weights 400 and 500 together; the bundled 500 faces
-	// have their own family names so both weights can be selected explicitly.
-	instrumentMedium = "PWK Instrument Label"
-	redHatMono       = "Red Hat Mono"
-	redHatMonoMedium = "PWK Mono Label"
-	redHatText       = "Red Hat Text"
-	// The six-icon Material Symbols subset uses an alias without a weight suffix.
-	materialSymbols = "PWK Material Symbols"
-
+	// The app registers the bundled faces, including separate 500-weight
+	// family aliases and the Material Symbols subset used by Graphite Zen.
 	iconAddLink  = "\ue178"
 	iconDNS      = "\ue875"
-	iconHub      = "\ue9f4"
 	iconLabel    = "\ue893"
 	iconLink     = "\ue250"
 	iconSettings = "\ue8b8"
