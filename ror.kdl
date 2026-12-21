@@ -21,6 +21,15 @@ task webui {
     cmd "cd webui && ror dev"
 }
 
+task ui:web {
+    description "Watch and rebuild the Go-Gui WebAssembly app with Gust and serve it on the tailnet"
+    cmd #"""
+        cd ui && exec gust \
+            --e.before 'sh web/build.sh' \
+            -e 'cd ../dist/ui && exec serv -T --mode file --dir-resolve index-only'
+    """#
+}
+
 task build {
     description "Build the terminal UI to bin/pwk"
     cmd "cd tui && mkdir -p ../bin && go build -o ../bin/pwk ./cmd/tui"
