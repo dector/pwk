@@ -4,12 +4,39 @@ package main
 
 import (
 	"context"
+	"errors"
+	"log"
+	"strings"
 
 	"github.com/go-gui-org/go-gui/gui"
 )
 
-func startupView(w *gui.Window) gui.View {
+type desktopApp struct {
+	store   *linkedServerStore
+	servers []linkedServer
+}
+
+func (app *desktopApp) startupView(w *gui.Window) gui.View {
 	t := w.Theme()
+	heading, message := "Welcome to pwk", "You don't have any linked servers yet"
+	link := app.openLinkServer
+	if app.store == nil {
+		message = "Couldn't open the desktop database. Check the application log and restart PWK."
+		link = nil
+	} else if len(app.servers) > 0 {
+		heading, message = "Linked servers", ""
+	}
+	var details []gui.View
+	if message != "" {
+		details = append(details, onboardingCopy(w, message, 14, 21, 448, gui.TextAlignCenter))
+	}
+	for _, server := range app.servers {
+		label := server.baseURL
+		if server.alias != "" {
+			label = server.alias + " · " + label
+		}
+		details = append(details, onboardingCopy(w, label, 14, 21, 576, gui.TextAlignCenter))
+	}
 	return onboardingPage(t, "welcome", false, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, MaxWidth: 768, HAlign: gui.HAlignCenter,
 		Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(16),
@@ -18,42 +45,60 @@ func startupView(w *gui.Window) gui.View {
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFit, HAlign: gui.HAlignCenter,
 				Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(8),
-				Content: []gui.View{
-					onboardingHeading(w, "Welcome to pwk", gui.TextAlignCenter),
-					onboardingCopy(w, "You don't have any linked servers yet", 14, 21, 448, gui.TextAlignCenter),
-				},
+				Content: append([]gui.View{onboardingHeading(w, heading, gui.TextAlignCenter)}, details...),
 			}),
 			gui.Row(gui.ContainerCfg{
 				Sizing: gui.FitFit, Padding: gui.NewPadding(4, 0, 0, 0), SizeBorder: gui.NoBorder,
-				Content: []gui.View{onboardingLinkButton(t, "open-link-server", "Link Server", 42, openLinkServer)},
+				Content: []gui.View{onboardingLinkButton(t, "open-link-server", "Link Server", 42, link)},
 			}),
 		},
 	}))
 }
 
-func openLinkServer(ctx gui.EventCtx) {
+func (app *desktopApp) openLinkServer(ctx gui.EventCtx) {
 	ctx.Consume()
-	draft := linkServerDraft{}
+	draft := linkServerDraft{app: app}
 	ctx.Window.SetView(draft.view)
 }
 
 type linkServerDraft struct {
-	url, alias string
-	verified   bool
-	cancelPing context.CancelFunc
+	app         *desktopApp
+	url, alias  string
+	verifiedURL string
+	cancelPing  context.CancelFunc
+	saveError   string
+}
+
+func (draft *linkServerDraft) save(ctx gui.EventCtx) {
+	ctx.Consume()
+	if draft.verifiedURL == "" {
+		return
+	}
+	server, err := draft.app.store.add(draft.verifiedURL, strings.TrimSpace(draft.alias))
+	if err != nil {
+		if errors.Is(err, errServerAlreadyLinked) {
+			draft.saveError = "This server is already linked."
+		} else {
+			log.Printf("save linked server: %v", err)
+			draft.saveError = "Couldn't save this server to the desktop database."
+		}
+		ctx.Window.InvalidateLayout()
+		return
+	}
+	draft.app.servers = append(draft.app.servers, server)
+	ctx.Window.SetView(draft.app.startupView)
 }
 
 func (draft *linkServerDraft) view(w *gui.Window) gui.View {
 	t := w.Theme()
 	copyWidth := 65 * w.TextWidth("0", onboardingStyle(instrumentSans, 14, t.Cfg.ColorTextSecondary))
-	return onboardingPage(t, "link-server", true, gui.Column(gui.ContainerCfg{
+	return onboardingPage(t, "link-server", len(draft.app.servers) == 0, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, MaxWidth: 672,
 		Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(24),
 		Content: []gui.View{
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(8),
 				Content: []gui.View{
-					onboardingStatus(t, "First launch · PWK server required", t.ColorAccent),
 					onboardingHeading(w, "Link your PWK servers", gui.TextAlignLeft),
 					onboardingCopy(w, "pwk connects exclusively to PWK servers to run Huddles, stream tool calls, and sync workspace state. Link one or more PWK servers to begin.", 14, 21, copyWidth, gui.TextAlignLeft),
 				},
@@ -66,7 +111,7 @@ func (draft *linkServerDraft) view(w *gui.Window) gui.View {
 func (draft *linkServerDraft) card(w *gui.Window) gui.View {
 	t := w.Theme()
 	width, _ := w.WindowSize()
-	url := onboardingField(t, "server-url", "PWK Server URL", iconLink, redHatMono, draft.url, "https://pwk.your-domain.dev:8443", gui.KeyboardURL, 0, draft.verified, draft.editURL)
+	url := onboardingField(t, "server-url", "PWK Server URL", iconLink, redHatMono, draft.url, "https://pwk.your-domain.dev:8443", gui.KeyboardURL, 0, draft.verifiedURL != "", draft.editURL)
 	var aliasWidth float32
 	if width >= 768 {
 		// The reference uses three equal columns and two gaps; the URL spans two.
@@ -83,6 +128,14 @@ func (draft *linkServerDraft) card(w *gui.Window) gui.View {
 	if aliasWidth != 0 {
 		fields = gui.Row(fieldLayout)
 	}
+	var submit func(gui.EventCtx)
+	if draft.verifiedURL != "" {
+		submit = draft.save
+	}
+	form := []gui.View{fields, linkServerCardActions(t, submit)}
+	if draft.saveError != "" {
+		form = append(form, onboardingCopyStyled(w, draft.saveError, onboardingStyle(instrumentSans, 13, t.Cfg.ColorWarning), 19, 0))
+	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, Padding: gui.PadAll(24), SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(24),
 		Color: t.ColorPanel, Radius: gui.RadiusPx(20),
@@ -90,7 +143,7 @@ func (draft *linkServerDraft) card(w *gui.Window) gui.View {
 			linkServerCardHeader(w),
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(16),
-				Content: []gui.View{fields, linkServerCardActions(t)},
+				Content: form,
 			}),
 		},
 	})
@@ -107,7 +160,7 @@ func linkServerCardHeader(w *gui.Window) gui.View {
 				Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing,
 				Content: []gui.View{
 					onboardingCopyStyled(w, "Connect a PWK server", onboardingStyle(redHatText, 15, t.Cfg.TextStyleDef.Color), 20, 0),
-					onboardingCopy(w, "Enter your PWK endpoint and pairing token, or link from the PWK CLI.", 13, 19, 0, gui.TextAlignLeft),
+					onboardingCopy(w, "Enter your PWK server URL and an optional alias.", 13, 19, 0, gui.TextAlignLeft),
 				},
 			}),
 			gui.Row(gui.ContainerCfg{
@@ -163,7 +216,7 @@ func onboardingField(t gui.Theme, id, label, icon, family, value, placeholder st
 	})
 }
 
-func linkServerCardActions(t gui.Theme) gui.View {
+func linkServerCardActions(t gui.Theme, submit func(gui.EventCtx)) gui.View {
 	return gui.Wrap(gui.ContainerCfg{
 		Sizing: gui.FillFit, HAlign: gui.HAlignEnd, VAlign: gui.VAlignMiddle,
 		Padding: gui.NewPadding(4, 0, 0, 0), SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(8),
@@ -175,7 +228,7 @@ func linkServerCardActions(t gui.Theme) gui.View {
 				Color: t.ColorInterior, Padding: gui.NewPadding(0, 16, 0, 16),
 				Content: []gui.View{onboardingText("Verify", onboardingStyle(instrumentSans, 13, t.Cfg.TextStyleDef.Color))},
 			}),
-			onboardingLinkButton(t, "submit-link-server", "Link PWK server", 36, nil),
+			onboardingLinkButton(t, "submit-link-server", "Link PWK server", 36, submit),
 		},
 	})
 }

@@ -34,12 +34,13 @@ func (draft *linkServerDraft) editURL(text string, event gui.EventCtx) {
 		draft.cancelPing = nil
 	}
 	w := event.Window
-	if draft.verified {
-		draft.verified = false
+	if draft.verifiedURL != "" || draft.saveError != "" {
+		draft.verifiedURL = ""
+		draft.saveError = ""
 		w.InvalidateLayout()
 	}
-	endpoint := linkServerPingURL(text)
-	if endpoint == "" {
+	baseURL := linkServerBaseURL(text)
+	if baseURL == "" {
 		return
 	}
 
@@ -53,20 +54,20 @@ func (draft *linkServerDraft) editURL(text string, event gui.EventCtx) {
 			return
 		case <-timer.C:
 		}
-		if !pingLinkServer(ctx, endpoint) {
+		if !pingLinkServer(ctx, baseURL+"/api/v3/ping") {
 			return
 		}
 		w.QueueCommand(func(w *gui.Window) {
 			// An edit can cancel this result even after the response arrived.
 			if ctx.Err() == nil {
-				draft.verified = true
+				draft.verifiedURL = baseURL
 				w.InvalidateLayout()
 			}
 		})
 	}()
 }
 
-func linkServerPingURL(text string) string {
+func linkServerBaseURL(text string) string {
 	text = strings.TrimSpace(text)
 	if strings.ContainsAny(text, "?#") {
 		return ""
@@ -86,7 +87,10 @@ func linkServerPingURL(text string) string {
 			return ""
 		}
 	}
-	u.Path = "/api/v3/ping"
+	if !strings.HasPrefix(u.Host, "[") {
+		u.Host = strings.ToLower(u.Host)
+	}
+	u.Path = ""
 	return u.String()
 }
 
