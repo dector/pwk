@@ -26,6 +26,15 @@ func main() {
 		Height:      600,
 		Decorations: gui.DecorationNone,
 		OnInit: func(w *gui.Window) {
+			if err := w.RegisterCommand(gui.Command{
+				ID:       "quit",
+				Label:    "Quit",
+				Shortcut: gui.Shortcut{Key: gui.KeyQ, Modifiers: gui.ModCtrl},
+				Global:   true,
+				Execute:  func(_ *gui.Event, w *gui.Window) { w.Close() },
+			}); err != nil {
+				log.Printf("register quit shortcut: %v", err)
+			}
 			w.SetView(app.startupView)
 		},
 	}
