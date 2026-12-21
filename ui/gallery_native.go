@@ -14,6 +14,7 @@ import (
 // the server store, open files, send messages, or execute the sample commands.
 type galleryPreview struct {
 	returnView             func(*gui.Window) gui.View
+	page                   string
 	url, alias, message    string
 	section, effort        string
 	buttonResult           string
@@ -23,18 +24,13 @@ type galleryPreview struct {
 
 func newGallery(returnView func(*gui.Window) gui.View) *galleryPreview {
 	return &galleryPreview{
-		returnView: returnView, url: "https://pwk-core-01.example:8443", alias: "core-01",
+		returnView: returnView, page: "all", url: "https://pwk-core-01.example:8443", alias: "core-01",
 		section: "Inbox", effort: "HIGH", buttonResult: "Try a button to preview its state.",
 		attached: true,
 	}
 }
 
-func (g *galleryPreview) view(w *gui.Window) gui.View {
-	width, _ := w.WindowSize()
-	const maxWidth = 1280
-	// The vertical scrollbar uses the page gutter.
-	inner := min(float32(width)-2*zen.SpaceXL, maxWidth)
-	wide := inner >= 710
+func (g *galleryPreview) overview(w *gui.Window, inner float32) gui.View {
 	intro := galleryColumn(zen.SpaceXS,
 		zen.Text(zen.Name, zen.HeadlineLG, zen.OnSurface),
 		zen.Paragraph(w, "Design system and components. Try the controls without changing your workspace.", zen.BodyMD, zen.OnSurfaceVariant, 0, gui.TextAlignLeft),
@@ -42,33 +38,20 @@ func (g *galleryPreview) view(w *gui.Window) gui.View {
 	if inner >= 960 {
 		intro = galleryRow(intro, zen.Pill("Graphite Neutral · Zen Nature", zen.Neutral, false), zen.Pill("Borderless · M3 Tonal", zen.Neutral, false))
 	}
-	colors := galleryPair(wide, (inner-zen.SpaceLG)*0.58, surfaceLadder(w, inner), colorRoles(w))
+	paletteWide := inner >= 550
+	surfaceWidth := inner
+	if paletteWide {
+		surfaceWidth = (inner - zen.SpaceLG) * 0.55
+	}
+	colors := galleryPair(paletteWide, surfaceWidth, surfaceLadder(w, surfaceWidth), colorRoles(w))
 	controlWidth := inner
-	if wide {
+	controlsWide := inner >= 710
+	if controlsWide {
 		controlWidth = (inner - zen.SpaceLG) / 2
 	}
-	controls := galleryPair(wide, controlWidth, g.controls(w), g.typographyAndInputs(w, controlWidth))
+	controls := galleryPair(controlsWide, controlWidth, g.controls(w), g.typographyAndInputs(w, controlWidth))
 	workspace := galleryPair(inner >= 1060, (inner-zen.SpaceLG)/3, galleryQueue(w), g.execution(w, inner >= 650))
-	brand := "Gallery"
-	if width >= 480 {
-		brand = "Design System & Components"
-	}
-	back := zen.Button(zen.ButtonCfg{
-		ID: "gallery-back", Label: "Back", Height: 36,
-		Icon: zen.Glyph{Text: gui.IconArrowLeft, Family: gui.IconFontName, Size: 14},
-		OnClick: func(ctx gui.EventCtx) {
-			ctx.Consume()
-			ctx.Window.ClearFocus()
-			ctx.Window.SetView(g.returnView)
-		},
-	})
-	return desktopPage(desktopPageCfg{
-		id: "gallery", badges: []gui.View{zen.Pill(brand, zen.Neutral, false)}, actions: []gui.View{back},
-		verticalAlign: gui.VAlignTop,
-	}, gui.Column(gui.ContainerCfg{
-		Sizing: gui.FillFit, MaxWidth: inner, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-		Spacing: gui.SpacingPx(zen.SpaceLG), Content: []gui.View{intro, colors, controls, workspace},
-	}))
+	return galleryColumn(zen.SpaceLG, intro, colors, controls, workspace)
 }
 
 func galleryColumn(gap float32, content ...gui.View) gui.View {
@@ -184,6 +167,14 @@ func colorRoles(w *gui.Window) gui.View {
 }
 
 func (g *galleryPreview) controls(w *gui.Window) gui.View {
+	return gallerySection(w, "controls", galleryTitle(w, "Buttons, Controls & Status Pills"),
+		g.buttons(w), galleryWrap(g.switcher(), g.modelPicker(w, "effort"), zen.Pill("trunk", zen.Neutral, false)),
+		galleryColumn(zen.SpaceSM, galleryMono("STATUS PILLS & CONTEXT METER", zen.OnSurfaceVariant),
+			galleryWrap(append(statusPills(), zen.ContextMeter(18_400, 50_000))...)),
+	)
+}
+
+func (g *galleryPreview) buttons(w *gui.Window) gui.View {
 	buttonPreview := func(message string) func(gui.EventCtx) {
 		return func(ctx gui.EventCtx) {
 			ctx.Consume()
@@ -191,23 +182,25 @@ func (g *galleryPreview) controls(w *gui.Window) gui.View {
 			ctx.Window.InvalidateLayout()
 		}
 	}
-	return gallerySection(w, "controls", galleryTitle(w, "Buttons, Controls & Status Pills"),
-		galleryWrap(
-			zen.Button(zen.ButtonCfg{ID: "primary", Label: "APPROVE & RUN ↗", Kind: zen.PrimaryButton, OnClick: buttonPreview("Primary action selected.")}),
-			zen.Button(zen.ButtonCfg{ID: "quiet", Label: "DECLINE", Kind: zen.QuietButton, OnClick: buttonPreview("Quiet action selected.")}),
-			zen.Button(zen.ButtonCfg{ID: "secondary", Label: "SECONDARY", OnClick: buttonPreview("Secondary action selected.")}),
-			zen.Button(zen.ButtonCfg{ID: "icon", Label: "Workspace settings preview", Icon: zen.Glyph{Text: iconSettings}, IconOnly: true, OnClick: buttonPreview("Icon button selected.")}),
-		),
-		galleryCopy(w, g.buttonResult),
-		galleryWrap(zen.Switcher(gui.SegmentedControlCfg{
-			ID: "switch", Items: []string{"Hierarchy", "Inbox"}, Value: g.section,
-			A11YCfg:  gui.A11YCfg{A11YLabel: "Workspace view"},
-			OnSelect: func(value string, ctx gui.EventCtx) { g.section = value; ctx.Window.InvalidateLayout() },
-		}), g.modelPicker(w, "effort"), zen.Pill("trunk", zen.Neutral, false)),
-		galleryColumn(zen.SpaceSM, galleryMono("STATUS PILLS & CONTEXT METER", zen.OnSurfaceVariant),
-			galleryWrap(zen.Pill("WORKING", zen.Positive, true), zen.Pill("APPROVAL", zen.Caution, false),
-				galleryMono("BLOCKED", zen.Warning), zen.Pill("@rateLimit.ts", zen.Neutral, false), zen.ContextMeter(18_400, 50_000))),
-	)
+	return galleryColumn(zen.SpaceMD, galleryWrap(
+		zen.Button(zen.ButtonCfg{ID: "primary", Label: "APPROVE & RUN ↗", Kind: zen.PrimaryButton, OnClick: buttonPreview("Primary action selected.")}),
+		zen.Button(zen.ButtonCfg{ID: "quiet", Label: "DECLINE", Kind: zen.QuietButton, OnClick: buttonPreview("Quiet action selected.")}),
+		zen.Button(zen.ButtonCfg{ID: "secondary", Label: "SECONDARY", OnClick: buttonPreview("Secondary action selected.")}),
+		zen.Button(zen.ButtonCfg{ID: "icon", Label: "Workspace settings preview", Icon: zen.Glyph{Text: iconSettings}, IconOnly: true, OnClick: buttonPreview("Icon button selected.")}),
+	), galleryCopy(w, g.buttonResult))
+}
+
+func (g *galleryPreview) switcher() gui.View {
+	return zen.Switcher(gui.SegmentedControlCfg{
+		ID: "switch", Items: []string{"Hierarchy", "Inbox"}, Value: g.section,
+		A11YCfg:  gui.A11YCfg{A11YLabel: "Workspace view"},
+		OnSelect: func(value string, ctx gui.EventCtx) { g.section = value; ctx.Window.InvalidateLayout() },
+	})
+}
+
+func statusPills() []gui.View {
+	return []gui.View{zen.Pill("WORKING", zen.Positive, true), zen.Pill("APPROVAL", zen.Caution, false),
+		galleryMono("BLOCKED", zen.Warning), zen.Pill("@rateLimit.ts", zen.Neutral, false)}
 }
 
 func (g *galleryPreview) modelPicker(w *gui.Window, id string) gui.View {
@@ -225,12 +218,24 @@ func (g *galleryPreview) modelPicker(w *gui.Window, id string) gui.View {
 }
 
 func (g *galleryPreview) typographyAndInputs(w *gui.Window, width float32) gui.View {
+	return gallerySection(w, "typography", galleryTitle(w, "Typography, Zen Motifs & Inputs"),
+		typography(w, width), motifs(w, width), g.fields(width))
+}
+
+func typography(w *gui.Window, width float32) gui.View {
 	fonts := []gui.View{
 		galleryColumn(zen.SpaceXS, zen.Paragraph(w, "Red Hat Text", zen.HeadlineMD, zen.OnSurface, 0, gui.TextAlignLeft), zen.Paragraph(w, "Headings · 600", zen.MonoXS, zen.OnSurfaceVariant, 0, gui.TextAlignLeft)),
 		galleryColumn(zen.SpaceXS, zen.Paragraph(w, "Instrument Sans", zen.BodyMD, zen.OnSurface, 0, gui.TextAlignLeft), zen.Paragraph(w, "Body · 400 / 500", zen.MonoXS, zen.OnSurfaceVariant, 0, gui.TextAlignLeft)),
 		galleryColumn(zen.SpaceXS, galleryMono("Red Hat Mono", zen.OnSurface), zen.Paragraph(w, "Telemetry · 400 / 500", zen.MonoXS, zen.OnSurfaceVariant, 0, gui.TextAlignLeft)),
 	}
-	var typeSamples, motifs gui.View
+	samples := galleryColumn(zen.SpaceSM, fonts...)
+	if width >= 360 {
+		samples = galleryRow(fonts...)
+	}
+	return specimen(zen.SurfaceContainer, samples)
+}
+
+func motifs(w *gui.Window, width float32) gui.View {
 	enso := specimen(zen.SurfaceContainer, galleryWrap(zen.Tile(24, zen.Enso(16, zen.OnPrimaryContainer)), galleryMono("Ensō Reticle", zen.OnSurfaceVariant)))
 	motif := func(text string) gui.View {
 		return gui.Column(gui.ContainerCfg{Sizing: gui.FillFit, MinHeight: 48, Padding: gui.PadAll(zen.SpaceMD), VAlign: gui.VAlignMiddle,
@@ -239,17 +244,18 @@ func (g *galleryPreview) typographyAndInputs(w *gui.Window, width float32) gui.V
 	brackets := zen.WithBrackets(gui.FillFit, zen.SecondaryContainer, motif("Corner Brackets"))
 	contours := zen.ContourSurface(gui.FillFit, zen.SurfaceContainer, motif("Contour Waves"))
 	if width >= 360 {
-		typeSamples, motifs = galleryRow(fonts...), galleryRow(enso, brackets, contours)
-	} else {
-		typeSamples, motifs = galleryColumn(zen.SpaceSM, fonts...), galleryColumn(zen.SpaceSM, enso, brackets, contours)
+		return galleryRow(enso, brackets, contours)
 	}
+	return galleryColumn(zen.SpaceSM, enso, brackets, contours)
+}
+
+func (g *galleryPreview) fields(width float32) gui.View {
 	url := zen.Field(zen.FieldCfg{ID: "url", Label: "PWK Server URL", Value: g.url, Mono: true, Keyboard: gui.KeyboardURL,
 		Prefix: zen.Glyph{Text: iconLink}.View(zen.Outline), OnChange: func(text string, _ gui.EventCtx) { g.url = text }})
 	alias := zen.Field(zen.FieldCfg{ID: "alias", Label: "Alias", Value: g.alias, Prefix: zen.Glyph{Text: iconLabel}.View(zen.Outline),
 		OnChange: func(text string, _ gui.EventCtx) { g.alias = text }})
-	fields := galleryColumn(zen.SpaceMD, url, alias)
 	if width >= 360 {
-		fields = galleryRow(url, alias)
+		return galleryRow(url, alias)
 	}
-	return gallerySection(w, "typography", galleryTitle(w, "Typography, Zen Motifs & Inputs"), specimen(zen.SurfaceContainer, typeSamples), motifs, fields)
+	return galleryColumn(zen.SpaceMD, url, alias)
 }

@@ -69,8 +69,16 @@ type desktopPageCfg struct {
 }
 
 func desktopPage(cfg desktopPageCfg, content gui.View) gui.View {
-	brand := append([]gui.View{zen.Enso(20, zen.Primary), zen.Text("PWK", zen.MonoXS, zen.OnSurface)}, cfg.badges...)
-	actions := append(append([]gui.View(nil), cfg.actions...), windowCloseButton())
+	return desktopFrame(cfg.badges, cfg.actions, gui.Column(gui.ContainerCfg{
+		ID: cfg.id, Sizing: gui.FillFill, HAlign: gui.HAlignCenter, VAlign: cfg.verticalAlign,
+		Padding: gui.NewPadding(zen.SpaceXL, zen.SpaceXL, zen.Section, zen.SpaceXL), SizeBorder: gui.NoBorder,
+		Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Content: []gui.View{content},
+	}))
+}
+
+func desktopFrame(badges, actions []gui.View, body gui.View) gui.View {
+	brand := append([]gui.View{zen.Enso(20, zen.Primary), zen.Text("PWK", zen.MonoXS, zen.OnSurface)}, badges...)
+	actions = append(append([]gui.View(nil), actions...), windowCloseButton())
 	page := gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFill, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing,
 		Content: []gui.View{
@@ -89,11 +97,7 @@ func desktopPage(cfg desktopPageCfg, content gui.View) gui.View {
 					}),
 				},
 			}),
-			gui.Column(gui.ContainerCfg{
-				ID: cfg.id, Sizing: gui.FillFill, HAlign: gui.HAlignCenter, VAlign: cfg.verticalAlign,
-				Padding: gui.NewPadding(zen.SpaceXL, zen.SpaceXL, zen.Section, zen.SpaceXL), SizeBorder: gui.NoBorder,
-				Scrollable: true, ScrollMode: gui.ScrollVerticalOnly, Content: []gui.View{content},
-			}),
+			body,
 		},
 	})
 	return withWindowResizeGrip(zen.WithContours(page))

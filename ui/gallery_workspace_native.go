@@ -27,16 +27,20 @@ func galleryQueue(w *gui.Window) gui.View {
 }
 
 func (g *galleryPreview) execution(w *gui.Window, columns bool) gui.View {
-	toolCall := specimen(zen.SurfaceLowest,
-		galleryWrap(galleryMono("02  run_tests", zen.OnSurface), galleryMono("EXIT 0 · 1.28S", zen.Success)),
-		zen.Paragraph(w, "$ vitest run rateLimit.test.ts\n✓ 8 tests passed", zen.MonoXS, zen.OnSurfaceVariant, 0, gui.TextAlignLeft),
-	)
+	toolCall := galleryToolCall(w)
 	approval := g.approvalCard(w)
 	cards := galleryColumn(zen.SpaceMD, toolCall, approval)
 	if columns {
 		cards = galleryRow(toolCall, approval)
 	}
 	return gallerySection(w, "execution", galleryHeading(w, "Execution, Approval & Composer", "Sample data and local interactions only."), cards, g.composer(w))
+}
+
+func galleryToolCall(w *gui.Window) gui.View {
+	return specimen(zen.SurfaceLowest,
+		galleryWrap(galleryMono("02  run_tests", zen.OnSurface), galleryMono("EXIT 0 · 1.28S", zen.Success)),
+		zen.Paragraph(w, "$ vitest run rateLimit.test.ts\n✓ 8 tests passed", zen.MonoXS, zen.OnSurfaceVariant, 0, gui.TextAlignLeft),
+	)
 }
 
 func (g *galleryPreview) approvalCard(w *gui.Window) gui.View {
