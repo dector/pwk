@@ -35,7 +35,7 @@ func main() {
 			}); err != nil {
 				log.Printf("register quit shortcut: %v", err)
 			}
-			w.SetView(app.startupView)
+			app.showStartup(w)
 		},
 	}
 	w := gui.NewWindow(cfg)

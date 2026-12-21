@@ -15,6 +15,42 @@ import (
 	"github.com/go-gui-org/go-gui/gui"
 )
 
+type serverReachability uint8
+
+const (
+	serverChecking serverReachability = iota
+	serverReachable
+	serverUnreachable
+)
+
+func (app *desktopApp) showStartup(w *gui.Window) {
+	app.serverStatuses = make(map[string]serverReachability, len(app.servers))
+	w.SetView(app.startupView)
+	if len(app.servers) == 0 {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	app.cancelServerChecks = cancel
+	for _, server := range app.servers {
+		go func() {
+			status := serverUnreachable
+			if pingLinkServer(ctx, server.baseURL) {
+				status = serverReachable
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			w.QueueCommand(func(w *gui.Window) {
+				if ctx.Err() == nil {
+					app.serverStatuses[server.uid] = status
+					w.InvalidateLayout()
+				}
+			})
+		}()
+	}
+}
+
 const linkServerPingDebounce = 300 * time.Millisecond
 
 var linkServerPingClient = &http.Client{
@@ -54,7 +90,7 @@ func (draft *linkServerDraft) editURL(text string, event gui.EventCtx) {
 			return
 		case <-timer.C:
 		}
-		if !pingLinkServer(ctx, baseURL+"/api/v3/ping") {
+		if !pingLinkServer(ctx, baseURL) {
 			return
 		}
 		w.QueueCommand(func(w *gui.Window) {
@@ -113,8 +149,8 @@ func validLinkServerHost(authority, host string) bool {
 	return true
 }
 
-func pingLinkServer(ctx context.Context, endpoint string) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+func pingLinkServer(ctx context.Context, baseURL string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v3/ping", nil)
 	if err != nil {
 		return false
 	}

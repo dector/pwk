@@ -12,30 +12,37 @@ import (
 )
 
 type desktopApp struct {
-	store   *linkedServerStore
-	servers []linkedServer
+	store              *linkedServerStore
+	servers            []linkedServer
+	serverStatuses     map[string]serverReachability
+	cancelServerChecks context.CancelFunc
 }
 
 func (app *desktopApp) startupView(w *gui.Window) gui.View {
 	t := w.Theme()
 	heading, message := "Welcome to pwk", "You don't have any linked servers yet"
+	linkLabel := "Link Server"
 	link := app.openLinkServer
 	if app.store == nil {
 		message = "Couldn't open the desktop database. Check the application log and restart PWK."
 		link = nil
 	} else if len(app.servers) > 0 {
-		heading, message = "Linked servers", ""
+		heading, message, linkLabel = "Linked servers", "", "Link more"
 	}
 	var details []gui.View
 	if message != "" {
 		details = append(details, onboardingCopy(w, message, 14, 21, 448, gui.TextAlignCenter))
 	}
-	for _, server := range app.servers {
-		label := server.baseURL
-		if server.alias != "" {
-			label = server.alias + " · " + label
+	if len(app.servers) > 0 {
+		rows := make([]gui.View, 0, len(app.servers))
+		for _, server := range app.servers {
+			rows = append(rows, linkedServerRow(w, server, app.serverStatuses[server.uid]))
 		}
-		details = append(details, onboardingCopy(w, label, 14, 21, 576, gui.TextAlignCenter))
+		details = append(details, gui.Column(gui.ContainerCfg{
+			Sizing: gui.FillFit, MaxWidth: 448,
+			Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(8),
+			Content: rows,
+		}))
 	}
 	return onboardingPage(t, "welcome", false, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, MaxWidth: 768, HAlign: gui.HAlignCenter,
@@ -49,14 +56,41 @@ func (app *desktopApp) startupView(w *gui.Window) gui.View {
 			}),
 			gui.Row(gui.ContainerCfg{
 				Sizing: gui.FitFit, Padding: gui.NewPadding(4, 0, 0, 0), SizeBorder: gui.NoBorder,
-				Content: []gui.View{onboardingLinkButton(t, "open-link-server", "Link Server", 42, link)},
+				Content: []gui.View{onboardingLinkButton(t, "open-link-server", linkLabel, 42, link)},
 			}),
 		},
 	}))
 }
 
+func linkedServerRow(w *gui.Window, server linkedServer, status serverReachability) gui.View {
+	t := w.Theme()
+	label := server.alias
+	if label == "" {
+		label = server.baseURL
+	}
+	text, dot := "Checking…", t.Cfg.ColorTextPlaceholder
+	switch status {
+	case serverReachable:
+		text, dot = "Reachable", t.Cfg.ColorSuccess
+	case serverUnreachable:
+		text, dot = "Unreachable", t.Cfg.ColorError
+	}
+	return gui.Row(gui.ContainerCfg{
+		Sizing: gui.FillFit, VAlign: gui.VAlignMiddle,
+		Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(8),
+		Content: []gui.View{
+			gui.Rectangle(gui.RectangleCfg{Sizing: gui.FixedFixed, Width: 8, Height: 8, Radius: 4, Color: dot}),
+			onboardingCopy(w, label+" · "+text, 14, 21, 0, gui.TextAlignLeft),
+		},
+	})
+}
+
 func (app *desktopApp) openLinkServer(ctx gui.EventCtx) {
 	ctx.Consume()
+	if app.cancelServerChecks != nil {
+		app.cancelServerChecks()
+		app.cancelServerChecks = nil
+	}
 	draft := linkServerDraft{app: app}
 	ctx.Window.SetView(draft.view)
 }
@@ -86,7 +120,7 @@ func (draft *linkServerDraft) save(ctx gui.EventCtx) {
 		return
 	}
 	draft.app.servers = append(draft.app.servers, server)
-	ctx.Window.SetView(draft.app.startupView)
+	draft.app.showStartup(ctx.Window)
 }
 
 func (draft *linkServerDraft) view(w *gui.Window) gui.View {
