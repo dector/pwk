@@ -1,0 +1,123 @@
+//go:build !js
+
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-gui-org/go-gui/gui"
+)
+
+const linkServerPingDebounce = 300 * time.Millisecond
+
+var linkServerPingClient = &http.Client{
+	Timeout: 5 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+func (draft *linkServerDraft) editURL(text string, event gui.EventCtx) {
+	if text == draft.url {
+		return
+	}
+	draft.url = text
+	if draft.cancelPing != nil {
+		draft.cancelPing()
+		draft.cancelPing = nil
+	}
+	w := event.Window
+	if draft.verified {
+		draft.verified = false
+		w.InvalidateLayout()
+	}
+	endpoint := linkServerPingURL(text)
+	if endpoint == "" {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	draft.cancelPing = cancel
+	go func() {
+		timer := time.NewTimer(linkServerPingDebounce)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if !pingLinkServer(ctx, endpoint) {
+			return
+		}
+		w.QueueCommand(func(w *gui.Window) {
+			// An edit can cancel this result even after the response arrived.
+			if ctx.Err() == nil {
+				draft.verified = true
+				w.InvalidateLayout()
+			}
+		})
+	}()
+}
+
+func linkServerPingURL(text string) string {
+	text = strings.TrimSpace(text)
+	if strings.ContainsAny(text, "?#") {
+		return ""
+	}
+	if !strings.Contains(text, "://") {
+		text = "https://" + text
+	}
+	u, err := url.Parse(text)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
+		return ""
+	}
+	if !validLinkServerHost(u.Host, u.Hostname()) || strings.HasSuffix(u.Host, ":") {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return ""
+		}
+	}
+	u.Path = "/api/v3/ping"
+	return u.String()
+}
+
+var linkServerDNSLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
+
+func validLinkServerHost(authority, host string) bool {
+	if strings.Contains(host, ":") || strings.HasPrefix(authority, "[") {
+		ip, err := netip.ParseAddr(host)
+		return err == nil && ip.Is6() && strings.HasPrefix(authority, "[")
+	}
+	host = strings.TrimSuffix(host, ".")
+	if len(host) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if !linkServerDNSLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+func pingLinkServer(ctx context.Context, endpoint string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := linkServerPingClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}

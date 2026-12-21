@@ -2,7 +2,11 @@
 
 package main
 
-import "github.com/go-gui-org/go-gui/gui"
+import (
+	"context"
+
+	"github.com/go-gui-org/go-gui/gui"
+)
 
 func startupView(w *gui.Window) gui.View {
 	t := w.Theme()
@@ -35,6 +39,8 @@ func openLinkServer(ctx gui.EventCtx) {
 
 type linkServerDraft struct {
 	url, alias string
+	verified   bool
+	cancelPing context.CancelFunc
 }
 
 func (draft *linkServerDraft) view(w *gui.Window) gui.View {
@@ -60,15 +66,13 @@ func (draft *linkServerDraft) view(w *gui.Window) gui.View {
 func (draft *linkServerDraft) card(w *gui.Window) gui.View {
 	t := w.Theme()
 	width, _ := w.WindowSize()
-	url := onboardingField(t, "server-url", "PWK Server URL", iconLink, redHatMono, draft.url, "https://pwk.your-domain.dev:8443", gui.KeyboardURL, 0, func(text string, _ gui.EventCtx) {
-		draft.url = text
-	})
+	url := onboardingField(t, "server-url", "PWK Server URL", iconLink, redHatMono, draft.url, "https://pwk.your-domain.dev:8443", gui.KeyboardURL, 0, draft.verified, draft.editURL)
 	var aliasWidth float32
 	if width >= 768 {
 		// The reference uses three equal columns and two gaps; the URL spans two.
 		aliasWidth = (min(float32(width)-48, 672) - 48 - 24) / 3
 	}
-	alias := onboardingField(t, "server-alias", "Server Alias (optional)", iconLabel, instrumentSans, draft.alias, "e.g. prod-west", gui.KeyboardText, aliasWidth, func(text string, _ gui.EventCtx) {
+	alias := onboardingField(t, "server-alias", "Server Alias (optional)", iconLabel, instrumentSans, draft.alias, "e.g. prod-west", gui.KeyboardText, aliasWidth, false, func(text string, _ gui.EventCtx) {
 		draft.alias = text
 	})
 	fieldLayout := gui.ContainerCfg{
@@ -116,13 +120,23 @@ func linkServerCardHeader(w *gui.Window) gui.View {
 	})
 }
 
-func onboardingField(t gui.Theme, id, label, icon, family, value, placeholder string, keyboard gui.KeyboardKind, width float32, onChange func(string, gui.EventCtx)) gui.View {
+func onboardingField(t gui.Theme, id, label, icon, family, value, placeholder string, keyboard gui.KeyboardKind, width float32, verified bool, onChange func(string, gui.EventCtx)) gui.View {
 	sizing := gui.FillFit
 	if width > 0 {
 		sizing = gui.FixedFit
 	}
 	outline := gui.Hex(0x9E9080)
 	fill := gui.Hex(0x0B0906)
+	indicator := onboardingIcon(icon, 18, outline)
+	accessibility := gui.A11YCfg{A11YLabel: label}
+	if verified {
+		accessibility.A11YDescription = "Server responded to the ping"
+		indicator = gui.Row(gui.ContainerCfg{
+			Sizing: gui.FixedFixed, Width: 18, Height: 18, HAlign: gui.HAlignCenter, VAlign: gui.VAlignMiddle,
+			Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
+			Content: []gui.View{gui.Rectangle(gui.RectangleCfg{Sizing: gui.FixedFixed, Width: 8, Height: 8, Radius: 4, Color: t.Cfg.ColorSuccess})},
+		})
+	}
 	return gui.Column(gui.ContainerCfg{
 		Sizing: sizing, Width: width, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(4),
 		Content: []gui.View{
@@ -131,7 +145,7 @@ func onboardingField(t gui.Theme, id, label, icon, family, value, placeholder st
 				Sizing: gui.FillFixed, Height: 37, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
 				Content: []gui.View{
 					gui.Input(gui.InputCfg{
-						ID: id, A11YCfg: gui.A11YCfg{A11YLabel: label}, Text: value, Placeholder: placeholder,
+						ID: id, A11YCfg: accessibility, Text: value, Placeholder: placeholder,
 						Sizing: gui.FillFill, Keyboard: keyboard, OnTextChanged: onChange,
 						TextStyle:        onboardingStyle(family, 14, t.Cfg.TextStyleDef.Color),
 						PlaceholderStyle: onboardingStyle(family, 14, outline),
@@ -141,7 +155,7 @@ func onboardingField(t gui.Theme, id, label, icon, family, value, placeholder st
 					gui.Row(gui.ContainerCfg{
 						Sizing: gui.FitFill, VAlign: gui.VAlignMiddle,
 						Padding: gui.NewPadding(0, 0, 0, 12), SizeBorder: gui.NoBorder,
-						Content: []gui.View{onboardingIcon(icon, 18, outline)},
+						Content: []gui.View{indicator},
 					}),
 				},
 			}),
