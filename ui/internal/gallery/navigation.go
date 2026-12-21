@@ -1,8 +1,9 @@
 //go:build !js
 
-package main
+package gallery
 
 import (
+	"pwk/ui/internal/chrome"
 	zen "pwk/ui/internal/graphitezen"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -116,7 +117,7 @@ func (g *galleryPreview) view(w *gui.Window) gui.View {
 			ctx.Window.SetView(g.returnView)
 		},
 	})
-	return desktopFrame([]gui.View{zen.Pill(brand, zen.Neutral, false)}, []gui.View{back}, body)
+	return chrome.Frame([]gui.View{zen.Pill(brand, zen.Neutral, false)}, []gui.View{back}, body)
 }
 
 func (g *galleryPreview) navigation(withSidebar bool) gui.View {

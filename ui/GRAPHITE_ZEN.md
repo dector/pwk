@@ -35,4 +35,18 @@ Tonal steps separate passive surfaces without outlines. Those steps are delibera
 
 Build workspace patterns from these primitives: use `SurfaceLowest` with mono text for a tool call, `SurfaceHigh` with a warning pill and caller-owned actions for an approval card, and `SurfaceHigh` with an input, meter, and send button for a composer. Components render state and dispatch callbacks; they don't verify servers, run commands, or submit messages themselves.
 
-The welcome, link-server, and window chrome views show the live integration. `go test ./...` covers token contrast, keyboard and disabled states, usage rounding, and the link form at wide and narrow widths.
+The welcome, link-server, and window chrome views show the live integration. From `ui/`, run the app with `go run ./cmd/desktop` and run the full UI suite with `go test ./...`.
+
+## Check a visual change
+
+Shared settings and font icons live in `internal/icons`. Run `go test ./internal/gallery` for the gallery's visual and interaction checks without compiling the desktop app or SQLite. To check just the icon-only button:
+
+```sh
+go test ./internal/gallery -run '^TestGalleryGoldens$/^components$/^button-icon-only$'
+```
+
+To regenerate the gallery images and preview under `docs/design` after an intentional visual change:
+
+```sh
+go test ./internal/gallery -run '^TestGalleryGoldens$' -update-gallery-goldens
+```

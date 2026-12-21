@@ -1,4 +1,4 @@
-package main
+package desktop
 
 import (
 	zen "pwk/ui/internal/graphitezen"

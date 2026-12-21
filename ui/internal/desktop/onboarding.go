@@ -1,6 +1,6 @@
 //go:build !js
 
-package main
+package desktop
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	zen "pwk/ui/internal/graphitezen"
+	"pwk/ui/internal/icons"
 
 	"github.com/go-gui-org/go-gui/gui"
 )
@@ -143,7 +144,7 @@ func (draft *linkServerDraft) view(w *gui.Window) gui.View {
 
 func (draft *linkServerDraft) card(w *gui.Window) gui.View {
 	width, _ := w.WindowSize()
-	icon := zen.Glyph{Text: iconLink}.View(zen.Outline)
+	icon := zen.Glyph{Text: icons.Link}.View(zen.Outline)
 	description := ""
 	if draft.verifiedURL != "" {
 		description = "Server responded to the ping"
@@ -164,7 +165,7 @@ func (draft *linkServerDraft) card(w *gui.Window) gui.View {
 		aliasWidth = (min(float32(width)-2*zen.SpaceXL, 672) - 2*zen.SpaceXL - 2*zen.SpaceMD) / 3
 	}
 	alias := zen.Field(zen.FieldCfg{
-		ID: "server-alias", Label: "Server Alias (optional)", Prefix: zen.Glyph{Text: iconLabel}.View(zen.Outline),
+		ID: "server-alias", Label: "Server Alias (optional)", Prefix: zen.Glyph{Text: icons.Label}.View(zen.Outline),
 		Value: draft.alias, Placeholder: "e.g. prod-west", Keyboard: gui.KeyboardText, Width: aliasWidth,
 		OnChange: func(text string, _ gui.EventCtx) { draft.alias = text },
 	})
@@ -201,7 +202,7 @@ func linkServerCardHeader(w *gui.Window) gui.View {
 		Sizing: gui.FillFit, VAlign: gui.VAlignMiddle,
 		Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(zen.SpaceMD),
 		Content: []gui.View{
-			zen.Tile(40, zen.Glyph{Text: iconDNS}.View(zen.OnPrimaryContainer)),
+			zen.Tile(40, zen.Glyph{Text: icons.DNS}.View(zen.OnPrimaryContainer)),
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFit, Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.NoSpacing,
 				Content: []gui.View{
@@ -243,6 +244,6 @@ func onboardingHeading(w *gui.Window, text string, align gui.TextAlignment) gui.
 func linkButton(id, label string, height float32, onClick func(gui.EventCtx)) gui.View {
 	return zen.Button(zen.ButtonCfg{
 		ID: id, Label: label, Height: height, Kind: zen.PrimaryButton,
-		Icon: zen.Glyph{Text: iconAddLink, Size: 15}, OnClick: onClick,
+		Icon: zen.Glyph{Text: icons.AddLink, Size: 15}, OnClick: onClick,
 	})
 }

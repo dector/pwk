@@ -1,16 +1,20 @@
-package main
+//go:build !js
+
+package desktop
 
 import (
 	"log"
 
+	"pwk/ui/assets"
 	"pwk/ui/internal/graphitezen"
 
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/go-gui-org/go-gui/gui/backend"
 )
 
-func main() {
-	registerStartupFonts()
+// Run starts the native desktop application.
+func Run() {
+	assets.RegisterFonts()
 	app := desktopApp{}
 	store, err := openLinkedServerStore()
 	if err == nil {

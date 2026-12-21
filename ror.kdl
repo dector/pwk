@@ -18,7 +18,7 @@ task ui {
 
 task gui {
     description "Run the native desktop GUI"
-    cmd "cd ui && exec go run ."
+    cmd "cd ui && exec go run ./cmd/desktop"
 }
 
 task webui {

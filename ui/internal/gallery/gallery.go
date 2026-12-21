@@ -1,11 +1,13 @@
 //go:build !js
 
-package main
+package gallery
 
 import (
 	"fmt"
 
+	"pwk/ui/internal/chrome"
 	zen "pwk/ui/internal/graphitezen"
+	"pwk/ui/internal/icons"
 
 	"github.com/go-gui-org/go-gui/gui"
 )
@@ -20,6 +22,11 @@ type galleryPreview struct {
 	buttonResult           string
 	approval, sendFeedback string
 	attached               bool
+}
+
+// View creates an independent gallery view with a return destination.
+func View(returnView func(*gui.Window) gui.View) func(*gui.Window) gui.View {
+	return newGallery(returnView).view
 }
 
 func newGallery(returnView func(*gui.Window) gui.View) *galleryPreview {
@@ -186,7 +193,7 @@ func (g *galleryPreview) buttons(w *gui.Window) gui.View {
 		zen.Button(zen.ButtonCfg{ID: "primary", Label: "APPROVE & RUN ↗", Kind: zen.PrimaryButton, OnClick: buttonPreview("Primary action selected.")}),
 		zen.Button(zen.ButtonCfg{ID: "quiet", Label: "DECLINE", Kind: zen.QuietButton, OnClick: buttonPreview("Quiet action selected.")}),
 		zen.Button(zen.ButtonCfg{ID: "secondary", Label: "SECONDARY", OnClick: buttonPreview("Secondary action selected.")}),
-		zen.Button(zen.ButtonCfg{ID: "icon", Label: "Workspace settings preview", Icon: settingsIcon(), IconOnly: true, OnClick: buttonPreview("Icon button selected.")}),
+		zen.Button(zen.ButtonCfg{ID: "icon", Label: "Workspace settings preview", Icon: icons.Settings(), IconOnly: true, OnClick: buttonPreview("Icon button selected.")}),
 	), galleryCopy(w, g.buttonResult))
 }
 
@@ -208,7 +215,7 @@ func (g *galleryPreview) modelPicker(w *gui.Window, id string) gui.View {
 		gui.MenuItemText("LOW", "Low effort"), gui.MenuItemText("MEDIUM", "Medium effort"), gui.MenuItemText("HIGH", "High effort"),
 	})
 	model.CustomView = zen.Pill("6.2-sol+auto · "+g.effort+"  ▾", zen.Neutral, false)
-	return galleryMenu(w, id, model, func(value string, ctx gui.EventCtx) {
+	return chrome.Menu(w, id, model, func(value string, ctx gui.EventCtx) {
 		switch value {
 		case "LOW", "MEDIUM", "HIGH":
 			g.effort = value
@@ -251,8 +258,8 @@ func motifs(w *gui.Window, width float32) gui.View {
 
 func (g *galleryPreview) fields(width float32) gui.View {
 	url := zen.Field(zen.FieldCfg{ID: "url", Label: "PWK Server URL", Value: g.url, Mono: true, Keyboard: gui.KeyboardURL,
-		Prefix: zen.Glyph{Text: iconLink}.View(zen.Outline), OnChange: func(text string, _ gui.EventCtx) { g.url = text }})
-	alias := zen.Field(zen.FieldCfg{ID: "alias", Label: "Alias", Value: g.alias, Prefix: zen.Glyph{Text: iconLabel}.View(zen.Outline),
+		Prefix: zen.Glyph{Text: icons.Link}.View(zen.Outline), OnChange: func(text string, _ gui.EventCtx) { g.url = text }})
+	alias := zen.Field(zen.FieldCfg{ID: "alias", Label: "Alias", Value: g.alias, Prefix: zen.Glyph{Text: icons.Label}.View(zen.Outline),
 		OnChange: func(text string, _ gui.EventCtx) { g.alias = text }})
 	if width >= 360 {
 		return galleryRow(url, alias)

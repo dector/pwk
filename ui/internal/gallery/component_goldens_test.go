@@ -1,9 +1,10 @@
 //go:build !js
 
-package main
+package gallery
 
 import (
 	zen "pwk/ui/internal/graphitezen"
+	"pwk/ui/internal/icons"
 
 	"github.com/go-gui-org/go-gui/gui"
 )
@@ -33,7 +34,7 @@ func componentGoldenGroups() []galleryGoldenGroup {
 		add(family, id, label, func(*gui.Window) gui.View { return view() })
 	}
 	noop := func(gui.EventCtx) {}
-	settingsGlyph := settingsIcon()
+	settingsGlyph := icons.Settings()
 
 	for _, variant := range []struct {
 		id, label string
@@ -94,7 +95,7 @@ func componentGoldenGroups() []galleryGoldenGroup {
 		return zen.Field(zen.FieldCfg{ID: "field", Label: "PWK Server URL", Value: "https://core-01.example", Mono: true})
 	})
 	addView(&input, "field-leading-icon", "Input · Leading icon", func() gui.View {
-		icon := zen.Glyph{Text: iconLabel}
+		icon := zen.Glyph{Text: icons.Label}
 		return zen.Field(zen.FieldCfg{ID: "field", Label: "Alias", Value: "core-01", Prefix: icon.View(zen.Outline)})
 	})
 	addView(&input, "field-placeholder", "Input · Placeholder", func() gui.View {
@@ -141,7 +142,7 @@ func componentGoldenGroups() []galleryGoldenGroup {
 		})
 	}
 
-	addView(&glyph, "glyph-material", "Glyph · Material Symbols", func() gui.View { return (zen.Glyph{Text: iconLabel}).View(zen.OnSurface) })
+	addView(&glyph, "glyph-material", "Glyph · Material Symbols", func() gui.View { return (zen.Glyph{Text: icons.Label}).View(zen.OnSurface) })
 	addView(&glyph, "glyph-feather", "Glyph · Feather", func() gui.View {
 		return zen.Glyph{Text: gui.IconArrowLeft, Family: gui.IconFontName}.View(zen.OnSurface)
 	})

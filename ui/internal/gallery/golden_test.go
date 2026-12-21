@@ -1,6 +1,6 @@
 //go:build !js
 
-package main
+package gallery
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"pwk/ui/assets"
 	zen "pwk/ui/internal/graphitezen"
 
 	"github.com/go-gui-org/go-gui/gui"
@@ -22,8 +23,8 @@ import (
 var updateGalleryGoldens = flag.Bool("update-gallery-goldens", false, "refresh the gallery PNG baselines and HTML preview")
 
 const (
-	galleryGoldenDir = "docs/design"
-	galleryGoldenCmd = "go test -run '^TestGalleryGoldens$' -update-gallery-goldens"
+	galleryGoldenDir = "../../docs/design"
+	galleryGoldenCmd = "go test ./internal/gallery -run '^TestGalleryGoldens$' -update-gallery-goldens"
 )
 
 type galleryGoldenCase struct {
@@ -49,7 +50,7 @@ const (
 )
 
 func TestGalleryGoldens(t *testing.T) {
-	registerStartupFonts()
+	assets.RegisterFonts()
 	groups := componentGoldenGroups()
 	t.Run("components", func(t *testing.T) {
 		for _, group := range groups {
