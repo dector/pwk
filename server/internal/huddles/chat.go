@@ -171,6 +171,7 @@ type huddleFrame struct {
 	SkillMenu         *skillMenu      `json:"skillMenu,omitempty"`
 	Commands          []helpCommand   `json:"commands,omitempty"`
 	ToolChangesOnSend bool            `json:"toolChangesOnSend,omitempty"`
+	Spanish           *bool           `json:"spanish,omitempty"`
 }
 
 func (h *Chat) configuredHuddle(ctx context.Context, uid string) (Huddle, error) {
@@ -375,6 +376,10 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			frame.Commands = huddleCommands(huddle)
 			policy := policyOperations(h.engine)
 			frame.ToolChangesOnSend = policy.SubmitWithTools != nil && policy.ToolSubmitReceipt != nil
+			if frame.ToolChangesOnSend {
+				enabled := spanishEnabled(huddle.Config.SystemPrompt)
+				frame.Spanish = &enabled
+			}
 		}
 		var catalog skillCatalog
 		var skillErr error

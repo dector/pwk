@@ -44,8 +44,10 @@ func (patch sendConfigPatch) apply(config *durable.Config) {
 	config.Tools = patch.Tools
 	if patch.Skills != nil {
 		config.Skills = *patch.Skills
-		config.SystemPrompt = *patch.SystemPrompt
 		config.SkillSelection = patch.SkillSelection
+	}
+	if patch.SystemPrompt != nil {
+		config.SystemPrompt = *patch.SystemPrompt
 	}
 }
 
@@ -149,6 +151,10 @@ func (h *Chat) submitToolChanges(ctx context.Context, huddle Huddle, cmd chatCom
 			return pwkpolicy.SubmissionReceipt{}, err
 		}
 		patch.Skills, patch.SystemPrompt, patch.SkillSelection = &next.Skills, &next.SystemPrompt, next.SkillSelection
+	}
+	if cmd.Spanish != nil {
+		next.SystemPrompt = withSpanish(next.SystemPrompt, *cmd.Spanish)
+		patch.SystemPrompt = &next.SystemPrompt
 	}
 	encoded, err := json.Marshal(patch)
 	if err != nil {

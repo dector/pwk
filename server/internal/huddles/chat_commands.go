@@ -25,6 +25,7 @@ type chatCommand struct {
 	Tool         string         `json:"tool,omitempty"`
 	ToolChanges  []string       `json:"toolChanges,omitempty"`
 	SkillChanges []string       `json:"skillChanges,omitempty"`
+	Spanish      *bool          `json:"spanish,omitempty"`
 	Private      bool           `json:"private,omitempty"`
 	QueueItemID  string         `json:"queueItemId,omitempty"`
 	QueueVersion int            `json:"queueVersion,omitempty"`
@@ -35,7 +36,7 @@ func validQueueItemID(id string) bool {
 }
 
 func (cmd chatCommand) changesSettings() bool {
-	return len(cmd.ToolChanges) != 0 || len(cmd.SkillChanges) != 0
+	return len(cmd.ToolChanges) != 0 || len(cmd.SkillChanges) != 0 || cmd.Spanish != nil
 }
 
 func (cmd chatCommand) enqueues() bool {
@@ -164,7 +165,7 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			continue
 		}
 		if cmd.changesSettings() && (peek || cmd.Type != "submit" || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Tool and skill changes require a direct chat message"})
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "Tool, skill and Spanish changes require a direct chat message"})
 			continue
 		}
 		if cmd.Tone != "" && (cmd.Type != "submit" || peek || !cmd.Tone.Valid() || content == "" || strings.HasPrefix(content, "/") || strings.HasPrefix(content, "!")) {
@@ -293,7 +294,7 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	if cmd.changesSettings() {
 		policy := policyOperations(h.engine)
 		if policy.SubmitWithTools == nil || policy.ToolSubmitReceipt == nil {
-			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "This engine does not support tool or skill changes on send"})
+			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "This engine does not support settings changes on send"})
 			return
 		}
 		nextTools, err = applyToolChanges(huddle.Config.Tools, cmd.ToolChanges)

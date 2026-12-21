@@ -17,6 +17,7 @@ type userConfig struct {
 	DefaultPreset string   `json:"default_preset"`
 	Timezone      string   `json:"timezone"`
 	Models        []string `json:"models"`
+	SpanishOff    bool     `json:"spanish_off"`
 
 	location *time.Location
 }
@@ -86,21 +87,28 @@ func initUserConfig() (string, error) {
 	return path, nil
 }
 
-func fillUserConfig(path string) error {
+func readUserConfigFields(path string) (map[string]json.RawMessage, error) {
 	fields := make(map[string]json.RawMessage)
 	data, err := os.ReadFile(path)
 	switch {
 	case err == nil:
 		if err := json.Unmarshal(data, &fields); err != nil {
-			return fmt.Errorf("parse %s: %w", path, err)
+			return nil, fmt.Errorf("parse %s: %w", path, err)
 		}
 		if fields == nil {
-			return fmt.Errorf("%s: expected a JSON object", path)
+			return nil, fmt.Errorf("%s: expected a JSON object", path)
 		}
 	case !errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("read %s: %w", path, err)
+		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+	return fields, nil
+}
 
+func fillUserConfig(path string) error {
+	fields, err := readUserConfigFields(path)
+	if err != nil {
+		return err
+	}
 	defaults := map[string]any{
 		"version":        configVersion,
 		"default_preset": "bare",
@@ -119,17 +127,40 @@ func fillUserConfig(path string) error {
 		fields[name] = encoded
 		changed = true
 	}
-	if !changed {
-		_, err := parseUserConfig(path, data)
+	return saveUserConfigFields(path, fields, changed)
+}
+
+func saveSpanishPreference(off bool) error {
+	path, err := userConfigPath()
+	if err != nil {
 		return err
 	}
+	fields, err := readUserConfigFields(path)
+	if err != nil {
+		return err
+	}
+	if !hasConfigField(fields, "version") {
+		fields["version"], _ = json.Marshal(configVersion)
+	}
+	for key := range fields {
+		if strings.EqualFold(key, "spanish_off") {
+			delete(fields, key)
+		}
+	}
+	fields["spanish_off"], _ = json.Marshal(off)
+	return saveUserConfigFields(path, fields, true)
+}
 
-	data, err = json.MarshalIndent(fields, "", "  ")
+func saveUserConfigFields(path string, fields map[string]json.RawMessage, changed bool) error {
+	data, err := json.MarshalIndent(fields, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", path, err)
 	}
 	if _, err := parseUserConfig(path, data); err != nil {
 		return err
+	}
+	if !changed {
+		return nil
 	}
 	if err := writeUserConfig(path, append(data, '\n')); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)

@@ -464,6 +464,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 				c.notice = "Tool or skill changes can’t be sent in this huddle. Draft kept."
 				return nil
 			}
+			if c.pending.Spanish != nil && c.serverSpanish == nil {
+				c.notice = "Server does not support the pending Spanish setting. Draft kept."
+				return nil
+			}
 			// Replays are safe even while running: the server deduplicates requestId.
 			c.notice = "Retrying original request…"
 			return writeSocket(c, *c.pending)
@@ -576,6 +580,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		startsHuddle: c.huddle.Lifecycle == "created" && (kind == "start" || kind == "submit" && !strings.HasPrefix(text, "/")),
 	}
 	if kind == "submit" && !strings.HasPrefix(text, "/") {
+		cmd.Spanish = c.spanishOnSend()
 		cmd.ToolChanges = stagedSwitchDiff(c.stagedTools)
 		if c.huddle.Config != nil && c.huddle.Config.Mode == "normal" {
 			cmd.SkillChanges = stagedSwitchDiff(c.stagedSkills)

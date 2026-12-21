@@ -72,6 +72,7 @@ func (c *chatScreen) disconnect() {
 	c.startup = nil
 	c.commands = nil
 	c.toolChangesOnSend = false
+	c.serverSpanish = nil
 	c.seenReplyID = 0
 	c.animationFrame, c.animationPending = 0, false
 	c.interruptUntil, c.interruptNoticeUntil = time.Time{}, time.Time{}
@@ -94,6 +95,7 @@ func (m model) openHuddle(s huddle) (tea.Model, tea.Cmd) {
 		m.drafts[s.UID] = c
 	}
 	c.huddle = s
+	c.spanishOff = m.config.SpanishOff
 	m.applyChatActivity(c)
 	c.composerSize = composerNormal
 	c.jumpToEntry = ""
@@ -223,6 +225,7 @@ func (m model) updateSocket(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cwdChanged := c.huddle.CWD != e.Huddle.CWD
 			c.huddle, c.startup, c.commands = huddle{wireHuddle: e.Huddle}, e.Startup, e.Commands
 			c.toolChangesOnSend = e.ToolChangesOnSend
+			c.serverSpanish = e.Spanish
 			c.skillMenu = e.SkillMenu
 			c.pruneStagedTools()
 			c.pruneStagedSkills()

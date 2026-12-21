@@ -29,6 +29,8 @@ type chatScreen struct {
 	huddle            huddle
 	motto             string
 	toolChangesOnSend bool
+	spanishOff        bool
+	serverSpanish     *bool // nil if this server does not support the preference.
 	stagedTools       map[string]bool
 	stagedSkills      map[string]bool
 	skillMenu         *pwkapi.SkillMenu

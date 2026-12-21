@@ -292,7 +292,7 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 	}
 	switch pressed {
 	case "enter":
-		if key.IsRepeat && (p.level() == &chatToolActions || p.level() == &chatSkillActions) {
+		if key.IsRepeat && (p.level() == &chatToolActions || p.level() == &chatSkillActions || p.level() == &chatExtrasActions) {
 			return nil
 		}
 		return m.selectPaletteAction(palette, items[p.index])
@@ -310,6 +310,9 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 				}
 				return nil
 			}
+		}
+		if p.level() == &chatExtrasActions && key.IsRepeat {
+			return nil
 		}
 		for _, item := range items {
 			shifted := item.hotkey != strings.ToLower(item.hotkey) && strings.EqualFold(key.Keystroke(), "shift+"+item.hotkey)
@@ -463,6 +466,12 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 			v.extraHint = "Applies on next send"
 		case len(p.chat.skillMenu.Names) == 0:
 			v.extraHint = "No skills found"
+		}
+	}
+	if p.level() == &chatExtrasActions {
+		v.extraHint = "Applies on next direct send"
+		if p.chat.serverSpanish == nil {
+			v.extraHint = "Connect to an updated server"
 		}
 	}
 	for i, item := range items {

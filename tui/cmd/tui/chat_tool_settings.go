@@ -51,7 +51,7 @@ func chatToolItems(c *chatScreen) []chatAction {
 			items = append(items, chatAction{label: plain(name) + " (read-only)", toggle: menuToggleOn, disabled: readOnlyChatTool})
 		}
 	}
-	return items
+	return append(items, chatAction{label: "Extras", hotkey: "X", submenu: &chatExtrasActions})
 }
 
 func readOnlyChatTool(*chatScreen) bool { return true }

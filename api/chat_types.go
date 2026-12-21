@@ -7,6 +7,7 @@ type ChatEvent struct {
 	Lifecycle         string          `json:"lifecycle"`
 	Commands          []HelpCommand   `json:"commands"`
 	ToolChangesOnSend bool            `json:"toolChangesOnSend,omitempty"`
+	Spanish           *bool           `json:"spanish,omitempty"`
 	Type              string          `json:"type"`
 	Huddle            Huddle          `json:"huddle"`
 	Revision          uint64          `json:"revision"`
@@ -57,6 +58,7 @@ type ChatCommand struct {
 	Tool         string   `json:"tool,omitempty"`
 	ToolChanges  []string `json:"toolChanges,omitempty"`
 	SkillChanges []string `json:"skillChanges,omitempty"`
+	Spanish      *bool    `json:"spanish,omitempty"`
 	Private      bool     `json:"private,omitempty"`
 	QueueItemID  string   `json:"queueItemId,omitempty"`
 	QueueVersion int      `json:"queueVersion,omitempty"`
