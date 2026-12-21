@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 	"github.com/dector/pwk/api"
 
 	"pwk/tui/internal/fantail"
@@ -72,6 +73,7 @@ type model struct {
 	selected             int
 	selectUID            string
 	chat                 *chatScreen
+	terminalStatus       bool
 	recentHuddles        []string
 	attentionQueue       []string
 	gitloom              *gitloomView
@@ -187,7 +189,28 @@ func (m *model) keepSelectionVisible() {
 }
 
 func (m model) View() tea.View {
-	return m.placeView(m.screenView())
+	view := m.placeView(m.screenView())
+	if m.terminalStatus {
+		view.ProgramStatus = m.programStatus()
+	}
+	return view
+}
+
+func (m model) programStatus() *tea.ProgramStatus {
+	status := tea.ProgramStatus{App: "pwk", State: tea.ProgramStateIdle}
+	if c := m.chat; c != nil {
+		switch {
+		case !c.ready:
+			return nil // No current state while connecting or disconnected.
+		case c.hasAnswerableQuestions():
+			status.State = tea.ProgramStateBlocked
+			status.Kind = tea.ProgramStatusKindQuestion
+			status.Message = "Waiting for an answer in PWK"
+		case c.composerBusy():
+			status.State = tea.ProgramStateWorking
+		}
+	}
+	return &status
 }
 
 func (m model) screenView() tea.View {
@@ -293,6 +316,7 @@ features:
 		draftStore:       store,
 		loading:          true,
 		kittyLogo:        kittyLogoSupported(),
+		terminalStatus:   term.IsTerminal(os.Stdout.Fd()),
 		fantailEnabled:   true, // Temporary animation preview.
 		vimModeEnabled:   vimModeEnabled,
 		editorDisabled:   editorDisabled,
@@ -310,6 +334,10 @@ features:
 		runStatusStream(statusCtx, client, selection, program.Send)
 	}()
 	result, err := program.Run()
+	if m.terminalStatus {
+		// Bubble Tea leaves program status in place when its renderer exits.
+		_, _ = fmt.Fprint(os.Stdout, ansi.ClearProgramStatus)
+	}
 	stopStatus()
 	<-statusDone
 	if final, ok := result.(model); ok {
