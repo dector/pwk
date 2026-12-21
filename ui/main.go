@@ -6,12 +6,14 @@ import (
 )
 
 func main() {
+	registerStartupFonts()
 	cfg := gui.WindowCfg{
-		Title:  "PWK",
-		Width:  800,
-		Height: 600,
+		Title:       "PWK",
+		Width:       800,
+		Height:      600,
+		Decorations: startupWindowDecoration,
 		OnInit: func(w *gui.Window) {
-			w.SetView(workspaceView)
+			w.SetView(startupView)
 			notifyUIReady()
 		},
 	}
