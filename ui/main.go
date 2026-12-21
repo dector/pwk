@@ -11,10 +11,9 @@ func main() {
 		Title:       "PWK",
 		Width:       800,
 		Height:      600,
-		Decorations: startupWindowDecoration,
+		Decorations: gui.DecorationNone,
 		OnInit: func(w *gui.Window) {
 			w.SetView(startupView)
-			notifyUIReady()
 		},
 	}
 	w := gui.NewWindow(cfg)
