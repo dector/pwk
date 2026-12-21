@@ -192,6 +192,9 @@ func (m model) View() tea.View {
 	view := m.placeView(m.screenView())
 	if m.terminalStatus {
 		view.ProgramStatus = m.programStatus()
+		if c := m.chat; c != nil {
+			view.WindowTitle = strings.TrimSpace(plain(c.huddle.Title))
+		}
 	}
 	return view
 }
