@@ -33,7 +33,7 @@ func componentGoldenGroups() []galleryGoldenGroup {
 		add(family, id, label, func(*gui.Window) gui.View { return view() })
 	}
 	noop := func(gui.EventCtx) {}
-	settingsGlyph := zen.Glyph{Text: iconSettings}
+	settingsGlyph := settingsIcon()
 
 	for _, variant := range []struct {
 		id, label string
@@ -141,7 +141,7 @@ func componentGoldenGroups() []galleryGoldenGroup {
 		})
 	}
 
-	addView(&glyph, "glyph-material", "Glyph · Material Symbols", func() gui.View { return settingsGlyph.View(zen.OnSurface) })
+	addView(&glyph, "glyph-material", "Glyph · Material Symbols", func() gui.View { return (zen.Glyph{Text: iconLabel}).View(zen.OnSurface) })
 	addView(&glyph, "glyph-feather", "Glyph · Feather", func() gui.View {
 		return zen.Glyph{Text: gui.IconArrowLeft, Family: gui.IconFontName}.View(zen.OnSurface)
 	})

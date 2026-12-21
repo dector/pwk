@@ -8,6 +8,7 @@ import (
 	zen "pwk/ui/internal/graphitezen"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/svg"
 )
 
 func TestSettingsGallery(t *testing.T) {
@@ -23,6 +24,7 @@ func TestSettingsGallery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := gui.NewTestWindow(t, gui.WindowCfg{Width: tc.width, Height: 600})
 			w.SetTheme(zen.Theme())
+			w.SetSvgParser(svg.New())
 			app := desktopApp{store: &linkedServerStore{}}
 			draft := linkServerDraft{app: &app, alias: "unsaved alias"}
 			w.TestRender(draft.view)
@@ -75,6 +77,7 @@ func TestSettingsGallery(t *testing.T) {
 func TestGalleryPreviewControls(t *testing.T) {
 	w := gui.NewTestWindow(t, gui.WindowCfg{Width: 1280, Height: 1800})
 	w.SetTheme(zen.Theme())
+	w.SetSvgParser(svg.New())
 	gallery := newGallery(nil)
 	w.TestRender(gallery.view)
 

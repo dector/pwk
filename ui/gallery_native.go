@@ -186,7 +186,7 @@ func (g *galleryPreview) buttons(w *gui.Window) gui.View {
 		zen.Button(zen.ButtonCfg{ID: "primary", Label: "APPROVE & RUN ↗", Kind: zen.PrimaryButton, OnClick: buttonPreview("Primary action selected.")}),
 		zen.Button(zen.ButtonCfg{ID: "quiet", Label: "DECLINE", Kind: zen.QuietButton, OnClick: buttonPreview("Quiet action selected.")}),
 		zen.Button(zen.ButtonCfg{ID: "secondary", Label: "SECONDARY", OnClick: buttonPreview("Secondary action selected.")}),
-		zen.Button(zen.ButtonCfg{ID: "icon", Label: "Workspace settings preview", Icon: zen.Glyph{Text: iconSettings}, IconOnly: true, OnClick: buttonPreview("Icon button selected.")}),
+		zen.Button(zen.ButtonCfg{ID: "icon", Label: "Workspace settings preview", Icon: settingsIcon(), IconOnly: true, OnClick: buttonPreview("Icon button selected.")}),
 	), galleryCopy(w, g.buttonResult))
 }
 

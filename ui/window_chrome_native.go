@@ -110,7 +110,7 @@ func settingsMenu(w *gui.Window, returnView func(*gui.Window) gui.View) gui.View
 	settings.CustomView = gui.Row(gui.ContainerCfg{
 		Sizing: gui.FixedFixed, Width: 36, Height: 36, VAlign: gui.VAlignMiddle, HAlign: gui.HAlignCenter,
 		Padding: gui.PaddingNone, SizeBorder: gui.NoBorder,
-		Content: []gui.View{zen.Glyph{Text: iconSettings}.View(zen.OnSurfaceVariant)},
+		Content: []gui.View{settingsIcon().View(zen.OnSurfaceVariant)},
 	})
 	return galleryMenu(w, "onboarding-settings", settings, func(id string, ctx gui.EventCtx) {
 		if id == "gallery" {

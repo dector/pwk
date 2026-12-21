@@ -9,6 +9,7 @@ import (
 	zen "pwk/ui/internal/graphitezen"
 
 	"github.com/go-gui-org/go-gui/gui"
+	"github.com/go-gui-org/go-gui/gui/svg"
 )
 
 func TestGraphiteZenLinkServerLayout(t *testing.T) {
@@ -23,6 +24,7 @@ func TestGraphiteZenLinkServerLayout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := gui.NewTestWindow(t, gui.WindowCfg{Width: tc.width, Height: 600})
 			w.SetTheme(zen.Theme())
+			w.SetSvgParser(svg.New())
 			// The view only needs to know there is a store; no database or network is used.
 			app := desktopApp{store: &linkedServerStore{}}
 			w.TestRender(app.startupView)

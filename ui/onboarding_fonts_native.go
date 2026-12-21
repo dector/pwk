@@ -14,11 +14,10 @@ var onboardingFonts embed.FS
 const (
 	// The app registers the bundled faces, including separate 500-weight
 	// family aliases and the Material Symbols subset used by Graphite Zen.
-	iconAddLink  = "\ue178"
-	iconDNS      = "\ue875"
-	iconLabel    = "\ue893"
-	iconLink     = "\ue250"
-	iconSettings = "\ue8b8"
+	iconAddLink = "\ue178"
+	iconDNS     = "\ue875"
+	iconLabel   = "\ue893"
+	iconLink    = "\ue250"
 )
 
 func registerStartupFonts() {

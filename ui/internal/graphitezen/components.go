@@ -24,20 +24,28 @@ func Panel(fill RGB, cfg gui.ContainerCfg) gui.View {
 	return gui.Column(cfg)
 }
 
-// Glyph renders an icon from the bundled Material Symbols subset unless a
-// different Family is supplied. Label the surrounding control, not the glyph.
+// Glyph renders an inline SVG or a font icon. Font icons default to Material
+// Symbols. Label the surrounding control, not the glyph.
 type Glyph struct {
 	Text, Family string
 	Size         float32
+	SVG          string // Takes precedence over Text and Family.
 }
 
 func (g Glyph) View(color RGB) gui.View {
-	family, size := g.Family, g.Size
-	if family == "" {
-		family = SymbolFont
-	}
+	size := g.Size
 	if size <= 0 {
 		size = 18
+	}
+	if g.SVG != "" {
+		return gui.Svg(gui.SvgCfg{
+			SvgData: g.SVG, Color: color.Color(), Sizing: gui.FixedFixed,
+			Width: size, Height: size, Padding: gui.PaddingNone,
+		})
+	}
+	family := g.Family
+	if family == "" {
+		family = SymbolFont
 	}
 	return gui.Row(gui.ContainerCfg{
 		Sizing: gui.FixedFixed, Width: size, Height: size,
@@ -102,7 +110,7 @@ func Button(cfg ButtonCfg) gui.View {
 		sizing, width, padding = gui.FixedFixed, height, gui.PaddingNone
 	}
 	parts := make([]gui.View, 0, 2)
-	if cfg.Icon.Text != "" {
+	if cfg.Icon.Text != "" || cfg.Icon.SVG != "" {
 		parts = append(parts, cfg.Icon.View(ink))
 	}
 	if !cfg.IconOnly {
