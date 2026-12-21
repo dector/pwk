@@ -16,6 +16,11 @@ task ui {
     cmd "cd tui && go run -tags %%feature-tags%% ./cmd/tui"
 }
 
+task gui {
+    description "Run the native desktop GUI"
+    cmd "cd ui && exec go run ."
+}
+
 task webui {
     description "Run the standalone Web UI behind Gust"
     cmd "cd webui && ror dev"
