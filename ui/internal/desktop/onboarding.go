@@ -22,29 +22,14 @@ type desktopApp struct {
 }
 
 func (app *desktopApp) startupView(w *gui.Window) gui.View {
-	heading, message := "Welcome to pwk", "You don't have any linked servers yet"
-	linkLabel := "Link Server"
+	if app.store != nil && len(app.servers) > 0 {
+		return app.workspaceView(w)
+	}
+	message := "You don't have any linked servers yet"
 	link := app.openLinkServer
 	if app.store == nil {
 		message = "Couldn't open the desktop database. Check the application log and restart PWK."
 		link = nil
-	} else if len(app.servers) > 0 {
-		heading, message, linkLabel = "Linked servers", "", "Link more"
-	}
-	var details []gui.View
-	if message != "" {
-		details = append(details, zen.Paragraph(w, message, zen.BodyMD, zen.OnSurfaceVariant, 448, gui.TextAlignCenter))
-	}
-	if len(app.servers) > 0 {
-		rows := make([]gui.View, 0, len(app.servers))
-		for _, server := range app.servers {
-			rows = append(rows, linkedServerRow(w, server, app.serverStatuses[server.uid]))
-		}
-		details = append(details, gui.Column(gui.ContainerCfg{
-			Sizing: gui.FillFit, MaxWidth: 448,
-			Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(zen.SpaceSM),
-			Content: rows,
-		}))
 	}
 	return onboardingPage(w, "welcome", false, app.startupView, gui.Column(gui.ContainerCfg{
 		Sizing: gui.FillFit, MaxWidth: 768, HAlign: gui.HAlignCenter,
@@ -54,36 +39,17 @@ func (app *desktopApp) startupView(w *gui.Window) gui.View {
 			gui.Column(gui.ContainerCfg{
 				Sizing: gui.FillFit, HAlign: gui.HAlignCenter,
 				Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(zen.SpaceSM),
-				Content: append([]gui.View{onboardingHeading(w, heading, gui.TextAlignCenter)}, details...),
+				Content: []gui.View{
+					onboardingHeading(w, "Welcome to pwk", gui.TextAlignCenter),
+					zen.Paragraph(w, message, zen.BodyMD, zen.OnSurfaceVariant, 448, gui.TextAlignCenter),
+				},
 			}),
 			gui.Row(gui.ContainerCfg{
 				Sizing: gui.FitFit, Padding: gui.NewPadding(zen.SpaceXS, 0, 0, 0), SizeBorder: gui.NoBorder,
-				Content: []gui.View{linkButton("open-link-server", linkLabel, 42, link)},
+				Content: []gui.View{linkButton("open-link-server", "Link Server", 42, link)},
 			}),
 		},
 	}))
-}
-
-func linkedServerRow(w *gui.Window, server linkedServer, status serverReachability) gui.View {
-	label := server.alias
-	if label == "" {
-		label = server.baseURL
-	}
-	text, tone := "Checking…", zen.Neutral
-	switch status {
-	case serverReachable:
-		text, tone = "Reachable", zen.Positive
-	case serverUnreachable:
-		text, tone = "Unreachable", zen.Negative
-	}
-	return gui.Row(gui.ContainerCfg{
-		Sizing: gui.FillFit, VAlign: gui.VAlignMiddle,
-		Padding: gui.PaddingNone, SizeBorder: gui.NoBorder, Spacing: gui.SpacingPx(zen.SpaceSM),
-		Content: []gui.View{
-			zen.Paragraph(w, label, zen.BodyMD, zen.OnSurface, 0, gui.TextAlignLeft),
-			zen.Pill(text, tone, true),
-		},
-	})
 }
 
 func (app *desktopApp) openLinkServer(ctx gui.EventCtx) {
