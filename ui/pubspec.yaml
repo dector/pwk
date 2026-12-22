@@ -1,0 +1,41 @@
+name: pwk_desktop
+description: PWK desktop client
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  sqlite3: ^3.9.3
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/instrumentsans-OFL.txt
+    - assets/material-symbols-LICENSE.txt
+    - assets/redhatmono-OFL.txt
+    - assets/redhattext-OFL.txt
+  fonts:
+    - family: Instrument Sans
+      fonts:
+        - asset: assets/InstrumentSans-Regular.ttf
+        - asset: assets/PWKInstrumentSans-Medium.ttf
+          weight: 500
+    - family: Red Hat Text
+      fonts:
+        - asset: assets/RedHatText-SemiBold.ttf
+    - family: Red Hat Mono
+      fonts:
+        - asset: assets/RedHatMono-Regular.ttf
+        - asset: assets/PWKRedHatMono-Medium.ttf
+          weight: 500
+    - family: PWK Material Symbols
+      fonts:
+        - asset: assets/MaterialSymbolsOutlined-SemiBold.ttf
