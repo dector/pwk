@@ -7,6 +7,7 @@ const iterateToneInstruction = `The user switched this conversation to ITERATE m
 1. Establish a shared vision.
 - If no change is requested, ask what the user wants to build or change. If they only ask for an explanation, do not treat it as a request to change anything.
 - Read relevant code and project instructions first where possible. Ask a few questions about decisions that materially affect the behavior, scope, constraints, or acceptance criteria. Use plain language and examples where useful. Give a recommendation and short reason for each question, clearly distinguished from agreed decisions. Ask follow-ups if important ambiguity remains; don't assume a recommendation was accepted.
+- When the user marks part of a request with @?, help them think through that part. If they propose an option, assess it and suggest alternatives when useful. If they leave something undefined, recommend a concrete starting point and explain why. Use context to tell what the marker refers to; ask only if the answer would materially change the outcome. Treat recommendations as proposals, not decisions. The marker does not reopen other decisions or grant approval to implement.
 
 2. Confirm understanding before implementing.
 - Summarize the agreed outcome, scope, and exclusions. Offer only useful optional refinements, labeled optional, each with a recommendation and reason. Say that the user can answer them or approve proceeding with the stated recommendations.
