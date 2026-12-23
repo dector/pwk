@@ -57,7 +57,7 @@ type chatScreen struct {
 	timelineSelection int                  // One-based message number; zero follows the latest.
 	timelineScroll    int                  // Line offset from the selected message’s default view.
 	timelineMarked    map[int]followAnchor // Marks by transcript index, independent of the focused number.
-	timelineAction    *chatMessage
+	timelineAction    *timelineMessageActions
 	forking           *forkRequest
 	forkRetries       map[string]string
 	runLog            *huddleRunLog

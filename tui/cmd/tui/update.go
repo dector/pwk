@@ -369,6 +369,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case composerAnimationTick:
 		return m.updateComposerAnimation(msg)
+	case vocabularyResult:
+		msg.apply()
+		return m, nil
 	case timelineCopyExpired:
 		if c := m.chat; c != nil && c.timelineCopiedUntil == msg.deadline {
 			c.timelineCopiedUntil = time.Time{}

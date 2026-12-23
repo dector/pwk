@@ -19,6 +19,12 @@ const timelineCopyNoticeDuration = 2 * time.Second
 
 type timelineCopyExpired struct{ deadline time.Time }
 
+type timelineMessageActions struct {
+	chatMessage
+	words      []vocabularyPair
+	vocabulary *vocabularyDialog
+}
+
 func openTimeline(m *model) tea.Cmd {
 	c := m.chat
 	c.palette = nil
@@ -33,7 +39,10 @@ func openTimeline(m *model) tea.Cmd {
 func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	c := m.chat
 	pressed := key.Keystroke()
-	if c.timelineAction != nil {
+	if action := c.timelineAction; action != nil {
+		if action.vocabulary != nil {
+			return action.updateVocabulary(key)
+		}
 		if !key.IsRepeat {
 			switch pressed {
 			case "esc":
@@ -50,6 +59,11 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 				}
 			case "f":
 				return m.startFork()
+			case "v":
+				if len(action.words) > 0 {
+					action.vocabulary = &vocabularyDialog{pairs: action.words}
+					return action.vocabulary.run(nil)
+				}
 			}
 		}
 		return nil
@@ -102,7 +116,11 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 			selected--
 			if selected == 0 {
 				if pressed == "enter" {
-					c.timelineAction = &message
+					action := &timelineMessageActions{chatMessage: message}
+					if message.Role == "assistant" {
+						action.words = parseVocabulary(message.Content)
+					}
+					c.timelineAction = action
 				} else if c.timelineIsMarked(i, message) {
 					delete(c.timelineMarked, i)
 				} else {
@@ -179,6 +197,10 @@ func (c *chatScreen) timelineMessage(index int, message chatMessage) bool {
 }
 
 func (m model) renderTimelineDialog(s *screen, background string) string {
+	action := m.chat.timelineAction
+	if action.vocabulary != nil {
+		return action.vocabulary.render(s, m.height, background)
+	}
 	width, height := min(s.width, 32), max(1, m.height)
 	boxed := width >= 8 && height >= 4
 	inner, capacity := width, height
@@ -198,7 +220,7 @@ func (m model) renderTimelineDialog(s *screen, background string) string {
 			}
 		}
 		label = ansi.Truncate(label, labelWidth, "…")
-		text := label + strings.Repeat(" ", inner-ansi.StringWidth(label)-len(hotkey)) + s.accent(hotkey)
+		text := label + strings.Repeat(" ", inner-ansi.StringWidth(label)-ansi.StringWidth(hotkey)) + hotkey
 		if boxed {
 			text = s.accent("│") + " " + text + " " + s.accent("│")
 		}
@@ -220,20 +242,32 @@ func (m model) renderTimelineDialog(s *screen, background string) string {
 	if canFork {
 		actions++
 	}
+	showVocabulary := action.Role == "assistant"
+	if showVocabulary {
+		actions++
+	}
 	if capacity >= actions+2 {
 		row(s.bold("Message actions"), "")
 	}
-	row("Copy", "y")
+	row("Copy", s.accent("y"))
 	nextAction := 2
 	if canCopyAll && capacity >= nextAction {
-		row("Copy All", "Y")
+		row("Copy All", s.accent("Y"))
 		nextAction++
 	}
 	if canFork && capacity >= nextAction {
 		if m.chat.forking != nil {
 			row("Forking…", "")
 		} else {
-			row("Fork", "f")
+			row("Fork", s.accent("f"))
+		}
+		nextAction++
+	}
+	if showVocabulary && capacity >= nextAction {
+		if len(action.words) > 0 {
+			row("Vocabulary", s.accent("v"))
+		} else {
+			row(s.muted("Vocabulary (unavailable)"), s.muted("v"))
 		}
 	}
 	if capacity > actions {
