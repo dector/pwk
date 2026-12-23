@@ -105,7 +105,12 @@ func serveSharedPage(w http.ResponseWriter, r *http.Request, store *Store, reade
 		page.Model, page.Instructions = h.Config.Model, h.Config.SystemPrompt
 	}
 	if h.Lifecycle == "started" && r.Method != http.MethodHead {
-		entries, err := reader(ctx, h.UID, workspaceKey)
+		var entries []pwkhistory.TranscriptEntry
+		if usesUFO(h.Config) {
+			entries, err = store.ufo.transcript(ctx, h.Config)
+		} else {
+			entries, err = reader(ctx, h.UID, workspaceKey)
+		}
 		if err != nil {
 			var engineErr *durable.Error
 			if errors.As(err, &engineErr) && engineErr.Code == "transcript_too_large" {

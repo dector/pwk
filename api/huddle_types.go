@@ -3,6 +3,7 @@ package pwkapi
 import "time"
 
 type HuddleConfig struct {
+	Backend        string          `json:"backend,omitempty"`
 	Provider       string          `json:"provider"`
 	Model          string          `json:"model"`
 	BaseURL        string          `json:"base_url"`

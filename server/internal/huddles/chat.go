@@ -68,6 +68,15 @@ func (h *Chat) ActiveHuddleCount() int {
 			count++
 		}
 	}
+	if e := h.store.ufo; e != nil {
+		e.mu.Lock()
+		for uid := range e.runs {
+			if h.inFlight[uid] == 0 {
+				count++
+			}
+		}
+		e.mu.Unlock()
+	}
 	return count
 }
 
@@ -354,7 +363,11 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 			// Resume may initialize a worker; publish while holding admission.
 			func() {
 				defer h.prepareActivity(uid)()
-				sub, err = h.engine.Subscribe(callCtx, uid, *huddle.Config)
+				if usesUFO(huddle.Config) {
+					sub, err = h.store.ufo.subscribe(callCtx, uid, huddle.Config)
+				} else {
+					sub, err = h.engine.Subscribe(callCtx, uid, *huddle.Config)
+				}
 			}()
 			if err == nil {
 				initial := sub.Snapshot
@@ -375,7 +388,7 @@ func (h *Chat) connect(w http.ResponseWriter, r *http.Request) {
 		if !peek {
 			frame.Commands = huddleCommands(huddle)
 			policy := policyOperations(h.engine)
-			frame.ToolChangesOnSend = policy.SubmitWithTools != nil && policy.ToolSubmitReceipt != nil
+			frame.ToolChangesOnSend = !usesUFO(huddle.Config) && policy.SubmitWithTools != nil && policy.ToolSubmitReceipt != nil
 			if frame.ToolChangesOnSend {
 				enabled := spanishEnabled(huddle.Config.SystemPrompt)
 				frame.Spanish = &enabled

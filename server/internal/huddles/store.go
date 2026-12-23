@@ -51,6 +51,7 @@ type Huddle struct {
 var errHuddleHasChildren = errors.New("cannot delete a huddle with sub-huddles")
 
 type Store struct {
+	ufo               *ufoEngine
 	db                *sql.DB
 	locks             sync.Map
 	activityObservers sync.Map

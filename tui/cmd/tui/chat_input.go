@@ -320,7 +320,7 @@ func (m model) updateChatKey(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.jumpDraftEdge(pressed == "ctrl+end")
 			c.composerManualScroll = false
 		}
-	case "alt+r", "ctrl+p":
+	case "alt+r", "ctrl+p", "ctrl+alt+p":
 		return m, c.sendChatInput(pressed, c.draft, false)
 	case "enter", "ctrl+enter", "alt+enter", "ctrl+alt+enter":
 		// Holding Enter must not send a template immediately after expanding it.
@@ -406,6 +406,10 @@ func parseShellInput(input string) (script string, shell, private bool) {
 	return strings.TrimLeftFunc(input, unicode.IsSpace), true, private
 }
 
+func (c *chatScreen) isUFO() bool {
+	return c != nil && c.huddle.Config != nil && c.huddle.Config.Backend == "ufo"
+}
+
 func (c *chatScreen) canContinue() bool {
 	return c.ready && c.activity != "preparing" && c.pending == nil && c.activeWorker() == "" &&
 		c.state.Status == "failed" && c.state.ContinueFailureID != ""
@@ -423,6 +427,10 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	}
 	if key == "ctrl+p" && c.huddle.Lifecycle != "created" {
 		c.notice = "Presets can only be switched before /start"
+		return nil
+	}
+	if key == "ctrl+alt+p" && c.huddle.Lifecycle != "created" {
+		c.notice = "Backends can only be switched before /start"
 		return nil
 	}
 	if c.activity == "preparing" {
@@ -485,6 +493,11 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 	if c.pending != nil {
 		c.notice = "Awaiting acknowledgement; Alt+R retries the same request"
 		return nil
+	}
+	if key == "ctrl+alt+p" {
+		c.pending = &command{keepDraft: true, wireCommand: wireCommand{Type: "toggle_backend", RequestID: newRequestID()}}
+		c.notice = "Switching backend…"
+		return writeSocket(c, *c.pending)
 	}
 	if key == "ctrl+p" {
 		c.pending = &command{wireCommand: wireCommand{Type: "toggle_preset", RequestID: newRequestID()}}
@@ -579,7 +592,7 @@ func (c *chatScreen) sendChatInput(key, input string, keepDraft bool) tea.Cmd {
 		keepDraft:    keepDraft,
 		startsHuddle: c.huddle.Lifecycle == "created" && (kind == "start" || kind == "submit" && !strings.HasPrefix(text, "/")),
 	}
-	if kind == "submit" && !strings.HasPrefix(text, "/") {
+	if kind == "submit" && !strings.HasPrefix(text, "/") && !c.isUFO() {
 		cmd.Spanish = c.spanishOnSend()
 		cmd.ToolChanges = stagedSwitchDiff(c.stagedTools)
 		if c.huddle.Config != nil && c.huddle.Config.Mode == "normal" {

@@ -109,19 +109,22 @@ type Subscription struct {
 }
 
 type Config struct {
-	Provider       string          `json:"provider"`
-	Model          string          `json:"model"`
-	BaseURL        string          `json:"base_url"`
-	CWD            string          `json:"cwd"`
-	ProjectName    string          `json:"project_name,omitempty"`
-	ProjectUUID    string          `json:"project_uuid,omitempty"`
-	DirectoryKey   string          `json:"directory_key,omitempty"`
-	Tools          []string        `json:"tools"`
-	Skills         []string        `json:"skills"`
-	SkillSelection *SkillSelection `json:"skill_selection,omitempty"`
-	Mode           string          `json:"mode,omitempty"`
-	SystemPrompt   string          `json:"system_prompt"`
-	ThinkingLevel  string          `json:"thinking_level"`
+	Backend         string          `json:"backend,omitempty"`
+	UFOConversation string          `json:"ufo_conversation,omitempty"`
+	PiPreviewTools  []string        `json:"pi_preview_tools,omitempty"`
+	Provider        string          `json:"provider"`
+	Model           string          `json:"model"`
+	BaseURL         string          `json:"base_url"`
+	CWD             string          `json:"cwd"`
+	ProjectName     string          `json:"project_name,omitempty"`
+	ProjectUUID     string          `json:"project_uuid,omitempty"`
+	DirectoryKey    string          `json:"directory_key,omitempty"`
+	Tools           []string        `json:"tools"`
+	Skills          []string        `json:"skills"`
+	SkillSelection  *SkillSelection `json:"skill_selection,omitempty"`
+	Mode            string          `json:"mode,omitempty"`
+	SystemPrompt    string          `json:"system_prompt"`
+	ThinkingLevel   string          `json:"thinking_level"`
 }
 
 type SkillSelection struct {

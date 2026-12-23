@@ -104,6 +104,10 @@ func (h *Chat) admitWorker(ctx context.Context, uid string, cmd chatCommand, sen
 		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "not_started", Message: "Use /start before launching a worker"})
 		return false
 	}
+	if usesUFO(parent.Config) {
+		send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "UFO does not support delegation"})
+		return false
+	}
 	entry, err := h.store.reserveWorker(ctx, uid, cmd.RequestID, prompt)
 	if err != nil {
 		send(engineError(cmd.RequestID, err))

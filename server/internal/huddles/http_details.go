@@ -34,7 +34,7 @@ func (h *handler) historyPreview(w http.ResponseWriter, r *http.Request) {
 	if huddle.Config != nil {
 		workspaceKey = huddle.Config.WorkspaceKey()
 	}
-	preview, err := readHistoryPreview(ctx, h.engine, huddle.UID, workspaceKey, r.URL.Query().Get("activity") != "false")
+	preview, err := h.readHuddleHistoryPreview(ctx, huddle, workspaceKey, r.URL.Query().Get("activity") != "false")
 	if r.Context().Err() != nil {
 		return
 	}
@@ -110,7 +110,7 @@ func (h *handler) readQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queue := policyOperations(h.engine).Queue
-	if !queue.Available() || huddle.Config == nil || huddle.Config.WorkspaceKey() == "" {
+	if !queue.Available() || huddle.Config == nil || usesUFO(huddle.Config) || huddle.Config.WorkspaceKey() == "" {
 		writeError(w, http.StatusNotFound, "no queue for this huddle")
 		return
 	}
@@ -172,7 +172,12 @@ func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	result, err := h.engine.ToolResult(ctx, uid, *huddle.Config, entryID)
+	var result durable.ToolResult
+	if usesUFO(huddle.Config) {
+		result, err = h.store.ufo.toolResult(ctx, huddle.Config, entryID)
+	} else {
+		result, err = h.engine.ToolResult(ctx, uid, *huddle.Config, entryID)
+	}
 	if err != nil {
 		var engineErr *durable.Error
 		if errors.As(err, &engineErr) {
@@ -180,6 +185,8 @@ func (h *handler) toolResult(w http.ResponseWriter, r *http.Request) {
 			case "not_found":
 				writeError(w, http.StatusNotFound, "tool result not found")
 				return
+			case "backend_unavailable":
+				writeError(w, http.StatusServiceUnavailable, engineErr.Message)
 			case "not_active", "busy":
 				writeError(w, http.StatusConflict, "huddle state changed; retry the lookup")
 				return

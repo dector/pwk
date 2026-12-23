@@ -1,0 +1,422 @@
+package huddles
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	durable "github.com/dector/pwk/server/internal/pwkengine"
+	"github.com/dector/pwk/server/internal/pwkhistory"
+	"github.com/dector/ufo/pkg/ai/openai"
+	ufo "github.com/dector/ufo/pkg/harness"
+	"github.com/dector/ufo/pkg/tools"
+)
+
+const ufoBackend = "ufo"
+
+var ufoToolNames = []string{"read", "ls", "bash"}
+
+type ufoEngine struct {
+	harness           ufo.Harness
+	tools             []tools.Tool
+	supportsResponses func(context.Context, string) (bool, error)
+	mu                sync.Mutex
+	runs              map[string]*ufoRun
+	subscribers       map[string]map[chan durable.VersionedState]bool
+	revision          uint64
+}
+
+type ufoRun struct {
+	turn         ufo.LiveTurn
+	thread       ufo.Thread
+	conversation string
+	state        durable.State
+}
+
+// EnableUFO initializes the opt-in backend before the huddle routes are registered.
+func (s *Store) EnableUFO(path string, provider durable.ProviderConfig, supportsResponses func(context.Context, string) (bool, error)) (func(context.Context) error, error) {
+	catalog := []tools.Tool{tools.Read(), tools.ListFiles(), tools.Bash()}
+	harness, err := ufo.NewBuilder().WithSQLiteStore(path).
+		WithModelBackend(openai.NewClient(strings.TrimRight(provider.BaseURL, "/")+"/responses", provider.APIKey), catalog...).
+		WithAutoAbandonOnFind().Build()
+	if err != nil {
+		return nil, err
+	}
+	s.ufo = &ufoEngine{harness: harness, tools: catalog, supportsResponses: supportsResponses,
+		runs: make(map[string]*ufoRun), subscribers: make(map[string]map[chan durable.VersionedState]bool)}
+	return harness.Close, nil
+}
+
+func usesUFO(config *durable.Config) bool { return config != nil && config.Backend == ufoBackend }
+
+func ufoUnavailable() error {
+	return &durable.Error{Code: "backend_unavailable", Message: "UFO is unavailable on this server"}
+}
+
+func (e *ufoEngine) create(ctx context.Context, config durable.Config) (string, error) {
+	if e == nil {
+		return "", ufoUnavailable()
+	}
+	supported, err := e.supportsResponses(ctx, config.Model)
+	if err != nil {
+		return "", &durable.Error{Code: "backend_unavailable", Message: "Could not check the model's Responses API support"}
+	}
+	if !supported {
+		return "", &durable.Error{Code: "backend_unavailable", Message: "This model does not advertise /v1/responses, which UFO requires"}
+	}
+	// Pass an explicit absolute workspace so tools cannot fall back to the server's cwd.
+	if !filepath.IsAbs(config.CWD) {
+		return "", &durable.Error{Code: "configuration", Message: "UFO requires an absolute huddle workspace"}
+	}
+	effort := config.ThinkingLevel
+	if effort == "off" {
+		effort = ""
+	}
+	prompt := ufo.NewSystemPromptBuilder().WithBase(config.SystemPrompt).Build()
+	builder := e.harness.Session(ufo.SessionOptions{}).ConversationBuilder().
+		WithWorkdir(config.CWD).WithModel(ufo.Model{Provider: config.Provider, ID: config.Model, Effort: effort}).WithSystemPrompt(prompt)
+	var selected []tools.Tool
+	for i, name := range ufoToolNames {
+		if slices.Contains(config.Tools, name) {
+			selected = append(selected, e.tools[i])
+		}
+	}
+	if len(selected) == 0 {
+		builder = builder.WithNoTools()
+	} else {
+		builder = builder.WithTools(selected[0], selected[1:]...)
+	}
+	c, err := builder.Build(ctx)
+	if err != nil {
+		return "", err
+	}
+	return c.UID(), nil
+}
+
+func (e *ufoEngine) thread(ctx context.Context, config *durable.Config) (ufo.Thread, error) {
+	if e == nil || config.UFOConversation == "" {
+		return nil, ufoUnavailable()
+	}
+	c, err := e.harness.Session(ufo.SessionOptions{}).FindConversation(ctx, config.UFOConversation)
+	if err != nil {
+		return nil, err
+	}
+	return c.DefaultThread(), nil
+}
+
+func (e *ufoEngine) history(ctx context.Context, config *durable.Config) ([]ufo.HistoryTurn, error) {
+	if e == nil {
+		return nil, ufoUnavailable()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.historyLocked(ctx, config)
+}
+
+func (e *ufoEngine) historyLocked(ctx context.Context, config *durable.Config) ([]ufo.HistoryTurn, error) {
+	// FindConversation performs crash recovery and rejects a local active turn.
+	for _, run := range e.runs {
+		if run.conversation == config.UFOConversation {
+			return run.thread.History(ctx)
+		}
+	}
+	thread, err := e.thread(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+	return thread.History(ctx)
+}
+
+// Tool result handles are numeric for the existing tool-result route. Use
+// completed turn and step positions so handles survive a server restart.
+func ufoResultID(turn, step int) string {
+	return strconv.FormatUint(uint64(turn+1)<<24|uint64(step+1), 10)
+}
+
+func ufoAssistant(id string, step ufo.AssistantStep) durable.Message {
+	msg := durable.Message{ID: id, Role: "assistant", Content: step.Text}
+	for _, call := range step.ToolCalls {
+		args := call.Arguments
+		if !json.Valid(args) {
+			args = json.RawMessage(`null`)
+		}
+		trimmed := len(args) > 16<<10
+		if trimmed {
+			args = json.RawMessage(`null`)
+		}
+		msg.ToolCalls = append(msg.ToolCalls, durable.ToolCall{ID: call.ID, Name: call.Name, Arguments: args, ArgumentsTruncated: trimmed, Status: "running"})
+	}
+	return msg
+}
+
+func ufoUpdateTool(messages []durable.Message, result ufo.ToolResultStep, resultID string) {
+	for i := range messages {
+		for j := range messages[i].ToolCalls {
+			call := &messages[i].ToolCalls[j]
+			if call.ID == result.CallID {
+				call.Status, call.ResultEntryID = string(result.Status), resultID
+			}
+		}
+	}
+}
+
+func ufoState(history []ufo.HistoryTurn) durable.State {
+	state := durable.State{Status: "idle", FinishedReplyID: uint64(len(history))}
+	for n, turn := range history {
+		start := len(state.Messages)
+		state.Messages = append(state.Messages, durable.Message{ID: turn.UID, Role: "user", Content: turn.Input})
+		for i, step := range turn.Steps {
+			switch step := step.(type) {
+			case ufo.AssistantStep:
+				id := fmt.Sprintf("%s:a:%d", turn.UID, i)
+				state.Messages = append(state.Messages, ufoAssistant(id, step))
+			case ufo.ToolResultStep:
+				ufoUpdateTool(state.Messages[start:], step, ufoResultID(n, i))
+			}
+		}
+	}
+	return state
+}
+
+func (e *ufoEngine) subscribe(ctx context.Context, uid string, config *durable.Config) (*durable.Subscription, error) {
+	if e == nil {
+		return nil, ufoUnavailable()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var state durable.State
+	if run := e.runs[uid]; run != nil {
+		state = run.state
+	} else {
+		history, err := e.historyLocked(ctx, config)
+		if err != nil {
+			return nil, err
+		}
+		state = ufoState(history)
+	}
+	updates, done := make(chan durable.VersionedState, 1), make(chan struct{})
+	if e.subscribers[uid] == nil {
+		e.subscribers[uid] = make(map[chan durable.VersionedState]bool)
+	}
+	e.subscribers[uid][updates] = true
+	return &durable.Subscription{
+		Snapshot: durable.VersionedState{Revision: e.revision, State: state}, Updates: updates, Done: done,
+		Cancel: func() {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if e.subscribers[uid][updates] {
+				delete(e.subscribers[uid], updates)
+				if len(e.subscribers[uid]) == 0 {
+					delete(e.subscribers, uid)
+				}
+				close(done)
+			}
+		},
+	}, nil
+}
+
+// The caller holds mu and must not mutate messages already published.
+func (e *ufoEngine) publish(uid string, state durable.State) {
+	e.revision++
+	update := durable.VersionedState{Revision: e.revision, State: state}
+	for ch := range e.subscribers[uid] {
+		select {
+		case <-ch:
+		default:
+		}
+		ch <- update
+	}
+}
+
+func (e *ufoEngine) interrupt(uid string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if run := e.runs[uid]; run != nil {
+		if turn, ok := run.turn.(ufo.CancelableTurn); ok {
+			turn.Cancel()
+		}
+	}
+}
+
+func (h *Chat) submitUFO(ctx context.Context, huddle Huddle, cmd chatCommand) (string, error) {
+	e := h.store.ufo
+	if e == nil {
+		return "", ufoUnavailable()
+	}
+	uid := huddle.UID
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(cmd.Content)))
+	var oldDigest, turnUID string
+	err := h.store.db.QueryRowContext(ctx, `SELECT input_digest, turn_uid FROM huddle_ufo_submissions WHERE huddle_uid = ? AND request_id = ?`, uid, cmd.RequestID).Scan(&oldDigest, &turnUID)
+	if err == nil {
+		if oldDigest != digest {
+			return "", &durable.Error{Code: "invalid_command", Message: "Request ID was already used for a different prompt"}
+		}
+		return turnUID, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.runs[uid] != nil {
+		return "", &durable.Error{Code: "busy", Message: "Agent is busy"}
+	}
+	thread, err := e.thread(ctx, huddle.Config)
+	if err != nil {
+		return "", err
+	}
+	history, err := thread.History(ctx)
+	if err != nil {
+		return "", err
+	}
+	turn, err := thread.TrySubmit(ctx, cmd.Content).LiveTurn()
+	if err != nil {
+		return "", err
+	}
+	run := &ufoRun{turn: turn, thread: thread, conversation: huddle.Config.UFOConversation, state: ufoState(history)}
+	run.state.Status = "running"
+	run.state.Messages = append(run.state.Messages, durable.Message{ID: turn.UID(), Role: "user", Content: cmd.Content})
+	e.runs[uid] = run
+	e.publish(uid, run.state)
+	go h.watchUFO(uid, run)
+	// UFO has already accepted the turn. Record the receipt even if the socket goes away.
+	receiptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := h.store.db.ExecContext(receiptCtx, `INSERT INTO huddle_ufo_submissions VALUES (?, ?, ?, ?)`, uid, cmd.RequestID, digest, turn.UID()); err != nil {
+		slog.Error("save UFO submission receipt", "uid", uid, "error", err)
+	}
+	return turn.UID(), nil
+}
+
+func (h *Chat) watchUFO(uid string, run *ufoRun) {
+	e := h.store.ufo
+	ctx := context.Background()
+	if turn, ok := run.turn.(ufo.EventTurn); ok {
+		for event, err := range turn.EventsIter(ctx, ufo.EventOptions{ReplayUnfinished: true, IncludeTextDeltas: true}) {
+			if err != nil {
+				break
+			}
+			e.mu.Lock()
+			messages := slices.Clone(run.state.Messages)
+			var changed bool
+			id := func(id ufo.AssistantID) string { return fmt.Sprintf("%s:live:%d", turn.UID(), id) }
+			last := len(messages) - 1
+			switch event := event.(type) {
+			case ufo.AssistantTextDelta:
+				if messages[last].ID != id(event.AssistantID) {
+					messages = append(messages, durable.Message{ID: id(event.AssistantID), Role: "assistant"})
+					last++
+				}
+				messages[last].Content += event.Text
+				changed = true
+			case ufo.AssistantFinished:
+				msg := ufoAssistant(id(event.AssistantID), event.Step)
+				if messages[last].ID == msg.ID {
+					messages[last] = msg
+				} else {
+					messages = append(messages, msg)
+				}
+				changed = true
+			case ufo.ToolFinished:
+				// Copy nested slices before modifying an already-published projection.
+				for i := len(messages) - 1; i >= 0 && messages[i].Role != "user"; i-- {
+					messages[i].ToolCalls = slices.Clone(messages[i].ToolCalls)
+					ufoUpdateTool(messages[i:i+1], event.Tool.Result, "")
+				}
+				changed = true
+			}
+			if changed {
+				run.state.Messages = messages
+				e.publish(uid, run.state)
+			}
+			e.mu.Unlock()
+		}
+	}
+	_, turnErr := run.turn.Wait(ctx)
+	history, err := run.thread.History(ctx)
+	state := run.state
+	switch {
+	case turnErr == nil && err == nil:
+		state = ufoState(history)
+		if _, err := h.RecordFinishedReply(ctx, uid, state.FinishedReplyID); err != nil {
+			slog.Warn("record UFO reply", "uid", uid, "error", err)
+		}
+	case errors.Is(turnErr, ufo.ErrTurnCanceled):
+		state.Status = "idle"
+		state.Error = ""
+		state.Messages = slices.Clone(state.Messages)
+		for i := len(state.Messages) - 1; i >= 0 && state.Messages[i].Role != "user"; i-- {
+			state.Messages[i].ToolCalls = slices.Clone(state.Messages[i].ToolCalls)
+			for j := range state.Messages[i].ToolCalls {
+				if state.Messages[i].ToolCalls[j].Status == "running" {
+					state.Messages[i].ToolCalls[j].Status = "interrupted"
+				}
+			}
+		}
+	default:
+		state.Status, state.Error = "failed", "UFO could not complete the turn"
+		if turnErr != nil {
+			state.Error = turnErr.Error()
+		}
+	}
+	e.mu.Lock()
+	delete(e.runs, uid)
+	e.publish(uid, state)
+	e.mu.Unlock()
+}
+
+func (e *ufoEngine) toolResult(ctx context.Context, config *durable.Config, entryID string) (durable.ToolResult, error) {
+	history, err := e.history(ctx, config)
+	if err != nil {
+		return durable.ToolResult{}, err
+	}
+	id, _ := strconv.ParseUint(entryID, 10, 53)
+	turn, position := int(id>>24)-1, int(id&((1<<24)-1))-1
+	if turn >= 0 && turn < len(history) && position >= 0 && position < len(history[turn].Steps) {
+		if result, ok := history[turn].Steps[position].(ufo.ToolResultStep); ok {
+			for _, step := range history[turn].Steps[:position] {
+				if msg, ok := step.(ufo.AssistantStep); ok {
+					for _, call := range msg.ToolCalls {
+						if call.ID != result.CallID {
+							continue
+						}
+						text := string(result.Output)
+						if text == "" {
+							text = result.Summary
+						}
+						block, _ := json.Marshal(map[string]string{"type": "text", "text": text})
+						return durable.ToolResult{EntryID: entryID, CallID: call.ID, Name: call.Name, Content: []json.RawMessage{block}, IsError: result.Status == ufo.ToolCallFailed}, nil
+					}
+				}
+			}
+		}
+	}
+	return durable.ToolResult{}, &durable.Error{Code: "not_found", Message: "Tool result not found"}
+}
+
+func (e *ufoEngine) transcript(ctx context.Context, config *durable.Config) ([]pwkhistory.TranscriptEntry, error) {
+	history, err := e.history(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+	entries := []pwkhistory.TranscriptEntry{}
+	for _, turn := range history {
+		entries = append(entries, pwkhistory.TranscriptEntry{Role: "user", Text: turn.Input})
+		for _, step := range turn.Steps {
+			if reply, ok := step.(ufo.AssistantStep); ok && reply.Text != "" {
+				entries = append(entries, pwkhistory.TranscriptEntry{Role: "assistant", Text: reply.Text})
+			}
+		}
+	}
+	return entries, nil
+}

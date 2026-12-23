@@ -58,17 +58,21 @@ func (h *handler) transcript(w http.ResponseWriter, r *http.Request) {
 	}
 	entries := []pwkhistory.TranscriptEntry{}
 	if huddle.Lifecycle == "started" && r.Method != http.MethodHead {
-		provider, ok := h.engine.(pwkhistory.Provider)
-		if !ok {
-			writeError(w, http.StatusNotImplemented, "transcript unavailable")
-			return
+		if usesUFO(huddle.Config) {
+			entries, err = h.store.ufo.transcript(ctx, huddle.Config)
+		} else {
+			provider, ok := h.engine.(pwkhistory.Provider)
+			if !ok {
+				writeError(w, http.StatusNotImplemented, "transcript unavailable")
+				return
+			}
+			read := provider.PWKHistory().SharedTranscript
+			if read == nil {
+				writeError(w, http.StatusNotImplemented, "transcript unavailable")
+				return
+			}
+			entries, err = read(ctx, huddle.UID, huddle.Config.WorkspaceKey())
 		}
-		read := provider.PWKHistory().SharedTranscript
-		if read == nil {
-			writeError(w, http.StatusNotImplemented, "transcript unavailable")
-			return
-		}
-		entries, err = read(ctx, huddle.UID, huddle.Config.WorkspaceKey())
 		if err != nil {
 			var engineErr *durable.Error
 			switch {

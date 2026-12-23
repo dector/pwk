@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -96,4 +97,31 @@ func (b *Backend) AdvertisedDefaultModel(ctx context.Context) (string, error) {
 		return "", errors.New("model discovery returned an invalid Ruta default model")
 	}
 	return ruta.Defaults.Model, nil
+}
+
+// SupportsResponses checks the same per-model metadata as the guest provider.
+func (b *Backend) SupportsResponses(ctx context.Context, model string) (bool, error) {
+	catalog, err := b.readModelCatalog(ctx)
+	if err != nil {
+		return false, err
+	}
+	type extension struct {
+		Endpoints []string `json:"supported_endpoints"`
+	}
+	for _, raw := range catalog.Data {
+		var entry struct {
+			ID     string     `json:"id"`
+			Ruta   *extension `json:"ext-ruta"`
+			Legacy *extension `json:"ext-pproxy"`
+		}
+		if json.Unmarshal(raw, &entry) != nil || entry.ID != model {
+			continue
+		}
+		ext := entry.Ruta
+		if ext == nil {
+			ext = entry.Legacy
+		}
+		return ext != nil && slices.Contains(ext.Endpoints, "/v1/responses"), nil
+	}
+	return false, nil
 }

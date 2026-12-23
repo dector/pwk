@@ -29,6 +29,9 @@ func previewPreset(huddle Huddle) string {
 		return ""
 	}
 	config := *huddle.Config
+	if usesUFO(&config) {
+		return ""
+	}
 	if isBasic(config) {
 		return "Basic"
 	}

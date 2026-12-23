@@ -77,6 +77,17 @@ type helpFrame struct {
 }
 
 func huddleCommands(huddle Huddle) []helpCommand {
+	if usesUFO(huddle.Config) {
+		commands := []helpCommand{
+			{Command: "/help", Description: "Show commands available in this huddle state"},
+			{Command: "/info", Description: "Show huddle configuration"},
+			{Command: "/tools", Description: "Browse tool calls and results"},
+		}
+		if huddle.Lifecycle == "created" {
+			commands = append(commands, helpCommand{Command: "/start", Description: "Start without sending a prompt (the first plain prompt also starts the huddle)"})
+		}
+		return commands
+	}
 	commands := []helpCommand{
 		{Command: "/help", Description: "Show commands available in this huddle state"},
 		{Command: "/info", Description: "Show huddle configuration"},
@@ -190,10 +201,10 @@ func (h *Chat) readCommands(ctx context.Context, cancel context.CancelFunc, conn
 			}
 		}
 		if strings.TrimSpace(cmd.RequestID) == "" || len(cmd.RequestID) > 256 || strings.HasPrefix(cmd.RequestID, "pwk:queue:") || strings.HasPrefix(cmd.RequestID, agentWorkerPrefix) || strings.HasPrefix(cmd.RequestID, toolSendPrefix) ||
-			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "continue" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && cmd.Type != "worker" && cmd.Type != "cancel_worker" && !cmd.queueMutation()) ||
+			(cmd.Type != "submit" && cmd.Type != "steer" && cmd.Type != "continue" && cmd.Type != "interrupt" && cmd.Type != "start" && cmd.Type != "add_tool" && cmd.Type != "add_basic" && cmd.Type != "toggle_preset" && cmd.Type != "toggle_backend" && cmd.Type != "help" && cmd.Type != "set" && cmd.Type != "shell" && cmd.Type != "worker" && cmd.Type != "cancel_worker" && !cmd.queueMutation()) ||
 			((cmd.Type == "submit" || cmd.Type == "set" || cmd.Type == "shell") && content == "") ||
 			(cmd.Type == "add_tool" && strings.TrimSpace(cmd.Tool) == "") ||
-			(cmd.Type == "shell" && (peek || strings.ContainsRune(cmd.Content, 0))) {
+			(cmd.Type == "shell" && (peek || strings.ContainsRune(cmd.Content, 0))) || (cmd.Type == "toggle_backend" && peek) {
 			send(errorFrame{Type: "error", RequestID: cmd.RequestID, Code: "invalid_command", Message: "requestId is required; submit, set and shell require content; add_tool requires tool; shell requires a non-peek connection and no NUL bytes"})
 			continue
 		}
@@ -261,6 +272,14 @@ func (h *Chat) processCommand(ctx context.Context, uid string, cmd chatCommand, 
 	huddle, err := h.configuredHuddle(callCtx, uid)
 	if err != nil {
 		send(engineError(cmd.RequestID, err))
+		return
+	}
+	if cmd.Type == "toggle_backend" {
+		h.toggleBackend(callCtx, huddle, cmd, send)
+		return
+	}
+	if usesUFO(huddle.Config) {
+		h.processUFO(callCtx, huddle, cmd, send)
 		return
 	}
 	if cmd.Type == "submit" {

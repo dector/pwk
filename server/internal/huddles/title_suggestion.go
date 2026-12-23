@@ -42,7 +42,7 @@ func (h *handler) suggestTitle(w http.ResponseWriter, r *http.Request) {
 	if huddle.Config != nil {
 		workspaceKey = huddle.Config.WorkspaceKey()
 	}
-	preview, err := readHistoryPreview(ctx, h.engine, huddle.UID, workspaceKey, false)
+	preview, err := h.readHuddleHistoryPreview(ctx, huddle, workspaceKey, false)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			writeError(w, http.StatusGatewayTimeout, "history preview timed out")

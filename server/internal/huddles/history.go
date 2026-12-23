@@ -45,6 +45,26 @@ type committedHistoryEngine interface {
 	LiveState(string) durable.State
 }
 
+func (h *handler) readHuddleHistoryPreview(ctx context.Context, huddle Huddle, workspaceKey string, withActivity bool) (historyPreview, error) {
+	if !usesUFO(huddle.Config) {
+		return readHistoryPreview(ctx, h.engine, huddle.UID, workspaceKey, withActivity)
+	}
+	entries, err := h.store.ufo.transcript(ctx, huddle.Config)
+	if err != nil {
+		return historyPreview{}, err
+	}
+	hasMessages := len(entries) != 0
+	preview := historyPreview{HasMessages: &hasMessages}
+	for _, entry := range entries {
+		excerpt := &historyExcerptView{Role: entry.Role, Text: limitHistoryText(entry.Text, historyTextLimit)}
+		if preview.First == nil {
+			preview.First = excerpt
+		}
+		preview.Last = excerpt
+	}
+	return preview, nil
+}
+
 func readHistoryPreview(ctx context.Context, engine Engine, id, workspaceKey string, withActivity bool) (historyPreview, error) {
 	// Capture the commit before reading storage: never tag older excerpts with
 	// a commit that arrived while the read was in flight.

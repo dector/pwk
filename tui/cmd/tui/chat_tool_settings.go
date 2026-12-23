@@ -22,6 +22,13 @@ func chatToolItems(c *chatScreen) []chatAction {
 		return nil
 	}
 	enabled := c.huddle.Config.Tools
+	if c.isUFO() {
+		items := make([]chatAction, 0, len(enabled))
+		for _, name := range enabled {
+			items = append(items, chatAction{label: plain(name) + " (read-only)", toggle: menuToggleOn, disabled: readOnlyChatTool})
+		}
+		return items
+	}
 	items := []chatAction{{label: "Skills", hotkey: "S", submenu: &chatSkillActions}}
 	seen := make(map[string]bool)
 	for _, command := range c.commands {

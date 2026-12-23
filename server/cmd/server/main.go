@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -80,6 +81,18 @@ func run() error {
 		}
 	}
 	defer closeWorker()
+	closeUFO, err := store.EnableUFO(filepath.Join(dataDir, "ufo.sqlite"), provider, worker.SupportsResponses)
+	if err != nil {
+		slog.Warn("UFO backend unavailable", "error", err)
+	} else {
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := closeUFO(ctx); err != nil {
+				slog.Warn("close UFO backend", "error", err)
+			}
+		}()
+	}
 	api := http.NewServeMux()
 	apiv2.Register(api, store)
 	notifications := apiv2.RegisterNotifications(api, store)

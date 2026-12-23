@@ -460,7 +460,7 @@ func (m model) applySocketAck(e serverEvent) tea.Cmd {
 		c.notice = "Tool enabled: " + c.pending.Tool
 	} else if c.pending.Type == "add_basic" {
 		c.notice = "Basic tools selected"
-	} else if c.pending.Type == "toggle_preset" {
+	} else if c.pending.Type == "toggle_preset" || c.pending.Type == "toggle_backend" {
 		c.notice = ""
 	}
 	c.pending = nil

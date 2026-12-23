@@ -88,6 +88,13 @@ func (m model) startupLines(s *screen, width int) []string {
 		appendRow("Project", valueOrDash(config.ProjectName))
 	}
 	appendRow("Server", valueOrDash(server))
+	if config := c.huddle.Config; config != nil {
+		name := "Pi Durable"
+		if config.Backend == "ufo" {
+			name = "UFO (experimental)"
+		}
+		appendRow("Backend", plain(name)+quiet(" · Ctrl+Alt+P to switch"))
+	}
 	appendRow("Cwd", valueOrDash(cwd))
 	appendRow("Tools", tools)
 	lines = append(lines, "")

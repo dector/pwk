@@ -39,7 +39,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 		{label: "Save draft", hotkey: "s", run: stashDraft},
 		{label: "Restore draft", hotkey: "r", run: restoreDraft},
 	}}},
-	{label: "Models", hotkey: "m", group: "INPUT", submenu: &chatModelsActions},
+	{label: "Models", hotkey: "m", group: "INPUT", submenu: &chatModelsActions, disabled: (*chatScreen).isUFO},
 	{label: "Attach", hotkey: "a", group: "INPUT", available: func(c *chatScreen) bool {
 		return !c.timeline && c.queueView == nil
 	}, submenu: &chatPaletteLevel{section: "Attach", items: []chatAction{
@@ -71,7 +71,7 @@ var chatActions = chatPaletteLevel{items: []chatAction{
 	}}},
 	{label: "Huddle", hotkey: "h", group: "TOOLS", submenu: &chatPaletteLevel{section: "Huddle", items: []chatAction{
 		{label: "Queue", hotkey: "q", group: "RUN", run: openQueue, available: func(c *chatScreen) bool {
-			return c.huddle.Config.WorkspaceKey() != ""
+			return !c.isUFO() && c.huddle.Config.WorkspaceKey() != ""
 		}},
 		{label: "Interrupt", hotkey: "x", group: "RUN", run: interruptFromPalette, available: (*chatScreen).canInterrupt},
 		{label: "Timeline", hotkey: "t", group: "INSPECT", run: openTimeline},
