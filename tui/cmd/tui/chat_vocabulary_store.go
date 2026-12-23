@@ -65,21 +65,53 @@ func openVocabularyStore(ctx context.Context) (*sql.DB, error) {
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=busy_timeout(2000)"}
+	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=rw&_pragma=busy_timeout(2000)&_txlock=immediate"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err
 	}
-	_, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS vocabulary (
-		word TEXT NOT NULL,
-		meaning TEXT NOT NULL,
-		PRIMARY KEY (word, meaning)
-	)`)
-	if err != nil {
+	if err := migrateVocabularyStore(ctx, db); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+func migrateVocabularyStore(ctx context.Context, db *sql.DB) error {
+	var version int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version >= 1 {
+		return err
+	}
+	// Recheck under the write lock in case another TUI instance has migrated it.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil || version >= 1 {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS vocabulary (
+			word TEXT NOT NULL,
+			meaning TEXT NOT NULL,
+			PRIMARY KEY (word, meaning)
+		);
+		CREATE TABLE vocabulary_next (
+			word TEXT NOT NULL,
+			meaning TEXT NOT NULL,
+			sentence TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (word, meaning, sentence)
+		);
+		INSERT INTO vocabulary_next (word, meaning) SELECT word, meaning FROM vocabulary;
+		DROP TABLE vocabulary;
+		ALTER TABLE vocabulary_next RENAME TO vocabulary;
+		PRAGMA user_version = 1;
+	`)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func updateVocabularyStore(ctx context.Context, pairs []vocabularyPair, toggle *vocabularyPair) (map[vocabularyPair]bool, error) {
@@ -98,8 +130,8 @@ func updateVocabularyStore(ctx context.Context, pairs []vocabularyPair, toggle *
 	states := make(map[vocabularyPair]bool, len(pairs))
 	for _, pair := range pairs {
 		var saved bool
-		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM vocabulary WHERE word = ? AND meaning = ?)`,
-			pair.word, pair.meaning).Scan(&saved); err != nil {
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM vocabulary WHERE word = ? AND meaning = ? AND sentence = ?)`,
+			pair.word, pair.meaning, pair.sentence).Scan(&saved); err != nil {
 			return nil, err
 		}
 		states[pair] = saved
@@ -113,8 +145,8 @@ func toggleVocabularyPair(ctx context.Context, db *sql.DB, pair vocabularyPair) 
 		return false, err
 	}
 	defer tx.Rollback()
-	// Delete first to acquire the write lock before deciding whether to insert.
-	result, err := tx.ExecContext(ctx, `DELETE FROM vocabulary WHERE word = ? AND meaning = ?`, pair.word, pair.meaning)
+	result, err := tx.ExecContext(ctx, `DELETE FROM vocabulary WHERE word = ? AND meaning = ? AND sentence = ?`,
+		pair.word, pair.meaning, pair.sentence)
 	if err != nil {
 		return false, err
 	}
@@ -123,7 +155,8 @@ func toggleVocabularyPair(ctx context.Context, db *sql.DB, pair vocabularyPair) 
 		return false, err
 	}
 	if removed == 0 {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO vocabulary (word, meaning) VALUES (?, ?)`, pair.word, pair.meaning); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO vocabulary (word, meaning, sentence) VALUES (?, ?, ?)`,
+			pair.word, pair.meaning, pair.sentence); err != nil {
 			return false, err
 		}
 	}

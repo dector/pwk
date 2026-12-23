@@ -10,14 +10,14 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-type vocabularyPair struct{ word, meaning string }
+type vocabularyPair struct{ word, meaning, sentence string }
 
 var vocabularyEntry = regexp.MustCompile("^`([^`\\r\\n]+)`[ \\t]+\\(([^()\\r\\n]+)\\)")
 
 func parseVocabulary(content string) []vocabularyPair {
 	source := []byte(content)
-	last := goldmark.DefaultParser().Parse(text.NewReader(source)).LastChild()
-	quote, ok := last.(*ast.Blockquote)
+	doc := goldmark.DefaultParser().Parse(text.NewReader(source))
+	quote, ok := doc.LastChild().(*ast.Blockquote)
 	if !ok {
 		return nil
 	}
@@ -37,7 +37,7 @@ func parseVocabulary(content string) []vocabularyPair {
 			if entry == nil {
 				return nil
 			}
-			pair := vocabularyPair{strings.TrimSpace(entry[1]), strings.TrimSpace(entry[2])}
+			pair := vocabularyPair{word: strings.TrimSpace(entry[1]), meaning: strings.TrimSpace(entry[2])}
 			if pair.word == "" || pair.meaning == "" {
 				return nil
 			}
@@ -47,6 +47,12 @@ func parseVocabulary(content string) []vocabularyPair {
 			if rest != "" && len(rest) == len(tail) {
 				return nil
 			}
+		}
+	}
+	if len(pairs) > 0 {
+		context := vocabularyContext(doc, quote, source)
+		for i := range pairs {
+			pairs[i].sentence = vocabularySentence(context, pairs[i].word)
 		}
 	}
 	return pairs
