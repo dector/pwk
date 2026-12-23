@@ -201,7 +201,7 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		return nil
 	}
 	pressed := key.String()
-	if isMenuKey(key) || pressed == closeMenuKey {
+	if isMenuKey(key) || isCloseMenuKey(pressed) {
 		*palette = nil
 		return nil
 	}

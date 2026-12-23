@@ -9,14 +9,17 @@ import (
 )
 
 const (
-	menuKey      = "ctrl+,"
-	closeMenuKey = "ctrl+esc"
-	menuWidth    = 47
-	menuChevron  = "›"
+	menuKey     = "ctrl+,"
+	menuWidth   = 47
+	menuChevron = "›"
 )
 
 func isMenuKey(key tea.KeyPressMsg) bool {
 	return key.String() == menuKey || key.Keystroke() == "alt+m"
+}
+
+func isCloseMenuKey(pressed string) bool {
+	return pressed == "ctrl+esc" || pressed == "shift+esc"
 }
 
 type menuToggle uint8

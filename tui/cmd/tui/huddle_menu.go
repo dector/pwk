@@ -122,7 +122,7 @@ func (m model) updateHuddleMenu(key tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case m.settingHeadless:
 		return m, nil
-	case isMenuKey(key), pressed == closeMenuKey && !m.archiving:
+	case isMenuKey(key), isCloseMenuKey(pressed) && !m.archiving:
 		m.closeHuddleMenu()
 		return m, nil
 	case pressed == "esc":

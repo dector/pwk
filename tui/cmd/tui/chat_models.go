@@ -249,7 +249,7 @@ func (d *customModelDialog) insert(text string) {
 func (m *model) updateCustomModel(key tea.KeyPressMsg) tea.Cmd {
 	p := m.chat.palette
 	d := p.custom
-	if isMenuKey(key) || key.String() == closeMenuKey {
+	if isMenuKey(key) || isCloseMenuKey(key.String()) {
 		m.chat.palette = nil
 		return nil
 	}
