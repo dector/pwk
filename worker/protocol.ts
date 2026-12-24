@@ -103,7 +103,7 @@ export function parseConfig(input: unknown, standalone = false): Config | Standa
       thinking_level: value.thinking_level as ModelThinkingLevel,
     };
   }
-  const supportedTools = ["read", "bash", "edit", "write", "grep", "find", "ls", "worker", "codemode_js", "web_search", "web_fetch"];
+  const supportedTools = ["read", "bash", "edit", "write", "grep", "find", "ls", "worker", "codemode_js", "codemode_py", "web_search", "web_fetch"];
   if (!Array.isArray(value.tools) || value.tools.some((tool) => !supportedTools.includes(tool))) {
     throw new CommandError("configuration", `tools must be an array containing only ${supportedTools.join(", ")}`);
   }

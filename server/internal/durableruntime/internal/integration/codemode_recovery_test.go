@@ -146,6 +146,57 @@ func codemodeFixtureAwait(t *testing.T, ctx context.Context, sub *durable.Subscr
 	}
 }
 
+func TestMoeCodemodePython(t *testing.T) {
+	bundle := os.Getenv("PWK_MOEJS_TEST_BUNDLE")
+	if bundle == "" {
+		t.Skip("set PWK_MOEJS_TEST_BUNDLE to run the embedded guest integration test")
+	}
+	// The embedded interpreter must work even when no executable is on PATH.
+	t.Setenv("PATH", t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cwd := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("host fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	provider, posts := codemodeFixtureProvider(t,
+		codemodeFixtureStep{tool: "codemode_py", code: fmt.Sprintf(`from pathlib import Path
+print(Path(%q).read_text())
+Path('written.txt').write_text("quotes: '\" and $HOME")`, outside)},
+		codemodeFixtureStep{tool: "codemode_py", code: `raise ValueError('python fixture error')`, want: []string{"Python exited with code 0", "host fixture"}},
+		codemodeFixtureStep{code: `return [typeof hostCodemodePython, "codemode_py" in tools].join("/")`, want: []string{"Python exited with code 1", "Traceback", "ValueError: python fixture error"}},
+		codemodeFixtureStep{want: []string{"undefined/false"}},
+		codemodeFixtureStep{disabled: "codemode_py"},
+	)
+	worker, cfg := codemodeFixtureWorker(t, ctx, bundle, t.TempDir(), cwd, provider, "codemode_js", "codemode_py")
+	const id = "codemode-python"
+	sub, err := worker.Subscribe(ctx, id, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Cancel()
+	if _, err := worker.SubmitInput(ctx, id, cfg, durable.InputDraft{RequestID: "python-turn", Content: "Exercise Python and JavaScript.", WhenBusy: durable.RejectWhenBusy}); err != nil {
+		t.Fatal(err)
+	}
+	finished := codemodeFixtureAwait(t, ctx, sub, 0)
+	if got, err := os.ReadFile(filepath.Join(cwd, "written.txt")); err != nil || string(got) != `quotes: '" and $HOME` {
+		t.Fatalf("expected Python to write literal text in the huddle directory: %q, %v", got, err)
+	}
+	next := cfg
+	next.Tools = []string{"codemode_js"}
+	if err := worker.Configure(ctx, id, cfg, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.SubmitInput(ctx, id, next, durable.InputDraft{RequestID: "python-off", Content: "Check the tools after disabling Python.", WhenBusy: durable.RejectWhenBusy}); err != nil {
+		t.Fatal(err)
+	}
+	codemodeFixtureAwait(t, ctx, sub, finished)
+	if posts.Load() != 5 {
+		t.Fatalf("expected five model requests, got %d", posts.Load())
+	}
+}
+
 func TestMoeCodemodeBudgetContainment(t *testing.T) {
 	bundle := os.Getenv("PWK_MOEJS_TEST_BUNDLE")
 	if bundle == "" {

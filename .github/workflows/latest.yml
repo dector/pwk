@@ -58,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
-          assets=(pwk-linux-amd64 pwkd-linux-amd64)
+          assets=(pwk-linux-amd64 pwkd-linux-amd64 pwkd-third-party-notices.txt)
 
           # A queued or rerun workflow may no longer be building the tip.
           trunk_tip=$(gh api "$repo/git/ref/heads/trunk" --jq .object.sha)

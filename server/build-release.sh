@@ -17,3 +17,4 @@ mkdir -p "$root/dist"
 bash "$root/server/bundle-moejs.sh" --check-embed
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go -C "$root/server" build \
   -trimpath -tags 'embedded_moejs purego' -o "$root/dist/pwkd-linux-amd64" ./cmd/server
+cat "$root/server/licenses/go-python.txt" "$root/server/licenses/CPython.txt" > "$root/dist/pwkd-third-party-notices.txt"

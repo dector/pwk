@@ -119,7 +119,7 @@ type chatPalette struct {
 	levels          []*chatPaletteLevel
 	index           int
 	searching       bool
-	toolPrefix      bool
+	toolPrefix      string
 	query           string
 	archiving       bool
 	share           *chatShareMenu
@@ -205,13 +205,14 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 		*palette = nil
 		return nil
 	}
-	if p.toolPrefix {
+	if p.toolPrefix != "" {
 		if key.IsRepeat {
 			return nil
 		}
-		p.toolPrefix = false
+		prefix := p.toolPrefix
+		p.toolPrefix = ""
 		for _, item := range p.items() {
-			if item.hotkey == "w"+pressed {
+			if item.hotkey == prefix+strings.ToLower(pressed) {
 				return m.selectPaletteAction(palette, item)
 			}
 		}
@@ -301,10 +302,10 @@ func (m *model) updatePalette(key tea.KeyPressMsg, palette **chatPalette) tea.Cm
 			if key.IsRepeat {
 				return nil
 			}
-			if pressed == "w" {
+			if pressed == "w" || pressed == "c" {
 				for _, item := range items {
-					if strings.HasPrefix(item.hotkey, "w") && !item.isDisabled(p.chat) {
-						p.toolPrefix = true
+					if strings.HasPrefix(item.hotkey, pressed) && !item.isDisabled(p.chat) {
+						p.toolPrefix = pressed
 						break
 					}
 				}
@@ -441,8 +442,10 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	items := p.items()
 	if p.level() == &chatToolActions {
 		v.extraHint = "Enter Toggle · / Search"
-		if p.toolPrefix {
-			v.extraHint = "w… · Esc Cancel"
+		if p.toolPrefix == "c" {
+			v.extraHint = "c j JavaScript · c p Python · Esc Cancel"
+		} else if p.toolPrefix != "" {
+			v.extraHint = p.toolPrefix + "… · Esc Cancel"
 		} else if len(p.chat.stagedTools) > 0 {
 			v.extraHint = "Applies on next send"
 		} else if !p.chat.toolChangesOnSend {
@@ -487,7 +490,7 @@ func (p *chatPalette) render(s *screen, height int, title, background string) st
 	}
 	if p.searching || p.query != "" {
 		v.search = &menuSearch{query: p.query, editing: p.searching}
-		v.showHints = p.toolPrefix
+		v.showHints = p.toolPrefix != ""
 	} else {
 		v.showHints = true
 		if v.extraHint == "" {

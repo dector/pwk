@@ -129,8 +129,9 @@ func (b *Backend) Start(parent context.Context, dataDir string, onEvent func(str
 			}
 			return moejs.String(""), nil
 		}),
-		"hostToolFS":   fs.Native(ctx, loop),
-		"hostCodemode": codemodeNative(ctx, loop),
+		"hostToolFS":         fs.Native(ctx, loop),
+		"hostCodemode":       codemodeNative(ctx, loop),
+		"hostCodemodePython": codemodePythonNative(ctx, loop),
 		"hostShellStart": jsbridge.StringArgs(3, func(a []string) (moejs.Value, error) {
 			if len(jobs) >= maxShellJobs {
 				return moejs.String(`{"code":"busy","message":"Too many outstanding shell jobs"}`), nil

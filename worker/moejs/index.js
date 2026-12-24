@@ -17,6 +17,7 @@ import { runFailureText, snapshot } from "../state.ts";
 import { readTone, submitDirectInput } from "../tone.ts";
 import { askUser } from "./ask-user.js";
 import { codemode, codemodeJsTool, legacyCodemodeTool } from "./codemode.js";
+import { codemodePyTool } from "./codemode-py.js";
 import { discoverActivationStages } from "./pwk-recovery.js";
 import { bindHuddle, boundConversationId, planPwkActivation, readPwkHistory, readWorkspace, rejectConflict } from "./pwk-storage.js";
 import { moeShellExec } from "./shell.js";
@@ -51,7 +52,7 @@ function safeError(error) {
 function makeWorkerTools(huddleIds) {
   return {
     name: moeFileTools.name,
-    tools: [...moeFileTools.tools, bashTool, askUser, ...createWebTools(id => huddles.get(huddleIds.get(id))),
+    tools: [...moeFileTools.tools, bashTool, askUser, codemodePyTool, ...createWebTools(id => huddles.get(huddleIds.get(id))),
       delegation.tool(id => huddleIds.get(id)),
       delegation.handoffTool(id => huddleIds.get(id), id => huddles.get(id)?.handoff)],
   };

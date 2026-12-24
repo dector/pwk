@@ -10,11 +10,17 @@ import (
 
 var chatToolActions = chatPaletteLevel{section: "Tools", itemsForChat: chatToolItems}
 
+const (
+	codemodeJS = "codemode_js"
+	codemodePy = "codemode_py"
+)
+
 var chatToolHotkeys = map[string]string{
-	"codemode_js": "c",
-	"web_fetch":   "wf",
-	"web_search":  "ws",
-	"worker":      "W",
+	codemodeJS:   "cj",
+	codemodePy:   "cp",
+	"web_fetch":  "wf",
+	"web_search": "ws",
+	"worker":     "W",
 }
 
 func chatToolItems(c *chatScreen) []chatAction {
@@ -46,11 +52,18 @@ func chatToolItems(c *chatScreen) []chatAction {
 			seen[name] = true
 			active := slices.Contains(enabled, name)
 			state, change := toolSwitch(active, c.stagedTools, name)
+			label := plain(name)
+			if name == codemodePy {
+				label += " (not sandboxed)"
+			}
 			items = append(items, chatAction{
-				label: plain(name), hotkey: chatToolHotkeys[name], toggle: state, toggleChange: change,
+				label: label, hotkey: chatToolHotkeys[name], toggle: state, toggleChange: change,
 				run: stageChatTool(name), disabled: cannotStageChatTool,
 			})
 		}
+	}
+	if seen[codemodeJS] && seen[codemodePy] {
+		items = append(items, chatAction{label: "Toggle both code modes", hotkey: "C", run: stageBothCodemodes, disabled: cannotStageChatTool})
 	}
 	for _, name := range enabled {
 		if !seen[name] {
@@ -95,6 +108,25 @@ func stageChatTool(name string) func(*model) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+func stageBothCodemodes(m *model) tea.Cmd {
+	c := m.chat
+	enabled := c.huddle.Config.Tools
+	js, _ := toolSwitch(slices.Contains(enabled, codemodeJS), c.stagedTools, codemodeJS)
+	py, _ := toolSwitch(slices.Contains(enabled, codemodePy), c.stagedTools, codemodePy)
+	want := js == menuToggleOff && py == menuToggleOff
+	for _, name := range [...]string{codemodeJS, codemodePy} {
+		if slices.Contains(enabled, name) == want {
+			delete(c.stagedTools, name)
+		} else {
+			if c.stagedTools == nil {
+				c.stagedTools = make(map[string]bool)
+			}
+			c.stagedTools[name] = want
+		}
+	}
+	return nil
 }
 
 func (c *chatScreen) pruneStagedTools() {
