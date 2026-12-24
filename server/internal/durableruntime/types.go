@@ -12,6 +12,8 @@ type Message struct {
 	ForkEntryID    string     `json:"forkEntryId,omitempty"`
 	Role           string     `json:"role"`
 	Content        string     `json:"content"`
+	AttemptStatus  string     `json:"attemptStatus,omitempty"` // On the prompt of a saved attempt.
+	AttemptFailure string     `json:"attemptFailure,omitempty"`
 	Thinking       string     `json:"thinking,omitempty"`
 	LatestActivity string     `json:"latestActivity,omitempty"`
 	Timestamp      int64      `json:"timestamp,omitempty"`

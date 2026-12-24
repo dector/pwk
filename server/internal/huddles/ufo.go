@@ -142,7 +142,7 @@ func (e *ufoEngine) historyLocked(ctx context.Context, config *durable.Config) (
 }
 
 // Tool result handles are numeric for the existing tool-result route. Use
-// completed turn and step positions so handles survive a server restart.
+// saved turn and step positions so handles survive a server restart.
 func ufoResultID(turn, step int) string {
 	return strconv.FormatUint(uint64(turn+1)<<24|uint64(step+1), 10)
 }
@@ -175,10 +175,24 @@ func ufoUpdateTool(messages []durable.Message, result ufo.ToolResultStep, result
 }
 
 func ufoState(history []ufo.HistoryTurn) durable.State {
-	state := durable.State{Status: "idle", FinishedReplyID: uint64(len(history))}
+	state := durable.State{Status: "idle"}
 	for n, turn := range history {
 		start := len(state.Messages)
-		state.Messages = append(state.Messages, durable.Message{ID: turn.UID, Role: "user", Content: turn.Input})
+		status := string(turn.Status)
+		switch turn.Status {
+		case "", ufo.HistoryTurnCompleted:
+			status = "completed"
+			state.FinishedReplyID++
+		case ufo.HistoryTurnAbandoned:
+			status = "interrupted"
+		case ufo.HistoryTurnFailed:
+			if turn.Failure == ufo.ErrTurnCanceled.Error() {
+				status = "interrupted"
+			}
+		}
+		state.Messages = append(state.Messages, durable.Message{
+			ID: turn.UID, Role: "user", Content: turn.Input, AttemptStatus: status, AttemptFailure: turn.Failure,
+		})
 		for i, step := range turn.Steps {
 			switch step := step.(type) {
 			case ufo.AssistantStep:
@@ -188,8 +202,20 @@ func ufoState(history []ufo.HistoryTurn) durable.State {
 				ufoUpdateTool(state.Messages[start:], step, ufoResultID(n, i))
 			}
 		}
+		ufoInterruptUnfinished(state.Messages[start+1:])
 	}
 	return state
+}
+
+func ufoInterruptUnfinished(messages []durable.Message) {
+	for i := range messages {
+		for j := range messages[i].ToolCalls {
+			call := &messages[i].ToolCalls[j]
+			if call.ResultEntryID == "" {
+				call.Status = "interrupted"
+			}
+		}
+	}
 }
 
 func (e *ufoEngine) subscribe(ctx context.Context, uid string, config *durable.Config) (*durable.Subscription, error) {
@@ -349,28 +375,37 @@ func (h *Chat) watchUFO(uid string, run *ufoRun) {
 	_, turnErr := run.turn.Wait(ctx)
 	history, err := run.thread.History(ctx)
 	state := run.state
-	switch {
-	case turnErr == nil && err == nil:
+	if err == nil && len(history) > 0 && history[len(history)-1].UID == run.turn.UID() {
+		// Use committed steps for all terminal outcomes, so live and reloaded
+		// attempts expose the same tool result handles and status.
 		state = ufoState(history)
-		if _, err := h.RecordFinishedReply(ctx, uid, state.FinishedReplyID); err != nil {
-			slog.Warn("record UFO reply", "uid", uid, "error", err)
-		}
-	case errors.Is(turnErr, ufo.ErrTurnCanceled):
-		state.Status = "idle"
-		state.Error = ""
-		state.Messages = slices.Clone(state.Messages)
-		for i := len(state.Messages) - 1; i >= 0 && state.Messages[i].Role != "user"; i-- {
-			state.Messages[i].ToolCalls = slices.Clone(state.Messages[i].ToolCalls)
-			for j := range state.Messages[i].ToolCalls {
-				if state.Messages[i].ToolCalls[j].Status == "running" {
-					state.Messages[i].ToolCalls[j].Status = "interrupted"
-				}
+		if turnErr == nil {
+			if _, err := h.RecordFinishedReply(ctx, uid, state.FinishedReplyID); err != nil {
+				slog.Warn("record UFO reply", "uid", uid, "error", err)
 			}
 		}
-	default:
-		state.Status, state.Error = "failed", "UFO could not complete the turn"
+	} else {
+		// Preserve the live transcript if finalization or the history read failed.
+		state.Status, state.Error = "failed", "Could not reload the saved UFO turn"
 		if turnErr != nil {
 			state.Error = turnErr.Error()
+		}
+		state.Messages = slices.Clone(state.Messages)
+		for i := len(state.Messages) - 1; i >= 0; i-- {
+			msg := &state.Messages[i]
+			if msg.Role == "user" {
+				msg.AttemptStatus, msg.AttemptFailure = "failed", state.Error
+				if errors.Is(turnErr, ufo.ErrTurnCanceled) {
+					msg.AttemptStatus = "interrupted"
+				}
+				break
+			}
+			msg.ToolCalls = slices.Clone(msg.ToolCalls)
+			for j := range msg.ToolCalls {
+				if msg.ToolCalls[j].Status == "running" {
+					msg.ToolCalls[j].Status = "interrupted"
+				}
+			}
 		}
 	}
 	e.mu.Lock()

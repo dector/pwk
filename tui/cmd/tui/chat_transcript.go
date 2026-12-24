@@ -35,6 +35,7 @@ type transcriptPlacement struct {
 type transcriptMessageRows struct {
 	body          transcriptBlock[transcriptMessageKey]
 	thinking      transcriptBlock[string]
+	attempt       transcriptBlock[string]
 	tone          transcriptBlock[chatTone]
 	tools         []transcriptBlock[transcriptToolKey]
 	timelineTools transcriptBlock[timelineToolCounts]
@@ -116,6 +117,55 @@ func resizeTranscriptCache[T any](items []T, size int) []T {
 	}
 	clear(items[size:])
 	return items[:size]
+}
+
+// Keep transcript indexes stable for selection and caches. The Tools panel
+// reads the original state so a collapsed attempt's results stay inspectable.
+func (c *chatScreen) visibleTranscriptMessages(yield func(int, chatMessage) bool) {
+	var collapsed bool
+	for i, message := range c.state.Messages {
+		if message.Role == "user" {
+			collapsed = message.AttemptStatus != "" && c.collapsedAttempts[message.ID]
+		} else if collapsed {
+			continue
+		}
+		if !yield(i, message) {
+			return
+		}
+	}
+}
+
+func (c *chatScreen) attemptLabel(message chatMessage) string {
+	if message.AttemptStatus == "" {
+		return ""
+	}
+	collapsed := c.collapsedAttempts[message.ID]
+	var label string
+	switch message.AttemptStatus {
+	case "failed":
+		label = "Failed"
+	case "interrupted":
+		label = "Interrupted"
+	}
+	if collapsed {
+		if label != "" {
+			label += " · "
+		}
+		label += "Details collapsed"
+	} else if label != "" && message.AttemptFailure != "" {
+		label += ": " + message.AttemptFailure
+	}
+	if c.timeline {
+		if label != "" {
+			label += " · "
+		}
+		if collapsed {
+			label += "c Expand details"
+		} else {
+			label += "c Collapse details"
+		}
+	}
+	return label
 }
 
 // The result is a read-only view of the cache, valid until the next render of c.
@@ -261,7 +311,7 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 	if s.styled {
 		userPadding = 1
 	}
-	for index, message := range c.state.Messages {
+	for index, message := range c.visibleTranscriptMessages {
 		cached := &t.messages[index]
 		// Merge by time without changing durable message order or cache indexes.
 		if !c.timeline && message.Timestamp > 0 {
@@ -307,6 +357,17 @@ func (m model) transcriptLines(s *screen, c *chatScreen, mainWidth, room int, pe
 			})
 			if message.Role == "user" {
 				appendMessage(rows, &cached.body.placement, userPadding)
+				if label := c.attemptLabel(message); label != "" {
+					rows := cached.attempt.render(label, func() []string {
+						rows := wrapChatText(label, mainWidth)
+						for i := range rows {
+							rows[i] = s.muted(rows[i])
+						}
+						return rows
+					})
+					appendRows(rows, &cached.attempt.placement)
+					appendGap()
+				}
 				if validTone(message.ToneChange) {
 					tone := cached.tone.render(message.ToneChange, func() []string {
 						return []string{s.muted(ansi.Truncate("Tone: "+toneLabel(message.ToneChange), mainWidth, "…"))}

@@ -58,6 +58,7 @@ type chatScreen struct {
 	timelineScroll    int                  // Line offset from the selected message’s default view.
 	timelineMarked    map[int]followAnchor // Marks by transcript index, independent of the focused number.
 	timelineAction    *timelineMessageActions
+	collapsedAttempts map[string]bool // Hide details, not the prompt or status.
 	forking           *forkRequest
 	forkRetries       map[string]string
 	runLog            *huddleRunLog

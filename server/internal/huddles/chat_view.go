@@ -38,6 +38,8 @@ type chatMessage struct {
 	ForkEntryID    string         `json:"forkEntryId,omitempty"`
 	Role           string         `json:"role"`
 	Content        string         `json:"content"`
+	AttemptStatus  string         `json:"attemptStatus,omitempty"`
+	AttemptFailure string         `json:"attemptFailure,omitempty"`
 	ToneChange     string         `json:"toneChange,omitempty"`
 	Thinking       string         `json:"thinking,omitempty"`
 	LatestActivity string         `json:"latestActivity,omitempty"`
@@ -121,6 +123,7 @@ func projectChatState(kind string, version durable.VersionedState, policy pwkpol
 		}
 		message := chatMessage{
 			ID: m.ID, ForkEntryID: m.ForkEntryID, Role: m.Role, Content: m.Content,
+			AttemptStatus: m.AttemptStatus, AttemptFailure: m.AttemptFailure,
 			ToneChange: string(policy.MessageTones[i]), Thinking: m.Thinking, LatestActivity: m.LatestActivity, Timestamp: m.Timestamp,
 		}
 		if len(m.ToolCalls) != 0 {

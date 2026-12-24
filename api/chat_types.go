@@ -65,15 +65,17 @@ type ChatCommand struct {
 }
 
 type ChatMessage struct {
-	ID            string         `json:"id"`
-	ForkEntryID   string         `json:"forkEntryId"`
-	Role          string         `json:"role"`
-	Content       string         `json:"content"`
-	ToneChange    ChatTone       `json:"toneChange"`
-	Thinking      string         `json:"thinking"`
-	Timestamp     int64          `json:"timestamp"`
-	ToolCalls     []ToolCall     `json:"toolCalls,omitempty"`
-	QuestionBatch *QuestionBatch `json:"questionBatch,omitempty"`
+	ID             string         `json:"id"`
+	ForkEntryID    string         `json:"forkEntryId"`
+	Role           string         `json:"role"`
+	Content        string         `json:"content"`
+	AttemptStatus  string         `json:"attemptStatus,omitempty"`
+	AttemptFailure string         `json:"attemptFailure,omitempty"`
+	ToneChange     ChatTone       `json:"toneChange"`
+	Thinking       string         `json:"thinking"`
+	Timestamp      int64          `json:"timestamp"`
+	ToolCalls      []ToolCall     `json:"toolCalls,omitempty"`
+	QuestionBatch  *QuestionBatch `json:"questionBatch,omitempty"`
 }
 
 type QuestionBatch struct {

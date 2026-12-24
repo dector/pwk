@@ -76,7 +76,7 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 			c.timelineMarked = nil
 		}
 		return nil
-	case "enter", "space":
+	case "enter", "space", "c":
 		if key.IsRepeat || (pressed == "enter" && c.forking != nil) {
 			return nil
 		}
@@ -107,15 +107,27 @@ func (m model) updateTimelineKey(key tea.KeyPressMsg) tea.Cmd {
 	}
 	c.markdown.prepare(width, terminalStylesEnabled(), len(c.state.Messages))
 	count := c.timelineMessageCount()
-	if pressed == "enter" || pressed == "space" {
+	if pressed == "enter" || pressed == "space" || pressed == "c" {
 		selected := c.timelineSelected(count)
-		for i, message := range c.state.Messages {
+		for i, message := range c.visibleTranscriptMessages {
 			if !c.timelineMessage(i, message) {
 				continue
 			}
 			selected--
 			if selected == 0 {
-				if pressed == "enter" {
+				if pressed == "c" {
+					if message.Role == "user" && message.AttemptStatus != "" {
+						if c.collapsedAttempts[message.ID] {
+							delete(c.collapsedAttempts, message.ID)
+						} else {
+							if c.collapsedAttempts == nil {
+								c.collapsedAttempts = make(map[string]bool)
+							}
+							c.collapsedAttempts[message.ID] = true
+						}
+						c.timelineSelection, c.timelineScroll = c.timelineSelected(count), 0
+					}
+				} else if pressed == "enter" {
 					action := &timelineMessageActions{chatMessage: message}
 					if message.Role == "assistant" {
 						action.words = parseVocabulary(message.Content)
@@ -167,7 +179,7 @@ func (c *chatScreen) timelineMarkedMessages(yield func(chatMessage) bool) {
 	if len(c.timelineMarked) == 0 {
 		return
 	}
-	for i, message := range c.state.Messages {
+	for i, message := range c.visibleTranscriptMessages {
 		if c.timelineIsMarked(i, message) && c.timelineMessage(i, message) && !yield(message) {
 			return
 		}
@@ -183,7 +195,7 @@ func (c *chatScreen) timelineSelected(count int) int {
 
 func (c *chatScreen) timelineMessageCount() int {
 	count := 0
-	for index, message := range c.state.Messages {
+	for index, message := range c.visibleTranscriptMessages {
 		if c.timelineMessage(index, message) {
 			count++
 		}

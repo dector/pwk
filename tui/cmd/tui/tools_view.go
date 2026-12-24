@@ -44,7 +44,8 @@ func (s *screen) toolSummaryLines(call toolCall, width int) []string {
 		}
 		return strings.TrimSpace(plain(value))
 	}
-	if call.Name == "read" || call.Name == "write" || call.Name == "edit" {
+	switch strings.ToLower(call.Name) {
+	case "read", "write", "edit":
 		if path := arg("path"); path != "" {
 			label += " " + path
 		}
@@ -53,7 +54,7 @@ func (s *screen) toolSummaryLines(call toolCall, width int) []string {
 		return s.muted(ansi.Truncate(text, width, "…"))
 	}
 	lines := []string{mutedLine(label)}
-	if call.Name == "bash" {
+	if strings.EqualFold(call.Name, "bash") {
 		if command := arg("command"); command != "" {
 			if width > 2 {
 				command = "  " + command

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +9,36 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/dector/pwk/api"
 )
+
+func TestTimelineCollapsesSavedAttemptDetails(t *testing.T) {
+	c := &chatScreen{timeline: true, timelineSelection: 1, state: chatState{Messages: []chatMessage{
+		{ID: "failed", Role: "user", Content: "Original prompt", AttemptStatus: "failed", AttemptFailure: "tool budget"},
+		{Role: "assistant", Content: "Partial answer", ToolCalls: []toolCall{{ID: "bash-call", Name: "Bash", Status: "succeeded", ResultEntryID: "123", Arguments: map[string]json.RawMessage{"command": json.RawMessage(`"echo saved"`)}}}},
+		{ID: "interrupted", Role: "user", Content: "Next prompt", AttemptStatus: "interrupted"},
+	}}}
+	m, s := model{chat: c, width: 80, height: 24}, &screen{width: 80}
+	render := func(timeline bool) string {
+		c.timeline = timeline
+		rows, _, _, _, _ := m.transcriptLines(s, c, 80, 24, true)
+		return strings.Join(rows, "\n")
+	}
+	if got := render(false); !strings.Contains(got, "Failed: tool budget") || !strings.Contains(got, "echo saved") || !strings.Contains(got, "Interrupted") {
+		t.Fatalf("expanded transcript:\n%s", got)
+	}
+	render(true)
+	m.updateTimelineKey(tea.KeyPressMsg{Code: 'c'})
+	if got := render(true); !strings.Contains(got, "Original prompt") || !strings.Contains(got, "Failed · Details collapsed · c Expand details") ||
+		strings.Contains(got, "Partial answer") || strings.Contains(got, "Tools: 1") || !strings.Contains(got, "Next prompt") {
+		t.Fatalf("collapsed timeline:\n%s", got)
+	}
+	if calls := c.transcriptCalls(); len(calls) != 1 || calls[0].ResultEntryID != "123" {
+		t.Fatalf("collapsing hid saved results from Tools: %+v", calls)
+	}
+	m.updateTimelineKey(tea.KeyPressMsg{Code: 'c'})
+	if got := render(false); !strings.Contains(got, "Partial answer") || !strings.Contains(got, "echo saved") {
+		t.Fatalf("re-expanded transcript:\n%s", got)
+	}
+}
 
 func TestTimelineCopySelectedMessage(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
