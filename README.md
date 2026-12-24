@@ -51,7 +51,7 @@ Relative paths are resolved from the server process's working directory. With `r
 ### Presets and models
 
 - **Bare** is the out-of-box preset: the server's default model, reasoning off, no optional tools, and Mini mode (no instruction discovery).
-- **Basic** selects Normal mode and medium reasoning, with `read`, `bash`, `edit`, `write`, `codemode`, `web_search`, and `web_fetch` configured. It uses Ruta's advertised default model when available, otherwise the server default. Web tools are only exposed to the model when Ruta advertises them for PWK's key.
+- **Basic** selects Normal mode and medium reasoning, with `read`, `bash`, `edit`, `write`, `codemode_js`, `web_search`, and `web_fetch` configured. It uses Ruta's advertised default model when available, otherwise the server default. Web tools are only exposed to the model when Ruta advertises them for PWK's key.
 
 Press **Ctrl+P** in preview to switch presets without starting the huddle. Run `pwk +config` to create or fill in the user config (`~/.config/pwk/config.json` on a typical Linux setup). Set `default_preset` to `bare` or `basic`; `PWK_DEFAULT_PRESET` overrides it. The config also supports `timezone` and a list of `models`.
 
@@ -67,11 +67,11 @@ Skills need YAML `name` and `description` fields. The first valid duplicate name
 
 ### Tool access
 
-Use `/t +NAME` or `/t -NAME` (`/tool` is equivalent) in preview or in an idle, started huddle. `/+tool NAME` also enables a tool in preview. Configurable tools are `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `worker`, `codemode`, `web_search`, and `web_fetch`.
+Use `/t +NAME` or `/t -NAME` (`/tool` is equivalent) in preview or in an idle, started huddle. `/+tool NAME` also enables a tool in preview. Configurable tools are `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `worker`, `codemode_js`, `web_search`, and `web_fetch`.
 
 - **Discovery:** `grep`, `find`, and `ls` are off in both presets. `grep` searches file contents and requires `rg` on the **server's** `PATH`. `find` matches globs, includes dotfiles, and honors `.gitignore`, `.ignore`, and `.rgignore` in the tree and its ancestors, but not Git's global excludes or `.git/info/exclude`. `ls` lists directory entries, including dotfiles. None requires `bash`. Read-only does not mean repo-only: these tools can read outside the workspace within the server user's OS permissions.
 - **Web:** `web_search` and `web_fetch` can be toggled separately. They support public content only; PWK sends the query or URL to Ruta, not to the target site. Upstream search/fetch keys stay in Ruta. If Ruta permissions change, toggle the tool off and back on to refresh availability. Ruta also checks permissions on every call.
-- **Codemode:** Scripts run in a separate JavaScript runtime with time and memory limits and no direct host access. They can call only the tools enabled for the huddle, and those tools keep their normal permissions. Journaled nested results are replayed after restart without rerunning the tools. A non-retryable call such as `bash` that was in flight at interruption may already have produced side effects.
+- **JavaScript (`codemode_js`):** Scripts run in a separate JavaScript runtime with time and memory limits and no direct host access. They can call only the tools enabled for the huddle, and those tools keep their normal permissions. Journaled nested results are replayed after restart without rerunning the tools. A non-retryable call such as `bash` that was in flight at interruption may already have produced side effects. Existing `codemode` selections upgrade automatically; use `/t +codemode_js` for new selections.
 
 ## Work in the TUI
 

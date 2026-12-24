@@ -9,7 +9,7 @@ import (
 
 const basicReasoning = "medium"
 
-var basicTools = []string{"read", "bash", "edit", "write", "codemode", "web_search", "web_fetch"}
+var basicTools = []string{"read", "bash", "edit", "write", "codemode_js", "web_search", "web_fetch"}
 
 func isBasic(config durable.Config) bool {
 	// Model choice is independent of the preset's mode, tools, and reasoning.

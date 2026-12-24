@@ -11,10 +11,10 @@ import (
 var chatToolActions = chatPaletteLevel{section: "Tools", itemsForChat: chatToolItems}
 
 var chatToolHotkeys = map[string]string{
-	"codemode":   "c",
-	"web_fetch":  "wf",
-	"web_search": "ws",
-	"worker":     "W",
+	"codemode_js": "c",
+	"web_fetch":   "wf",
+	"web_search":  "ws",
+	"worker":      "W",
 }
 
 func chatToolItems(c *chatScreen) []chatAction {

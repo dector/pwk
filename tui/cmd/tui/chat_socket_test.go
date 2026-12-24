@@ -176,7 +176,7 @@ func TestPreviewPromptUsesNormalAcknowledgement(t *testing.T) {
 }
 
 func TestPreviewForwardsToolAliasesWithoutStarting(t *testing.T) {
-	for _, input := range []string{"/t +codemode", "/tool -read"} {
+	for _, input := range []string{"/t +codemode_js", "/tool -read"} {
 		c := &chatScreen{
 			conn: &pwkapi.ChatConn{}, ready: true,
 			huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "created"}},
@@ -188,13 +188,13 @@ func TestPreviewForwardsToolAliasesWithoutStarting(t *testing.T) {
 }
 
 func TestPreviewCanOptIntoCodemode(t *testing.T) {
-	const input = "/+tool codemode"
+	const input = "/+tool codemode_js"
 	c := &chatScreen{
 		conn: &pwkapi.ChatConn{}, ready: true,
 		huddle: huddle{wireHuddle: wireHuddle{Lifecycle: "created"}},
 		draft:  input, cursor: len(input),
 	}
-	if cmd := c.sendChatInput("enter", input, false); cmd == nil || c.pending == nil || c.pending.Type != "add_tool" || c.pending.Tool != "codemode" || c.pending.startsHuddle {
+	if cmd := c.sendChatInput("enter", input, false); cmd == nil || c.pending == nil || c.pending.Type != "add_tool" || c.pending.Tool != "codemode_js" || c.pending.startsHuddle {
 		t.Fatalf("expected opt-in without starting, got %+v (notice %q)", c.pending, c.notice)
 	}
 }

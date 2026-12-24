@@ -23,8 +23,10 @@ import (
 const codemodeFixtureReply = "Codemode checks finished."
 
 type codemodeFixtureStep struct {
-	code string   // empty sends the final assistant reply
-	want []string // substrings expected in the previous Codemode result
+	code     string   // empty sends the final assistant reply
+	want     []string // substrings expected in the previous Codemode result
+	tool     string   // required offered Codemode name; defaults to codemode_js
+	disabled string   // Codemode name that must not be offered
 }
 
 func codemodeFixtureProvider(t *testing.T, steps ...codemodeFixtureStep) (durable.ProviderConfig, *atomic.Int32) {
@@ -46,6 +48,7 @@ func codemodeFixtureProvider(t *testing.T, steps ...codemodeFixtureStep) (durabl
 			http.Error(w, "unexpected fixture request", http.StatusBadRequest)
 		}
 		var request struct {
+			Tools    []struct{ Function struct{ Name string } }
 			Messages []struct {
 				Role, Content string
 				CallID        string `json:"tool_call_id"`
@@ -56,6 +59,22 @@ func codemodeFixtureProvider(t *testing.T, steps ...codemodeFixtureStep) (durabl
 			return
 		}
 		step := steps[round-1]
+		toolName := step.tool
+		if toolName == "" {
+			toolName = "codemode_js"
+		}
+		offered := false
+		for _, tool := range request.Tools {
+			offered = offered || tool.Function.Name == toolName
+			if tool.Function.Name == step.disabled {
+				reject("unexpected offered tool %s", step.disabled)
+				return
+			}
+		}
+		if !offered {
+			reject("expected offered tool %s", toolName)
+			return
+		}
 		if len(step.want) != 0 {
 			var result string
 			for _, message := range request.Messages {
@@ -76,7 +95,7 @@ func codemodeFixtureProvider(t *testing.T, steps ...codemodeFixtureStep) (durabl
 		}
 		if step.code != "" {
 			args, _ := json.Marshal(map[string]string{"code": step.code})
-			chunk(fmt.Sprintf(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_%d","type":"function","function":{"name":"codemode","arguments":%q}}]}`, round, string(args)), "null")
+			chunk(fmt.Sprintf(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_%d","type":"function","function":{"name":%q,"arguments":%q}}]}`, round, toolName, string(args)), "null")
 			chunk(`{}`, `"tool_calls"`)
 		} else {
 			chunk(fmt.Sprintf(`{"role":"assistant","content":%q}`, codemodeFixtureReply), "null")
@@ -103,18 +122,18 @@ func codemodeFixtureWorker(t *testing.T, ctx context.Context, bundle, dir, cwd s
 	return worker, cfg
 }
 
-func codemodeFixtureAwait(t *testing.T, ctx context.Context, sub *durable.Subscription) {
+func codemodeFixtureAwait(t *testing.T, ctx context.Context, sub *durable.Subscription, after uint64) uint64 {
 	t.Helper()
 	state := sub.Snapshot.State
 	for {
 		if state.Status == "failed" {
 			t.Fatalf("Codemode turn failed: %s", state.Error)
 		}
-		if state.Status == "idle" && state.FinishedReplyID != 0 {
+		if state.Status == "idle" && state.FinishedReplyID > after {
 			if last := len(state.Messages) - 1; last < 0 || state.Messages[last].Role != "assistant" || state.Messages[last].Content != codemodeFixtureReply {
 				t.Fatalf("unexpected finished turn: %+v", state)
 			}
-			return
+			return state.FinishedReplyID
 		}
 		select {
 		case frame := <-sub.Updates:
@@ -151,7 +170,7 @@ func TestMoeCodemodeBudgetContainment(t *testing.T) {
 		codemodeFixtureStep{want: []string{"Script completed", "healthy-after-memory"}},
 	)
 	cwd := t.TempDir()
-	worker, cfg := codemodeFixtureWorker(t, ctx, bundle, t.TempDir(), cwd, provider, "codemode", "write")
+	worker, cfg := codemodeFixtureWorker(t, ctx, bundle, t.TempDir(), cwd, provider, "codemode_js", "write")
 	const id = "codemode-budgets"
 	sub, err := worker.Subscribe(ctx, id, cfg)
 	if err != nil {
@@ -161,7 +180,7 @@ func TestMoeCodemodeBudgetContainment(t *testing.T) {
 	if _, err := worker.SubmitInput(ctx, id, cfg, durable.InputDraft{RequestID: "budget-turn", Content: "Exercise the Codemode limits.", WhenBusy: durable.RejectWhenBusy}); err != nil {
 		t.Fatal(err)
 	}
-	codemodeFixtureAwait(t, ctx, sub)
+	codemodeFixtureAwait(t, ctx, sub, 0)
 	if posts.Load() != 5 {
 		t.Fatalf("expected five model requests, got %d", posts.Load())
 	}
@@ -186,9 +205,14 @@ func TestMoeCodemodeCrashReplay(t *testing.T) {
 		childCwd      = "PWK_TEST_CODEMODE_CRASH_CWD"
 		childProvider = "PWK_TEST_CODEMODE_CRASH_PROVIDER"
 	)
+	// Optionally exercise an upgrade rather than a same-version restart.
+	crashBundle, crashName := bundle, "codemode_js"
+	if legacy := os.Getenv("PWK_MOEJS_TEST_LEGACY_CODEMODE_BUNDLE"); legacy != "" {
+		crashBundle, crashName = legacy, "codemode"
+	}
 	if dir := os.Getenv(childDir); dir != "" {
 		provider := durable.ProviderConfig{BaseURL: os.Getenv(childProvider), Model: "sol", APIKey: "fake-only"}
-		worker, cfg := codemodeFixtureWorker(t, ctx, bundle, dir, os.Getenv(childCwd), provider, "codemode", "bash")
+		worker, cfg := codemodeFixtureWorker(t, ctx, crashBundle, dir, os.Getenv(childCwd), provider, crashName, "bash")
 		sub, err := worker.Subscribe(ctx, id, cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -202,14 +226,15 @@ func TestMoeCodemodeCrashReplay(t *testing.T) {
 	}
 
 	provider, posts := codemodeFixtureProvider(t,
-		codemodeFixtureStep{code: `const completed = await tools.bash({command: 'echo once >> completed-count; echo saved-result'});
+		codemodeFixtureStep{tool: crashName, code: `const completed = await tools.bash({command: 'echo once >> completed-count; echo saved-result'});
 let interrupted;
 try {
   await tools.bash({command: 'owner=$PPID; echo once >> running-count; for ((n=0; n<300; n++)); do kill -0 "$owner" 2>/dev/null || exit 0; sleep 0.05; done'});
   interrupted = 'unexpected success';
 } catch (error) { interrupted = error.message; }
 return {completed: completed.output, interrupted};`},
-		codemodeFixtureStep{want: []string{"Script completed", "saved-result", "was interrupted", "may have partially run"}},
+		codemodeFixtureStep{tool: crashName, want: []string{"Script completed", "saved-result", "was interrupted", "may have partially run"}},
+		codemodeFixtureStep{disabled: "codemode"},
 	)
 	dir, cwd := t.TempDir(), t.TempDir()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMoeCodemodeCrashReplay$")
@@ -253,15 +278,19 @@ return {completed: completed.output, interrupted};`},
 	}
 	wait = nil
 
-	worker, cfg := codemodeFixtureWorker(t, ctx, bundle, dir, cwd, provider, "codemode", "bash")
+	worker, cfg := codemodeFixtureWorker(t, ctx, bundle, dir, cwd, provider, "codemode_js", "bash")
 	sub, err := worker.Subscribe(ctx, id, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sub.Cancel()
-	codemodeFixtureAwait(t, ctx, sub)
-	if posts.Load() != 2 {
-		t.Fatalf("expected the original request and one continuation, got %d requests", posts.Load())
+	finished := codemodeFixtureAwait(t, ctx, sub, 0)
+	if _, err := worker.SubmitInput(ctx, id, cfg, durable.InputDraft{RequestID: "after-replay", Content: "Check the next turn's tool name.", WhenBusy: durable.RejectWhenBusy}); err != nil {
+		t.Fatal(err)
+	}
+	codemodeFixtureAwait(t, ctx, sub, finished)
+	if posts.Load() != 3 {
+		t.Fatalf("expected the original request, continuation, and next turn, got %d requests", posts.Load())
 	}
 	for _, name := range []string{"completed-count", "running-count"} {
 		if data, err := os.ReadFile(filepath.Join(cwd, name)); err != nil || string(data) != "once\n" {

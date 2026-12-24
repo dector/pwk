@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/
 import { OutputBuffer } from "@earendil-works/chord/output";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
-import { ConversationBusy, ConversationIdle, Harness, InboxDoc, LiveDoc, ProviderDoc, ROOT_CONVERSATION_ID, UsageDoc, createRegistry, createSession, configure } from "@earendil-works/pi-durable";
+import { AgentDoc, ConversationBusy, ConversationIdle, Harness, InboxDoc, LiveDoc, ProviderDoc, ROOT_CONVERSATION_ID, UsageDoc, createRegistry, createSession, configure } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { DelegationBridge } from "../delegation.ts";
@@ -16,7 +16,7 @@ import { CommandError, parse, parseConfig, parseEntryId, workspaceKey } from "..
 import { runFailureText, snapshot } from "../state.ts";
 import { readTone, submitDirectInput } from "../tone.ts";
 import { askUser } from "./ask-user.js";
-import { codemode } from "./codemode.js";
+import { codemode, codemodeJsTool, legacyCodemodeTool } from "./codemode.js";
 import { discoverActivationStages } from "./pwk-recovery.js";
 import { bindHuddle, boundConversationId, planPwkActivation, readPwkHistory, readWorkspace, rejectConflict } from "./pwk-storage.js";
 import { moeShellExec } from "./shell.js";
@@ -62,9 +62,9 @@ function agentTools(workerTools, config, webTools, handoff = false) {
   const tools = workerTools.tools.filter(tool => tool === askUser ||
     (config.tools.includes(tool.name) && (!isWebTool(tool.name) || webTools?.has(tool.name))) ||
     (handoff && tool.name === "handoff"));
-  if (config.tools.includes("codemode")) {
+  if (config.tools.includes(codemodeJsTool.name)) {
     extensions.push(codemode);
-    tools.push(...codemode.tools);
+    tools.push(codemodeJsTool);
   }
   return { extensions, tools };
 }
@@ -185,6 +185,19 @@ const queueOutput = (id, huddle) => ({ emit, publishState: () => publish(id, hud
 function workspaceReady(huddle) {
   return !huddle.sharedRoute || workspaces.get(huddle.sharedRoute) === huddle.workspace;
 }
+async function retireLegacyCodemode(huddle) {
+  if (!huddle.legacyCodemode) return;
+  const { root } = huddle;
+  const retired = await root.commit(async tx => {
+    if ((await tx.doc(LiveDoc, root.id)).run) return false;
+    const agent = await tx.doc(AgentDoc, root.id);
+    if (Array.isArray(agent.tools)) {
+      agent.tools = agent.tools.map(name => name === legacyCodemodeTool.name ? codemodeJsTool.name : name);
+    }
+    return true;
+  }, context);
+  if (retired) huddle.legacyCodemode = false;
+}
 async function startWatch(id, huddle) {
   const { watch } = huddle;
   const queueWatch = huddle.standalone ? undefined : promptQueueWatch(id, huddle, context, queueOutput(id, huddle),
@@ -199,10 +212,12 @@ async function startWatch(id, huddle) {
     if (huddle.standalone) return;
     const autoSendAfterRun = trackQueueRuns?.(live, state);
     const handoffEnded = huddle.handoff && !live?.run?.inputs.includes(huddle.handoff.submissionId);
-    if ((!handoffEnded && !autoSendAfterRun) || closing || !workspaceReady(huddle)) return;
+    const legacyEnded = huddle.legacyCodemode && !live?.run;
+    if ((!handoffEnded && !legacyEnded && !autoSendAfterRun) || closing || !workspaceReady(huddle)) return;
     // Release stops the watch on this lane, so the watch must not await it.
     inLane(lanes, huddle.key, async () => {
       if (closing || huddles.get(huddle.key) !== huddle) return;
+      if (legacyEnded) await retireLegacyCodemode(huddle);
       await retireHandoff(huddle);
       if (autoSendAfterRun) await autoSendAfterRun();
     }).catch(() => hostFatal("could not finish huddle run cleanup"));
@@ -272,14 +287,20 @@ async function stageHuddle(workspace, id, stage, { sharedRoute, standalone }) {
   const { harness, models, storage } = workspace;
   const { config, boundId, providerId, webTools, discovery: { provider, advertisedThinkingLevels: levels, toolsURL } } = stage;
   const settings = agent(workspace, config, providerId, webTools);
-  let root;
-  if (!sharedRoute) {
-    root = await harness.root(context, { agent: settings });
-    await root.configure(settings, context);
-  } else if (boundId !== undefined) {
-    root = await harness.conversation(boundId, context);
+  let root, legacyCodemode = false;
+  if (!sharedRoute || boundId !== undefined) {
+    root = !sharedRoute ? await harness.root(context, { agent: settings }) : await harness.conversation(boundId, context);
     if (!root) throw new CommandError("configuration", "Workspace huddle binding is missing its conversation");
-    await root.configure(settings, context);
+    legacyCodemode = await root.commit(async tx => {
+      // Recovered tool tasks resolve by their saved name. Wait for the old
+      // turn to finish before changing the offered tool for this huddle.
+      const savedTools = (await tx.doc(AgentDoc, root.id)).tools;
+      const keepLegacy = settings.tools.includes(codemodeJsTool) && Array.isArray(savedTools) &&
+        savedTools.includes(legacyCodemodeTool.name) && (await tx.doc(LiveDoc, root.id)).run !== undefined;
+      const tools = keepLegacy ? settings.tools.map(tool => tool === codemodeJsTool ? legacyCodemodeTool : tool) : settings.tools;
+      await configure(tx, root.id, { ...settings, tools });
+      return keepLegacy;
+    }, context);
   } else {
     root = await harness.createConversation({ ownership: { kind: "ownerless" }, agent: settings,
       init: bindHuddle(id),
@@ -289,7 +310,7 @@ async function stageHuddle(workspace, id, stage, { sharedRoute, standalone }) {
   workspace.huddleIds?.set(root.id, id);
   models.setProvider(provider);
   return { key: huddleKey(id, standalone), config, workspace, models, storage, harness, root, conversation: root, watch,
-    levels, provider: providerId, sharedRoute, standalone, toolsURL, webTools,
+    levels, provider: providerId, sharedRoute, standalone, toolsURL, webTools, legacyCodemode,
     activationGeneration: ++nextActivationGeneration };
 }
 async function activate({ huddleId: id, config, recoveryConfigs, standalone }) {
@@ -554,6 +575,7 @@ async function execute(command) {
     await release(huddle);
     return {};
   }
+  if (huddle?.legacyCodemode) await retireLegacyCodemode(huddle);
   if (huddle?.handoff) await retireHandoff(huddle);
   if (method === "prompt_queue") {
     let result;

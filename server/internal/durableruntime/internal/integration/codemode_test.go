@@ -46,14 +46,14 @@ func testMoeCodemodeRoundTrip(t *testing.T, discovery bool) {
 	code := `for (const name of ["process", "fetch", "require", "hostShellStart", "hostSQL", "hostToolFS", "hostCodemode"]) {
   if (name in globalThis) throw new Error("unexpected host capability: " + name);
 }
-for (const name of ["bash", "write", "edit", "worker", "codemode"]) {
+for (const name of ["bash", "write", "edit", "worker", "codemode_js"]) {
   if (name in tools) throw new Error("unexpected nested tool: " + name);
 }
 if (typeof models !== "undefined") throw new Error("unexpected model helper");
 const declaration = await api("read");
 if (typeof declaration !== "string" || !declaration.includes("path")) throw new Error("missing read declaration");
 `
-	selected := []string{"read", "codemode"}
+	selected := []string{"read", "codemode_js"}
 	if discovery {
 		selected = append(selected, "grep", "find", "ls")
 		code += `const [found, matches, entries] = await Promise.all([
@@ -111,12 +111,12 @@ return file.split("\n")[0];`
 				found := false
 				for _, tool := range request.Tools {
 					names = append(names, tool.Function.Name)
-					if tool.Function.Name == "codemode" {
+					if tool.Function.Name == "codemode_js" {
 						_, found = tool.Function.Parameters.Properties["code"]
 					}
 				}
 				if !found {
-					reject("expected codemode with a code parameter, got tools %v", names)
+					reject("expected codemode_js with a code parameter, got tools %v", names)
 					return
 				}
 				want := append([]string{"ask_user"}, selected...)
@@ -159,7 +159,7 @@ return file.split("\n")[0];`
 				fmt.Fprintf(w, "data: {\"id\":\"codemode-%d\",\"model\":\"sol\",\"created\":1,\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":%s}]}\n\n", round, delta, finish)
 			}
 			if round == 1 {
-				chunk(fmt.Sprintf(`{"role":"assistant","tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":"codemode","arguments":%q}}]}`, callID, string(args)), "null")
+				chunk(fmt.Sprintf(`{"role":"assistant","tool_calls":[{"index":0,"id":%q,"type":"function","function":{"name":"codemode_js","arguments":%q}}]}`, callID, string(args)), "null")
 				chunk(`{}`, `"tool_calls"`)
 			} else {
 				chunk(fmt.Sprintf(`{"role":"assistant","content":%q}`, reply), "null")

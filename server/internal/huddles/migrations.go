@@ -18,7 +18,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 13 {
+	if version > 14 {
 		return fmt.Errorf("unsupported schema version %d", version)
 	}
 	if version == 0 {
@@ -208,6 +208,26 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		)
 	`); err != nil {
 		return err
+	}
+	if version < 14 {
+		// Rename the opt-in in saved configs and pending writes. Leave Durable's
+		// historical tool calls untouched so an interrupted turn can replay.
+		for _, field := range []struct{ table, column, path string }{
+			{"huddles", "config", "'$.tools'"},
+			{"huddle_forks", "config", "'$.tools'"},
+			{"huddle_tool_sends", "tools", "CASE json_type(tools) WHEN 'array' THEN '$' ELSE '$.tools' END"},
+		} {
+			query := fmt.Sprintf(`UPDATE %[1]s SET %[2]s = json_set(%[2]s, %[3]s, json((
+				SELECT json_group_array(CASE value WHEN 'codemode' THEN 'codemode_js' ELSE value END ORDER BY key)
+				FROM json_each(%[2]s, %[3]s)
+			))) WHERE EXISTS (SELECT 1 FROM json_each(%[2]s, %[3]s) WHERE value = 'codemode')`, field.table, field.column, field.path)
+			if _, err := tx.ExecContext(ctx, query); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 14"); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

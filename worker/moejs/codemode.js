@@ -112,4 +112,9 @@ function launch(data, events) {
 
 const sandbox = new CodemodeSandboxBase({ timeoutMs: 60_000 }, launch);
 // Opting in to scripting does not opt in to extra model calls or image generation.
-export const codemode = createCodemodeExtension({ sandbox, models: false });
+const extension = createCodemodeExtension({ sandbox, models: false });
+// Keep Pi's extension identity, grammar, and execution for saved calls. The old
+// tool is selected only while an interrupted pre-rename turn is recovering.
+export const [legacyCodemodeTool] = extension.tools;
+export const codemodeJsTool = { ...legacyCodemodeTool, name: "codemode_js" };
+export const codemode = { ...extension, tools: [codemodeJsTool, legacyCodemodeTool] };
