@@ -6,7 +6,7 @@ require (
 	github.com/MoeForge/moejs v0.2.0-alpha.1
 	github.com/coder/websocket v1.8.15
 	github.com/dector/kdly v0.0.0-20261213085454-19c2a92adb68
-	github.com/dector/ufo v0.0.0-20261223102007-a79e3efa0f8b
+	github.com/dector/ufo v0.0.0-20261224003144-38fa9a3b8e26
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/joho/godotenv v1.5.1
 	github.com/matoous/go-nanoid/v2 v2.1.0
@@ -43,6 +43,7 @@ require (
 	github.com/skeema/knownhosts v1.3.1 // indirect
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/image v0.45.0 // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect

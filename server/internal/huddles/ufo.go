@@ -20,6 +20,9 @@ import (
 	"github.com/dector/ufo/pkg/ai/openai"
 	ufo "github.com/dector/ufo/pkg/harness"
 	"github.com/dector/ufo/pkg/tools"
+	"github.com/dector/ufo/pkg/tools/bash"
+	"github.com/dector/ufo/pkg/tools/listfiles"
+	"github.com/dector/ufo/pkg/tools/read"
 )
 
 const ufoBackend = "ufo"
@@ -45,9 +48,10 @@ type ufoRun struct {
 
 // EnableUFO initializes the opt-in backend before the huddle routes are registered.
 func (s *Store) EnableUFO(path string, provider durable.ProviderConfig, supportsResponses func(context.Context, string) (bool, error)) (func(context.Context) error, error) {
-	catalog := []tools.Tool{tools.Read(), tools.ListFiles(), tools.Bash()}
+	catalog := []tools.Tool{read.New(), listfiles.New(), bash.New()}
 	harness, err := ufo.NewBuilder().WithSQLiteStore(path).
-		WithModelBackend(openai.NewClient(strings.TrimRight(provider.BaseURL, "/")+"/responses", provider.APIKey), catalog...).
+		WithModelBackend(openai.NewClient(strings.TrimRight(provider.BaseURL, "/")+"/responses", provider.APIKey)).
+		WithToolRegistry(ufo.NewToolRegistry(catalog...)).
 		WithAutoAbandonOnFind().Build()
 	if err != nil {
 		return nil, err
