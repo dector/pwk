@@ -6,7 +6,7 @@ require (
 	github.com/MoeForge/moejs v0.2.0-alpha.1
 	github.com/coder/websocket v1.8.15
 	github.com/dector/kdly v0.0.0-20261213085454-19c2a92adb68
-	github.com/dector/ufo v0.0.0-20261225133604-f33d0aa8971b
+	github.com/dector/ufo v0.0.0-20261225135613-03f052036448
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/goccy/go-python v0.4.0
 	github.com/joho/godotenv v1.5.1
