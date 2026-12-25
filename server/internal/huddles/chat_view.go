@@ -75,9 +75,10 @@ type chatContextUsage struct {
 }
 
 type chatSessionUsage struct {
-	Input     int64  `json:"input"`
-	Output    int64  `json:"output"`
-	CacheRead *int64 `json:"cacheRead,omitempty"`
+	Input            int64  `json:"input"`
+	Output           int64  `json:"output"`
+	CacheRead        *int64 `json:"cacheRead,omitempty"`
+	CacheReadPartial bool   `json:"cacheReadPartial,omitempty"` // Some counted input has no cache data.
 }
 
 type chatRateLimitWindow struct {

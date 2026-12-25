@@ -26,6 +26,7 @@ type (
 	State            = core.State
 	VersionedState   = core.VersionedState
 	ContextUsage     = core.ContextUsage
+	SessionUsage     = core.SessionUsage
 	Subscription     = core.Subscription
 	Message          = core.Message
 	ToolCall         = core.ToolCall

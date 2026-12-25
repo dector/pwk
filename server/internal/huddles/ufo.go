@@ -188,6 +188,29 @@ func ufoContextUsage(window ufo.ContextWindow) *durable.ContextUsage {
 	return &durable.ContextUsage{Tokens: int64(window.Usage.TotalTokens), ContextWindow: int64(window.MaxTokens)}
 }
 
+// ufoSessionUsage adds one saved reply without mutating any previously published state.
+func ufoSessionUsage(prior *durable.SessionUsage, reply *ufo.TokenUsage) *durable.SessionUsage {
+	if reply == nil {
+		return prior
+	}
+	total := &durable.SessionUsage{}
+	if prior != nil {
+		*total = *prior
+	}
+	total.Input += int64(reply.InputTokens)
+	total.Output += int64(reply.OutputTokens)
+	if reply.CachedInputTokens != nil {
+		cached := int64(*reply.CachedInputTokens)
+		if total.CacheRead != nil {
+			cached += *total.CacheRead
+		}
+		total.CacheRead = &cached
+	} else if reply.InputTokens > 0 {
+		total.CacheReadPartial = true
+	}
+	return total
+}
+
 func ufoState(history []ufo.HistoryTurn) durable.State {
 	state := durable.State{Status: "idle"}
 	for n, turn := range history {
@@ -213,6 +236,7 @@ func ufoState(history []ufo.HistoryTurn) durable.State {
 				id := fmt.Sprintf("%s:a:%d", turn.UID, i)
 				state.Messages = append(state.Messages, ufoAssistant(id, step))
 				state.ContextUsage = ufoContextUsage(step.ContextWindow)
+				state.SessionUsage = ufoSessionUsage(state.SessionUsage, step.ContextWindow.Usage)
 			case ufo.ToolResultStep:
 				ufoUpdateTool(state.Messages[start:], step, ufoResultID(n, i))
 			}
@@ -371,6 +395,7 @@ func (h *Chat) watchUFO(uid string, run *ufoRun) {
 				changed = true
 			case ufo.AssistantFinished:
 				run.state.ContextUsage = ufoContextUsage(event.Step.ContextWindow)
+				run.state.SessionUsage = ufoSessionUsage(run.state.SessionUsage, event.Step.ContextWindow.Usage)
 				msg := ufoAssistant(id(event.AssistantID), event.Step)
 				if messages[last].ID == msg.ID {
 					messages[last] = msg

@@ -101,9 +101,10 @@ type ContextUsage struct {
 }
 
 type SessionUsage struct {
-	Input     int64  `json:"input"`
-	Output    int64  `json:"output"`
-	CacheRead *int64 `json:"cacheRead"`
+	Input            int64  `json:"input"`
+	Output           int64  `json:"output"`
+	CacheRead        *int64 `json:"cacheRead"`
+	CacheReadPartial bool   `json:"cacheReadPartial,omitempty"` // Some counted input has no cache data.
 }
 
 type ModelThinkingLevels struct {
