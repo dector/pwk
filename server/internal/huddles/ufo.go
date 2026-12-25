@@ -30,13 +30,13 @@ const ufoBackend = "ufo"
 var ufoToolNames = []string{"read", "ls", "bash"}
 
 type ufoEngine struct {
-	harness           ufo.Harness
-	tools             []tools.Tool
-	supportsResponses func(context.Context, string) (bool, error)
-	mu                sync.Mutex
-	runs              map[string]*ufoRun
-	subscribers       map[string]map[chan durable.VersionedState]bool
-	revision          uint64
+	harness        ufo.Harness
+	tools          []tools.Tool
+	responsesModel func(context.Context, string) (bool, int, error)
+	mu             sync.Mutex
+	runs           map[string]*ufoRun
+	subscribers    map[string]map[chan durable.VersionedState]bool
+	revision       uint64
 }
 
 type ufoRun struct {
@@ -47,7 +47,7 @@ type ufoRun struct {
 }
 
 // EnableUFO initializes the opt-in backend before the huddle routes are registered.
-func (s *Store) EnableUFO(path string, provider durable.ProviderConfig, supportsResponses func(context.Context, string) (bool, error)) (func(context.Context) error, error) {
+func (s *Store) EnableUFO(path string, provider durable.ProviderConfig, responsesModel func(context.Context, string) (bool, int, error)) (func(context.Context) error, error) {
 	catalog := []tools.Tool{read.New(), listfiles.New(), bash.New()}
 	harness, err := ufo.NewBuilder().WithSQLiteStore(path).
 		WithModelBackend(openai.NewClient(strings.TrimRight(provider.BaseURL, "/")+"/responses", provider.APIKey)).
@@ -56,7 +56,7 @@ func (s *Store) EnableUFO(path string, provider durable.ProviderConfig, supports
 	if err != nil {
 		return nil, err
 	}
-	s.ufo = &ufoEngine{harness: harness, tools: catalog, supportsResponses: supportsResponses,
+	s.ufo = &ufoEngine{harness: harness, tools: catalog, responsesModel: responsesModel,
 		runs: make(map[string]*ufoRun), subscribers: make(map[string]map[chan durable.VersionedState]bool)}
 	return harness.Close, nil
 }
@@ -71,7 +71,7 @@ func (e *ufoEngine) create(ctx context.Context, config durable.Config) (string, 
 	if e == nil {
 		return "", ufoUnavailable()
 	}
-	supported, err := e.supportsResponses(ctx, config.Model)
+	supported, contextWindow, err := e.responsesModel(ctx, config.Model)
 	if err != nil {
 		return "", &durable.Error{Code: "backend_unavailable", Message: "Could not check the model's Responses API support"}
 	}
@@ -88,7 +88,7 @@ func (e *ufoEngine) create(ctx context.Context, config durable.Config) (string, 
 	}
 	prompt := ufo.NewSystemPromptBuilder().WithBase(config.SystemPrompt).Build()
 	builder := e.harness.Session(ufo.SessionOptions{}).ConversationBuilder().
-		WithWorkdir(config.CWD).WithModel(ufo.Model{Provider: config.Provider, ID: config.Model, Effort: effort}).WithSystemPrompt(prompt)
+		WithWorkdir(config.CWD).WithModel(ufo.Model{Provider: config.Provider, ID: config.Model, Effort: effort, ContextWindowTokens: contextWindow}).WithSystemPrompt(prompt)
 	var selected []tools.Tool
 	for i, name := range ufoToolNames {
 		if slices.Contains(config.Tools, name) {
@@ -108,10 +108,17 @@ func (e *ufoEngine) create(ctx context.Context, config durable.Config) (string, 
 }
 
 func (e *ufoEngine) thread(ctx context.Context, config *durable.Config) (ufo.Thread, error) {
+	return e.openThread(ctx, config, 0)
+}
+
+func (e *ufoEngine) openThread(ctx context.Context, config *durable.Config, contextWindow int) (ufo.Thread, error) {
 	if e == nil || config.UFOConversation == "" {
 		return nil, ufoUnavailable()
 	}
-	c, err := e.harness.Session(ufo.SessionOptions{}).FindConversation(ctx, config.UFOConversation)
+	session := e.harness.Session(ufo.SessionOptions{Model: ufo.Model{
+		Provider: config.Provider, ID: config.Model, ContextWindowTokens: contextWindow,
+	}})
+	c, err := session.FindConversation(ctx, config.UFOConversation)
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +181,13 @@ func ufoUpdateTool(messages []durable.Message, result ufo.ToolResultStep, result
 	}
 }
 
+func ufoContextUsage(window ufo.ContextWindow) *durable.ContextUsage {
+	if window.MaxTokens <= 0 || window.Usage == nil || window.Usage.TotalTokens < 0 {
+		return nil
+	}
+	return &durable.ContextUsage{Tokens: int64(window.Usage.TotalTokens), ContextWindow: int64(window.MaxTokens)}
+}
+
 func ufoState(history []ufo.HistoryTurn) durable.State {
 	state := durable.State{Status: "idle"}
 	for n, turn := range history {
@@ -198,6 +212,7 @@ func ufoState(history []ufo.HistoryTurn) durable.State {
 			case ufo.AssistantStep:
 				id := fmt.Sprintf("%s:a:%d", turn.UID, i)
 				state.Messages = append(state.Messages, ufoAssistant(id, step))
+				state.ContextUsage = ufoContextUsage(step.ContextWindow)
 			case ufo.ToolResultStep:
 				ufoUpdateTool(state.Messages[start:], step, ufoResultID(n, i))
 			}
@@ -296,12 +311,17 @@ func (h *Chat) submitUFO(ctx context.Context, huddle Huddle, cmd chatCommand) (s
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
+	// Older UFO conversations have no saved limit. Use advertised metadata as a
+	// fallback without holding the engine lock or blocking generation on discovery failure.
+	lookupCtx, cancelLookup := context.WithTimeout(ctx, 2*time.Second)
+	_, contextWindow, _ := e.responsesModel(lookupCtx, huddle.Config.Model)
+	cancelLookup()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.runs[uid] != nil {
 		return "", &durable.Error{Code: "busy", Message: "Agent is busy"}
 	}
-	thread, err := e.thread(ctx, huddle.Config)
+	thread, err := e.openThread(ctx, huddle.Config, contextWindow)
 	if err != nil {
 		return "", err
 	}
@@ -350,6 +370,7 @@ func (h *Chat) watchUFO(uid string, run *ufoRun) {
 				messages[last].Content += event.Text
 				changed = true
 			case ufo.AssistantFinished:
+				run.state.ContextUsage = ufoContextUsage(event.Step.ContextWindow)
 				msg := ufoAssistant(id(event.AssistantID), event.Step)
 				if messages[last].ID == msg.ID {
 					messages[last] = msg

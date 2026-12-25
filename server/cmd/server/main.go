@@ -81,7 +81,7 @@ func run() error {
 		}
 	}
 	defer closeWorker()
-	closeUFO, err := store.EnableUFO(filepath.Join(dataDir, "ufo.sqlite"), provider, worker.SupportsResponses)
+	closeUFO, err := store.EnableUFO(filepath.Join(dataDir, "ufo.sqlite"), provider, worker.ResponsesModel)
 	if err != nil {
 		slog.Warn("UFO backend unavailable", "error", err)
 	} else {

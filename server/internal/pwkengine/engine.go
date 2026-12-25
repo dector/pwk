@@ -25,6 +25,7 @@ type (
 	SubmissionID     = core.SubmissionID
 	State            = core.State
 	VersionedState   = core.VersionedState
+	ContextUsage     = core.ContextUsage
 	Subscription     = core.Subscription
 	Message          = core.Message
 	ToolCall         = core.ToolCall

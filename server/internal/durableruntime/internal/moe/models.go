@@ -99,14 +99,15 @@ func (b *Backend) AdvertisedDefaultModel(ctx context.Context) (string, error) {
 	return ruta.Defaults.Model, nil
 }
 
-// SupportsResponses checks the same per-model metadata as the guest provider.
-func (b *Backend) SupportsResponses(ctx context.Context, model string) (bool, error) {
+// ResponsesModel reads the Responses capability and advertised context limit from the model catalog.
+func (b *Backend) ResponsesModel(ctx context.Context, model string) (supported bool, contextWindow int, err error) {
 	catalog, err := b.readModelCatalog(ctx)
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	type extension struct {
-		Endpoints []string `json:"supported_endpoints"`
+		Endpoints     []string        `json:"supported_endpoints"`
+		ContextWindow json.RawMessage `json:"context_window"`
 	}
 	for _, raw := range catalog.Data {
 		var entry struct {
@@ -121,7 +122,14 @@ func (b *Backend) SupportsResponses(ctx context.Context, model string) (bool, er
 		if ext == nil {
 			ext = entry.Legacy
 		}
-		return ext != nil && slices.Contains(ext.Endpoints, "/v1/responses"), nil
+		if ext == nil || !slices.Contains(ext.Endpoints, "/v1/responses") {
+			break
+		}
+		// An absent or invalid limit is unknown, not a reason to block Responses.
+		if json.Unmarshal(ext.ContextWindow, &contextWindow) != nil || contextWindow < 0 {
+			contextWindow = 0
+		}
+		return true, contextWindow, nil
 	}
-	return false, nil
+	return false, 0, nil
 }

@@ -65,6 +65,6 @@ func (w *Worker) SuggestTitle(ctx context.Context, text string) (string, error) 
 	return title, err
 }
 
-func (w *Worker) SupportsResponses(ctx context.Context, model string) (bool, error) {
-	return w.moe.SupportsResponses(ctx, model)
+func (w *Worker) ResponsesModel(ctx context.Context, model string) (supported bool, contextWindow int, err error) {
+	return w.moe.ResponsesModel(ctx, model)
 }
