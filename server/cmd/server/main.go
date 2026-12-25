@@ -27,8 +27,13 @@ func main() {
 		return
 	}
 	serve := run
-	if len(os.Args) == 2 && os.Args[1] == smolVMServeArg {
-		serve = runSmolVMBackground
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case smolVMServeArg:
+			serve = runSmolVMBackground
+		case vmBootServeArg:
+			serve = runVMBoot
+		}
 	}
 	if err := serve(); err != nil {
 		slog.Error("server failed", "error", err)

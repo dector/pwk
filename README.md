@@ -20,6 +20,19 @@ Use Ruta or a provider that advertises compatible metadata. The model must appea
 
 Run `pwkd` from a stable working directory (or set absolute storage paths below). In another terminal, `cd` into your project and run `pwk`. Press **N** in history to create a huddle, then send a prompt. The first plain prompt starts the huddle; use `/start` to start without sending one.
 
+### Configure and start at boot (Linux)
+
+Install `pwkd` at a persistent path, then run **`pwkd +init --boot`** as the account that should run the server. It prompts for missing provider settings and saves the URL and key in `$XDG_CONFIG_HOME/pwkd/pwkd.kdl` (normally `~/.config/pwkd/pwkd.kdl`). For unattended setup, set `PWK_PROVIDER_BASE_URL` and `PWK_PROVIDER_API_KEY` (empty for no authentication).
+
+After saving, `--boot` selects the first available option:
+
+1. **Working systemd user manager:** installs and starts `pwkd.service` just like `pwkd +init --systemd`. Enable lingering with `sudo loginctl enable-linger "$(id -un)"` to start before login and keep running after logout. Use `--systemd` to require this backend.
+2. **`vm` guest boot hooks v1:** requires `/etc/vm/boot.version` containing `1` plus a newline and `/etc/vm/boot.d`, as provisioned by `vm new dev --on smolvm`. Run inside the guest as **root**. Keep the executable in a trusted root-owned location such as `/usr/local/bin/pwkd`, not `/tmp`. PWK starts in the background now and installs `/etc/vm/boot.d/pwkd` to run in the foreground on each cold start. No login, host helper, or restart supervisor is involved.
+
+If neither is available, `--boot` returns an error and leaves the saved settings in place. **Plain SmolVM does not provide these hooks.** Plain `pwkd +init` saves settings without enabling autostart; on detected SmolVM guests it also launches the server for this boot only.
+
+Both backends default to `pwk.db` and `.pwk/engine` under `$XDG_DATA_HOME/pwkd` (normally `~/.local/share/pwkd`). The VM hook also preserves `DATABASE_PATH` and `ENGINE_DATA_DIR` overrides as absolute paths, not arbitrary shell variables or provider secrets. Repeating the same VM registration won't start a second managed copy or restart a running one. To change paths, inspect and remove the old hook first. Removing it disables future launches without stopping the server. Check `pwkd.log` in the data directory for the initial launch, or the machine logs after a cold start.
+
 ### Run from source
 
 From the repository root, with `ror`, Go (see `go.mod` in each module), and Bun (see [`.bun-version`](.bun-version)) installed:

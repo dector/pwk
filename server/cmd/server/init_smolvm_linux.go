@@ -14,7 +14,7 @@ func startSmolVMIfDetected() error {
 	if !isSmolVM() {
 		return nil
 	}
-	if err := startSmolVMBackground(); err != nil {
+	if err := startSmolVMBackground(nil); err != nil {
 		return fmt.Errorf("start pwkd in smolvm: %w", err)
 	}
 	return nil
@@ -38,7 +38,11 @@ func isSmolVM() bool {
 // The child inherits the lock so it lasts exactly as long as the server does.
 const smolVMLockFD = 3
 
-func startSmolVMBackground() error {
+func runVMBoot() error {
+	return withVMLock(func(string, *os.File) error { return run() })
+}
+
+func withVMLock(start func(string, *os.File) error) error {
 	stateDir, err := serviceStateDir()
 	if err != nil {
 		return err
@@ -51,42 +55,54 @@ func startSmolVMBackground() error {
 		return err
 	}
 	defer lock.Close()
-	logPath := filepath.Join(stateDir, "pwkd.log")
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			fmt.Printf("pwkd is already running in the background (log: %s)\n", logPath)
+			fmt.Printf("pwkd is already running (data: %s)\n", stateDir)
 			return nil
 		}
 		return err
 	}
-	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(executable, smolVMServeArg)
-	cmd.Env = os.Environ()
-	// Keep the caller's working directory so relative overrides still work.
-	if os.Getenv("DATABASE_PATH") == "" {
-		cmd.Env = append(cmd.Env, "DATABASE_PATH="+filepath.Join(stateDir, "pwk.db"))
-	}
-	if os.Getenv("ENGINE_DATA_DIR") == "" {
-		cmd.Env = append(cmd.Env, "ENGINE_DATA_DIR="+filepath.Join(stateDir, ".pwk", "engine"))
-	}
-	cmd.Stdout, cmd.Stderr = log, log
-	cmd.ExtraFiles = []*os.File{lock}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	pid := cmd.Process.Pid
-	_ = cmd.Process.Release()
-	fmt.Printf("Launched pwkd in the background for this VM boot (PID %d, log: %s). Autostart is not configured.\n", pid, logPath)
-	return nil
+	return start(stateDir, lock)
+}
+
+func startSmolVMBackground(bootEnv []string) error {
+	return withVMLock(func(stateDir string, lock *os.File) error {
+		logPath := filepath.Join(stateDir, "pwkd.log")
+		log, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+		if err != nil {
+			return err
+		}
+		defer log.Close()
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cmd := exec.Command(executable, smolVMServeArg)
+		cmd.Env = append(os.Environ(), bootEnv...)
+		if bootEnv == nil {
+			// Keep the caller's working directory so relative overrides still work.
+			if os.Getenv("DATABASE_PATH") == "" {
+				cmd.Env = append(cmd.Env, "DATABASE_PATH="+filepath.Join(stateDir, "pwk.db"))
+			}
+			if os.Getenv("ENGINE_DATA_DIR") == "" {
+				cmd.Env = append(cmd.Env, "ENGINE_DATA_DIR="+filepath.Join(stateDir, ".pwk", "engine"))
+			}
+		}
+		cmd.Stdout, cmd.Stderr = log, log
+		cmd.ExtraFiles = []*os.File{lock}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		pid := cmd.Process.Pid
+		_ = cmd.Process.Release()
+		if bootEnv == nil {
+			fmt.Printf("Launched pwkd in the background for this VM boot (PID %d, log: %s). Autostart is not configured.\n", pid, logPath)
+		} else {
+			fmt.Printf("Launched pwkd in the background (PID %d, log: %s).\n", pid, logPath)
+		}
+		return nil
+	})
 }
 
 func runSmolVMBackground() error {

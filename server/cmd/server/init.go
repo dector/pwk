@@ -15,8 +15,9 @@ import (
 
 func runInit(args []string) error {
 	withSystemd := len(args) == 1 && args[0] == "--systemd"
-	if len(args) != 0 && !withSystemd {
-		return errors.New("usage: pwkd +init [--systemd]")
+	withBoot := len(args) == 1 && args[0] == "--boot"
+	if len(args) != 0 && !withSystemd && !withBoot {
+		return errors.New("usage: pwkd +init [--systemd | --boot]")
 	}
 	if withSystemd && runtime.GOOS != "linux" {
 		return errors.New("--systemd is only supported on Linux")
@@ -43,9 +44,13 @@ func runInit(args []string) error {
 	if withSystemd {
 		return installUserService()
 	}
+	if withBoot {
+		return installBootService()
+	}
 	return startSmolVMIfDetected()
 }
 
+const vmBootServeArg = "+vm-serve"
 const smolVMServeArg = "+smolvm-serve"
 
 func serviceStateDir() (string, error) {
